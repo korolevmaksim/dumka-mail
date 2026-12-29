@@ -52,7 +52,7 @@ The complete asset guide, including the GitHub social preview, is in [docs/media
 ## Requirements
 
 - macOS for the currently tested desktop package. Windows/Linux use Electron safeStorage for local token persistence when OS encryption is available.
-- Node.js 22.12 or newer (Node.js 24 is used in CI and the Electron runtime).
+- Node.js 24.15+ on the 24.x line (used in CI and Electron). Node.js 22.22.2+ on the 22.x line and Node.js 26+ are also supported by the build tools.
 - npm 10 or newer.
 - A Google OAuth desktop client JSON file with Gmail API access. Calendar and Contacts scopes are requested later from Settings only when those integrations are enabled.
 

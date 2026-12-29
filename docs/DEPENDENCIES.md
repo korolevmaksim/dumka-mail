@@ -1,6 +1,6 @@
 # Dependency maintenance
 
-Verified against npm registry metadata on 2026-11-13. Direct packages are pinned
+Verified against npm registry metadata on 2026-12-29. Direct packages are pinned
 exactly, with the complete resolution committed in `package-lock.json`. No
 prerelease packages are selected. Refresh the lockfile when changing versions;
 use `npm ci` for CI and release builds.
@@ -12,59 +12,65 @@ are the selected version's npm publication dates (UTC).
 
 | Package / registry source | Previous manifest | Selected stable | Published |
 | --- | --- | --- | --- |
-| [@modelcontextprotocol/sdk](https://www.npmjs.com/package/@modelcontextprotocol/sdk) | 1.29.0 | 1.32.2 | 2026-10-23 |
-| [better-sqlite3](https://www.npmjs.com/package/better-sqlite3) | 12.11.1 | 13.1.1 | 2026-11-11 |
-| [@tailwindcss/vite](https://www.npmjs.com/package/@tailwindcss/vite) | 4.3.1 | 4.3.5 | 2026-11-06 |
-| [@types/better-sqlite3](https://www.npmjs.com/package/@types/better-sqlite3) | 7.6.12 | 9.6.0 | 2026-08-01 |
-| [@types/node](https://www.npmjs.com/package/@types/node) | 26.0.0 | 24.19.2 | 2026-10-09 |
-| [@types/react](https://www.npmjs.com/package/@types/react) | 19.0.10 | 19.3.0 | 2026-09-09 |
-| [@types/react-dom](https://www.npmjs.com/package/@types/react-dom) | 19.0.10 | 19.3.0 | 2026-09-09 |
-| [@vitejs/plugin-react](https://www.npmjs.com/package/@vitejs/plugin-react) | 6.0.3 | 6.3.0 | 2026-11-09 |
-| [electron](https://www.npmjs.com/package/electron) | 42.5.0 | 45.3.2 | 2026-11-13 |
-| [electron-builder](https://www.npmjs.com/package/electron-builder) | 26.15.3 | 26.18.0 | 2026-10-20 |
-| [lucide-react](https://www.npmjs.com/package/lucide-react) | 1.21.0 | 1.72.0 | 2026-11-11 |
-| [react](https://www.npmjs.com/package/react) | 19.2.7 | 19.3.1 | 2026-10-14 |
-| [react-dom](https://www.npmjs.com/package/react-dom) | 19.2.7 | 19.3.1 | 2026-10-14 |
-| [tailwindcss](https://www.npmjs.com/package/tailwindcss) | 4.3.1 | 4.3.5 | 2026-11-06 |
-| [typescript](https://www.npmjs.com/package/typescript) | 6.0.3 | 7.0.2 | 2026-07-08 |
-| [vite](https://www.npmjs.com/package/vite) | 8.1.0 | 8.3.8 | 2026-11-11 |
-| [vite-plugin-electron](https://www.npmjs.com/package/vite-plugin-electron) | 1.1.0 | 1.2.0 | 2026-10-31 |
-| [vite-plugin-electron-renderer](https://www.npmjs.com/package/vite-plugin-electron-renderer) | 1.0.0 | 1.0.0 | 2026-05-31 |
-| [vitest](https://www.npmjs.com/package/vitest) | 4.1.9 | 5.1.0 | 2026-11-02 |
+| [@modelcontextprotocol/sdk](https://www.npmjs.com/package/@modelcontextprotocol/sdk/v/1.32.3) | 1.32.2 | 1.32.3 | 2026-12-17 |
+| [better-sqlite3](https://www.npmjs.com/package/better-sqlite3/v/13.2.0) | 13.1.1 | 13.2.0 | 2026-11-14 |
+| [@tailwindcss/vite](https://www.npmjs.com/package/@tailwindcss/vite/v/4.3.5) | 4.3.5 | 4.3.5 | 2026-11-06 |
+| [@types/better-sqlite3](https://www.npmjs.com/package/@types/better-sqlite3/v/9.6.0) | 9.6.0 | 9.6.0 | 2026-08-01 |
+| [@types/node](https://www.npmjs.com/package/@types/node/v/24.19.5) | 24.19.2 | 24.19.5 | 2026-12-10 |
+| [@types/react](https://www.npmjs.com/package/@types/react/v/19.3.4) | 19.3.0 | 19.3.4 | 2026-12-14 |
+| [@types/react-dom](https://www.npmjs.com/package/@types/react-dom/v/19.3.0) | 19.3.0 | 19.3.0 | 2026-09-09 |
+| [@vitejs/plugin-react](https://www.npmjs.com/package/@vitejs/plugin-react/v/6.4.0) | 6.3.0 | 6.4.0 | 2026-12-22 |
+| [electron](https://www.npmjs.com/package/electron/v/45.8.2) | 45.3.2 | 45.8.2 | 2026-12-18 |
+| [electron-builder](https://www.npmjs.com/package/electron-builder/v/26.18.0) | 26.18.0 | 26.18.0 | 2026-10-20 |
+| [lucide-react](https://www.npmjs.com/package/lucide-react/v/1.96.0) | 1.72.0 | 1.96.0 | 2026-12-23 |
+| [react](https://www.npmjs.com/package/react/v/19.3.1) | 19.3.1 | 19.3.1 | 2026-10-14 |
+| [react-dom](https://www.npmjs.com/package/react-dom/v/19.3.1) | 19.3.1 | 19.3.1 | 2026-10-14 |
+| [tailwindcss](https://www.npmjs.com/package/tailwindcss/v/4.3.5) | 4.3.5 | 4.3.5 | 2026-11-06 |
+| [typescript](https://www.npmjs.com/package/typescript/v/7.1.2) | 7.0.2 | 7.1.2 | 2026-12-17 |
+| [vite](https://www.npmjs.com/package/vite/v/8.4.6) | 8.3.8 | 8.4.6 | 2026-12-24 |
+| [vite-plugin-electron](https://www.npmjs.com/package/vite-plugin-electron/v/1.2.0) | 1.2.0 | 1.2.0 | 2026-10-31 |
+| [vite-plugin-electron-renderer](https://www.npmjs.com/package/vite-plugin-electron-renderer/v/1.0.0) | 1.0.0 | 1.0.0 | 2026-05-31 |
+| [vitest](https://www.npmjs.com/package/vitest/v/5.1.2) | 5.1.0 | 5.1.2 | 2026-11-25 |
 
-`@types/node` stays on the latest Node 24 line, matching Electron's embedded
-Node runtime and CI, rather than describing Node 26 APIs that may not exist at
-runtime. Development requires Node >=22.12; CI uses Node 24.
-
-The obsolete `@types/eventsource` and the direct `eventsource` package are
-removed. The MCP SDK imports its own EventSource dependency in its SSE
-transport; Dumka no longer overwrites the Node global. Real loopback SSE and
-Streamable HTTP tests cover initialization, tool discovery and tool invocation.
+`@types/node` follows Node 24 to match Electron's embedded runtime and CI.
+The [node-gyp 13 build requirements](https://github.com/nodejs/node-gyp/releases/tag/v13.0.0)
+set the development range to `^22.22.2 || ^24.15.0 || >=26.0.0`.
 
 ## Security resolution
 
-The initial full audit reported 27 vulnerable packages (11 moderate, 15 high,
-1 critical). The updated full and production-only audits report zero known
-vulnerabilities at verification time. This is a registry snapshot, not a promise
-about future advisories.
+On 2026-12-29, npm reported 10 affected packages on the previous lockfile
+(6 low, 2 moderate, 1 high, 1 critical). Both the full and production-only
+audits reported zero after this update. These counts reflect the advisories
+available on the verification date.
 
-The old `@hono/node-server: 2.0.11` override was removed because it prevented
-normal resolution to a patched version. Compatible transitive packages were
-refreshed with the lockfile, including the MCP HTTP/authentication and validation
-dependencies.
+| Package | Previous | Selected | Published (UTC) | Resolution |
+| --- | --- | --- | --- | --- |
+| [cross-spawn](https://www.npmjs.com/package/cross-spawn/v/7.1.2) | 7.0.6 | 7.1.2 | 2026-11-29 | Compatible with the MCP SDK's 7.x range |
+| [hono](https://www.npmjs.com/package/hono/v/4.13.28) | 4.13.18 | 4.13.28 | 2026-12-22 | Compatible with the MCP SDK's 4.x range |
+| [minimatch](https://www.npmjs.com/package/minimatch/v/11.0.31) | 11.0.8 | 11.0.31 | 2026-12-29 | Override requests from 7 through 11.0.0 |
+| [node-gyp](https://www.npmjs.com/package/node-gyp/v/13.2.0) | 12.4.0 | 13.2.0 | 2026-12-09 | Override @electron/rebuild's 12.x request |
+| [semver](https://www.npmjs.com/package/semver/v/7.8.6) | 7.7.4 | 7.8.6 | 2026-11-02 | Override vulnerable 7.x requests |
+| [tar](https://www.npmjs.com/package/tar/v/8.2.3) | 7.5.23 | 8.2.3 | 2026-12-28 | Override 7.x requests |
 
-The latest stable electron-builder still requests vulnerable minimatch 9/10.
-A scoped version selector overrides only `minimatch@>=7.0.0 <11.0.1` to
-**11.0.8**, published **2026-11-11**. It preserves the different callable API in
-minimatch 3/5 used by older packaging helpers. Remove this override when upstream
-constraints permit patched versions without it. Do not use `npm audit fix
---force`: its proposed downgrade to electron-builder 25 does not modernize the
-build chain.
+The lockfile updates [cross-spawn](https://github.com/advisories/GHSA-w3gc-668g-rf8f)
+and [hono](https://github.com/advisories/GHSA-fchq-xxfc-3c5m) within their existing
+ranges. Four build-time overrides remain necessary with electron-builder 26.18.0.
 
-References: [minimatch advisory](https://github.com/advisories/GHSA-g3hv-75wg-m249),
-[minimatch release](https://github.com/isaacs/minimatch/releases/tag/v11.0.8).
-Some older transitive packaging helpers are deprecated but retained by the
-latest stable electron-builder; no audit exception or suppression is configured.
+- The [minimatch fix](https://github.com/advisories/GHSA-3924-r96c-gp9w)
+  updates the existing override for @electron/universal and app-builder-lib.
+  Older helpers still use the callable API in minimatch 3 and 5.
+- app-builder-lib requests semver ~7.7.3, which excludes the
+  [patched release](https://github.com/advisories/GHSA-rfgr-cjwv-66j6).
+  The override leaves semver 5 and 6 unchanged.
+- app-builder-lib requests tar 7. The [tar security fixes](https://github.com/isaacs/node-tar/security/advisories)
+  require tar 8. Verify file extraction and macOS packaging after updates.
+- node-gyp 12 expects a writable stream from `tar.extract()` when downloading
+  headers. [node-gyp 13.2.0](https://github.com/nodejs/node-gyp/pull/3396)
+  passes the input stream to tar 8. Verify this path with
+  `node node_modules/node-gyp/bin/node-gyp.js install --devdir="$(mktemp -d)"`.
+
+Remove each override once all affected upstream ranges admit patched releases.
+Keep both audit checks enabled.
 
 ## Compatibility and validation
 
