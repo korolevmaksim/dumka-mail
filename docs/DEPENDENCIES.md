@@ -41,12 +41,15 @@ set the development range to `^22.22.2 || ^24.15.0 || >=26.0.0`.
 On 2026-12-29, npm reported 10 affected packages on the previous lockfile
 (6 low, 2 moderate, 1 high, 1 critical). Both the full and production-only
 audits reported zero after this update. These counts reflect the advisories
-available on the verification date.
+available on the verification date. On 2027-01-01, the lockfile was refreshed
+for the [js-yaml advisory](https://github.com/advisories/GHSA-2xrw-5p2q-h55j)
+published in the GitHub Advisory Database on 2026-12-30.
 
 | Package | Previous | Selected | Published (UTC) | Resolution |
 | --- | --- | --- | --- | --- |
 | [cross-spawn](https://www.npmjs.com/package/cross-spawn/v/7.1.2) | 7.0.6 | 7.1.2 | 2026-11-29 | Compatible with the MCP SDK's 7.x range |
 | [hono](https://www.npmjs.com/package/hono/v/4.13.28) | 4.13.18 | 4.13.28 | 2026-12-22 | Compatible with the MCP SDK's 4.x range |
+| [js-yaml](https://github.com/nodeca/js-yaml/releases/tag/4.3.3) | 4.3.2 | 4.3.3 | 2026-12-06 | Compatible with the packaging tools' 4.x range |
 | [minimatch](https://www.npmjs.com/package/minimatch/v/11.0.31) | 11.0.8 | 11.0.31 | 2026-12-29 | Override requests from 7 through 11.0.0 |
 | [node-gyp](https://www.npmjs.com/package/node-gyp/v/13.2.0) | 12.4.0 | 13.2.0 | 2026-12-09 | Override @electron/rebuild's 12.x request |
 | [semver](https://www.npmjs.com/package/semver/v/7.8.6) | 7.7.4 | 7.8.6 | 2026-11-02 | Override vulnerable 7.x requests |
