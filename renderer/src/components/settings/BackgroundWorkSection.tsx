@@ -19,8 +19,8 @@ import { DECISION_BATCH_SIZE, DRAFT_BATCH_SIZE } from '../../../../shared/agentP
 const NEWEST_THREADS_PER_ACCOUNT = 100;
 
 const TITLE_CLASS = 'text-[calc(12px*var(--font-scale))] font-semibold text-[var(--text-primary)]';
-const DESC_CLASS = 'text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]';
-const LABEL_CLASS = 'text-[calc(11px*var(--font-scale))] font-medium text-[var(--text-primary)]';
+const DESC_CLASS = 'text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]';
+const LABEL_CLASS = 'text-[calc(12px*var(--font-scale))] font-medium text-[var(--text-primary)]';
 
 export function BackgroundWorkSection() {
   const store = useAppStore();
@@ -74,7 +74,7 @@ export function BackgroundWorkSection() {
     <section
       aria-labelledby={ids.heading}
       data-settings-section="background-work"
-      className="flex flex-col divide-y divide-[var(--border)] rounded-lg border border-[var(--border)] bg-[var(--rail-bg)]"
+      className="flex flex-col divide-y divide-[var(--border)] rounded-[var(--panel-radius)] border border-[var(--border)] bg-[var(--rail-bg)]"
     >
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
         <div className="flex min-w-0 flex-1 basis-[260px] flex-col gap-0.5">

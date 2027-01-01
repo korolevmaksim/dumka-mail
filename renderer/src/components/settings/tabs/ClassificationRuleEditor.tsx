@@ -107,22 +107,22 @@ export function ClassificationRuleEditor({
   };
 
   return (
-    <div className={`border rounded-lg p-4 flex flex-col gap-3 ${
+    <div className={`border rounded-[var(--panel-radius)] p-4 flex flex-col gap-3 ${
       editingRule
         ? 'border-[var(--accent)] bg-[var(--accent)]/[0.04]'
         : 'border-[var(--border)] bg-[var(--rail-bg)]'
     }`}>
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[calc(11px*var(--font-scale))] font-semibold text-[var(--text-primary)]">
+        <span className="text-[calc(12px*var(--font-scale))] font-semibold text-[var(--text-primary)]">
           {editingRule ? 'Edit Classification Rule' : 'Add Custom Classification Rule'}
         </span>
-        <span className="max-w-[260px] truncate text-[calc(8px*var(--font-scale))] text-[var(--text-secondary)]">
+        <span className="max-w-[260px] truncate text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">
           {selectedScopeLabel}
         </span>
       </div>
 
       <div className="grid grid-cols-2 gap-3">
-        <label className="flex flex-col gap-1 text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">
+        <label className="flex flex-col gap-1 text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">
           Match Field:
           <select
             value={field}
@@ -134,7 +134,7 @@ export function ClassificationRuleEditor({
                 setValues(values.slice(0, 1));
               }
             }}
-            className="rounded border border-[var(--border)] bg-[var(--app-bg)] px-2.5 py-1 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+            className="rounded border border-[var(--border)] bg-[var(--app-bg)] px-2.5 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none focus:border-[var(--accent-solid)]"
           >
             <option value="from">Sender Email (From)</option>
             <option value="senderDomain">Sender Domain</option>
@@ -143,12 +143,12 @@ export function ClassificationRuleEditor({
             <option value="subject">Subject Line</option>
           </select>
         </label>
-        <label className="flex flex-col gap-1 text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">
+        <label className="flex flex-col gap-1 text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">
           Condition:
           <select
             value={condition}
             onChange={event => setCondition(event.currentTarget.value as RuleCondition)}
-            className="rounded border border-[var(--border)] bg-[var(--app-bg)] px-2.5 py-1 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+            className="rounded border border-[var(--border)] bg-[var(--app-bg)] px-2.5 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none focus:border-[var(--accent-solid)]"
           >
             <option value="contains">Contains</option>
             <option value="equals">Equals</option>
@@ -168,23 +168,23 @@ export function ClassificationRuleEditor({
           onInputChange={setPendingValue}
         />
       ) : (
-        <label className="flex flex-col gap-1 text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">
+        <label className="flex flex-col gap-1 text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">
           Match Value:
           <input
             value={values[0] || ''}
             onChange={event => setValues([event.currentTarget.value])}
             placeholder={field === 'senderDomain' ? 'e.g. github.com' : 'e.g. invoice'}
-            className="rounded border border-[var(--border)] bg-[var(--app-bg)] px-2.5 py-1 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent)]"
+            className="rounded border border-[var(--border)] bg-[var(--app-bg)] px-2.5 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-solid)]"
           />
         </label>
       )}
 
-      <label className="flex flex-col gap-1 text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">
+      <label className="flex flex-col gap-1 text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">
         Target Split:
         <select
           value={targetCategory}
           onChange={event => setTargetCategory(event.currentTarget.value)}
-          className="rounded border border-[var(--border)] bg-[var(--app-bg)] px-2.5 py-1 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+          className="rounded border border-[var(--border)] bg-[var(--app-bg)] px-2.5 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none focus:border-[var(--accent-solid)]"
         >
           {routeTargetCategories.map(category => (
             <option key={category.id} value={category.id}>
@@ -199,7 +199,7 @@ export function ClassificationRuleEditor({
           type="button"
           disabled={!canSave}
           onClick={save}
-          className="h-[26px] rounded bg-[var(--accent-fill)] px-4 text-[calc(11px*var(--font-scale))] font-medium text-[var(--on-accent)] hover:bg-[var(--accent)]/90 disabled:cursor-not-allowed disabled:opacity-45"
+          className="h-[26px] rounded bg-[var(--accent-fill)] px-4 text-[calc(12px*var(--font-scale))] font-medium text-[var(--on-accent)] hover:bg-[var(--accent)]/90 disabled:cursor-not-allowed disabled:opacity-45"
         >
           {editingRule ? 'Save Changes' : 'Add Rule'}
         </button>
@@ -207,7 +207,7 @@ export function ClassificationRuleEditor({
           <button
             type="button"
             onClick={onCancelEdit}
-            className="h-[26px] rounded border border-[var(--border)] px-3 text-[calc(11px*var(--font-scale))] font-medium text-[var(--text-secondary)] hover:bg-[var(--hover-row)] hover:text-[var(--text-primary)]"
+            className="h-[26px] rounded border border-[var(--border)] px-3 text-[calc(12px*var(--font-scale))] font-medium text-[var(--text-secondary)] hover:bg-[var(--hover-row)] hover:text-[var(--text-primary)]"
           >
             Cancel
           </button>

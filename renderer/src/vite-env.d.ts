@@ -1,4 +1,6 @@
 /// <reference types="vite/client" />
+import type { ScheduledSendEntry, ScheduledSendTarget } from '../../shared/scheduledSend';
+import type { SearchExcerpt, ShelfFileKey, ShelfPage, ShelfRequest } from '../../shared/attachmentShelf';
 import type { ProductivityRecord } from '../../shared/productivity';
 import type { AgentDraftReadyEvent, AgentDraftResult, AIStreamEvent, ModelStatus, ThreadSummaryResult } from '../../shared/agentPrompts';
 import {
@@ -111,7 +113,7 @@ export interface IElectronAPI {
   // Drafts
   listDrafts: (accountId: string) => Promise<Draft[]>;
   getDraft: (id: string) => Promise<Draft | null>;
-  saveDraft: (draft: Draft) => Promise<void>;
+  saveDraft: (draft: Draft, mode?: 'editScheduled') => Promise<void>;
   deleteDraft: (id: string) => Promise<void>;
 
   // Reminders
@@ -124,6 +126,8 @@ export interface IElectronAPI {
   saveSyncState: (state: SyncState) => Promise<void>;
 
   // Action Log
+  listScheduledSends: (accountId: string) => Promise<ScheduledSendEntry[]>;
+  cancelScheduledSend: (target: ScheduledSendTarget) => Promise<boolean>;
   listActionLog: (accountId: string) => Promise<MailActionLog[]>;
   saveActionLog: (log: MailActionLog) => Promise<void>;
 
@@ -144,6 +148,9 @@ export interface IElectronAPI {
   deleteConversation: (id: string) => Promise<void>;
 
   // Search FTS
+  searchExcerpts: (request: ShelfRequest) => Promise<SearchExcerpt[]>;
+  listShelfFiles: (request: ShelfRequest) => Promise<ShelfPage>;
+  readShelfFile: (key: ShelfFileKey) => Promise<AttachmentMetadata | null>;
   searchFTS: (accountId: string, query: string) => Promise<{ threadId: string; messageId: string }[]>;
 
   // OAuth onboarding

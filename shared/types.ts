@@ -323,6 +323,7 @@ export interface CalendarEventUpdateInput extends CalendarEventCreateInput {
 }
 
 export interface CalendarEventDeleteOptions {
+  etag?: string | null;
   recurringEventId?: string | null;
   originalStartAt?: string | null;
   mutationScope?: CalendarMutationScope;
@@ -956,6 +957,7 @@ export interface GeneralSettings {
   defaultSplitInbox: string;
   showBottomShortcutBar: boolean;
   showRightContextPanel: boolean;
+  showRecentFiles?: boolean;
   openLinksInBackground: boolean;
   confirmBeforeQuitting: boolean;
   keepDraftsAcrossLaunches: boolean;

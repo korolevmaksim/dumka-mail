@@ -1,499 +1,189 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { useAppStore, UNIFIED_ACCOUNT } from '../../stores/AppStore';
-import { Command, Search, X } from 'lucide-react';
-import { composeOrConnectAccount } from '../../lib/composeOrConnect';
-import { activeSectionJump } from '../../lib/sectionJumpBridge';
-import { emitToast } from '../../lib/toastBus';
-import { keymapShortcut, type AppKeyBindingId } from '../../../../shared/appKeymap';
-import { MAILBOX_VIEW_LABELS, nextMailboxView } from '../../../../shared/mailboxNavigation';
 import {
-  DEFAULT_COMMAND_GROUP_ORDER,
-  groupRankedCommands,
-  rankCommands,
-  type PaletteCommand,
-} from '../../../../shared/commandPalette';
+  Archive, ArrowRight, CalendarDays, CalendarPlus, Clock, Command, ContactRound, CornerDownLeft, CornerUpLeft, Keyboard, Mail, MailOpen,
+  Navigation, OctagonAlert, PenLine, RefreshCw, Search, Settings2, Sparkles, SunMoon, Tag, Trash2, Undo2, VolumeX,
+  type LucideIcon,
+} from 'lucide-react';
+import { useAppStore } from '../../stores/AppStore';
+import { useDialogFocus } from '../../hooks/useDialogFocus';
+import { useEscapeLayer } from '../../hooks/useEscapeLayer';
+import { MAILBOX_VIEW_ORDER } from '../../../../shared/mailboxNavigation';
+import { DEFAULT_COMMAND_GROUP_ORDER, groupRankedCommands, rankCommands } from '../../../../shared/commandPalette';
+import { MAILBOX_ICONS } from '../mailbox/mailboxIcons';
+import { buildPaletteCommands, paletteTarget, type PaletteCommandWithAction, type PaletteHandlers } from './commands/paletteCommands';
+import './commands/commands.css';
 
-interface CommandPaletteProps {
+export type { PaletteCommandWithAction } from './commands/paletteCommands';
+
+interface CommandPaletteProps extends PaletteHandlers {
   isOpen: boolean;
   onClose: () => void;
-  onOpenReminder: () => void;
-  /** `V`: the "Move to section" popover for the open / focused thread. */
-  onOpenMoveToSection: () => void;
-  /** `Y` / `N`: answer the open / focused invitation. */
-  onAnswerInvite: (answer: 'accepted' | 'declined') => void;
+  /** Commands of surfaces the palette does not know (activity, files, …). Shown after its own in each group. */
+  extraCommands?: readonly PaletteCommandWithAction[];
 }
 
-type PaletteCommandWithAction = PaletteCommand & { action: () => void };
+const ICONS: Record<string, LucideIcon> = {
+  ...Object.fromEntries(MAILBOX_VIEW_ORDER.map(view => [`open-mailbox-${view}`, MAILBOX_ICONS[view]])),
+  'open-calendar': CalendarDays, 'search-mail': Search,
+  'mark-done': Archive, 'archive-clear-section': Archive, 'mark-read': MailOpen, 'mark-unread': Mail, 'move-trash': Trash2,
+  'move-spam': OctagonAlert, 'ignore-thread': VolumeX, 'set-reminder': Clock, 'remind-later-section': Clock, 'move-to-section': Tag,
+  'accept-invitation': CalendarDays, 'decline-invitation': CalendarDays, 'undo-last-action': Undo2,
+  reply: CornerUpLeft, 'create-calendar-event-from-thread': CalendarPlus,
+  'open-contacts': ContactRound, 'open-labels': Tag, 'keyboard-shortcuts': Keyboard, 'toggle-theme': SunMoon,
+  navigation: Navigation, mail: Mail, compose: PenLine, ai: Sparkles, sync: RefreshCw, settings: Settings2,
+};
 
-export function CommandPalette({ isOpen, onClose, onOpenReminder, onOpenMoveToSection, onAnswerInvite }: CommandPaletteProps) {
+const optionId = (commandId: string) => `palette-option-${commandId}`;
+
+export function CommandPalette({ isOpen, ...props }: CommandPaletteProps) {
+  return isOpen ? <OpenPalette {...props} /> : null;
+}
+
+function OpenPalette({ onClose, extraCommands = [], ...handlers }: Omit<CommandPaletteProps, 'isOpen'>) {
   const store = useAppStore();
-  const [paletteSearch, setPaletteSearch] = useState('');
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [query, setQuery] = useState('');
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [group, setGroup] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const listRef = useRef<HTMLDivElement>(null);
-  const activeRowRef = useRef<HTMLButtonElement | null>(null);
+  const activeRowRef = useRef<HTMLButtonElement>(null);
+  useEscapeLayer(true, onClose);
+  useDialogFocus(dialogRef, inputRef, onClose);
 
-  const shortcut = (id: AppKeyBindingId) => keymapShortcut(id, store.settings.shortcuts);
-
-  // Rebuild each render so action closures always see current store fields.
-  const commands: PaletteCommandWithAction[] = [
-    ...(['later', 'waiting', 'allMail'] as const).map((view): PaletteCommandWithAction => ({
-      id: `open-mailbox-${view}`,
-      group: 'navigation',
-      title: `Open ${MAILBOX_VIEW_LABELS[view]}`,
-      keywords: view === 'later' ? ['reminders', 'snoozed'] : view === 'waiting' ? ['follow up', 'sent', 'no reply'] : ['archive', 'everything'],
-      action: () => {
-        store.setWorkspaceView('mail');
-        store.setMailboxView(view);
-        store.setSettingsOpen(false);
-        store.setCleanupOpen(false);
-      },
-    })),
-    {
-      id: 'open-calendar',
-      group: 'navigation',
-      title: 'Open calendar',
-      shortcut: shortcut('openCalendar'),
-      keywords: ['calendar', 'schedule', 'agenda', 'events'],
-      action: () => {
-        store.setWorkspaceView('calendar');
-        store.setSettingsOpen(false);
-        store.setCleanupOpen(false);
-      },
-    },
-    {
-      id: 'mark-done',
-      group: 'mail',
-      title: 'Archive',
-      shortcut: shortcut('markDone'),
-      keywords: ['archive', 'done', 'mark done'],
-      action: () => store.executeMailAction('markDone'),
-    },
-    {
-      id: 'mark-read',
-      group: 'mail',
-      title: 'Mark as read',
-      shortcut: shortcut('markRead'),
-      keywords: ['read'],
-      action: () => store.executeMailAction('markRead'),
-    },
-    {
-      id: 'mark-unread',
-      group: 'mail',
-      title: 'Mark as unread',
-      keywords: ['unread'],
-      action: () => store.executeMailAction('markUnread'),
-    },
-    {
-      id: 'move-trash',
-      group: 'mail',
-      title: 'Move to trash',
-      shortcut: shortcut('moveToTrash'),
-      keywords: ['delete', 'remove'],
-      action: () => store.executeMailAction('moveToTrash'),
-    },
-    {
-      id: 'move-spam',
-      group: 'mail',
-      title: 'Move to spam',
-      shortcut: shortcut('reportSpam'),
-      keywords: ['spam', 'junk'],
-      action: () => store.executeMailAction('reportSpam'),
-    },
-    {
-      id: 'ignore-thread',
-      group: 'mail',
-      title: 'Ignore',
-      shortcut: shortcut('muteThread'),
-      keywords: ['mute', 'ignore thread', 'ignore conversation'],
-      action: () => store.muteThread(),
-    },
-    {
-      id: 'set-reminder',
-      group: 'mail',
-      title: 'Later…',
-      shortcut: shortcut('remind'),
-      keywords: ['later', 'remind', 'reminder', 'set reminder', 'snooze'],
-      action: onOpenReminder,
-    },
-    {
-      id: 'archive-clear-section',
-      group: 'mail',
-      title: 'Archive the Clear section',
-      shortcut: shortcut('archiveClearSection'),
-      keywords: ['clear', 'archive', 'group', 'batch', 'newsletters'],
-      action: () => void store.runClearGroupAction(),
-    },
-    {
-      id: 'remind-later-section',
-      group: 'mail',
-      title: 'Later for the whole Later section',
-      shortcut: shortcut('remindLaterSection'),
-      keywords: ['later', 'remind', 'snooze', 'group', 'section'],
-      action: () => void store.remindLaterGroup(),
-    },
-    {
-      id: 'move-to-section',
-      group: 'mail',
-      title: 'Move to another section',
-      shortcut: shortcut('moveToSection'),
-      keywords: ['section', 'move', 'correct', 'sort'],
-      action: onOpenMoveToSection,
-    },
-    {
-      id: 'accept-invitation',
-      group: 'mail',
-      title: 'Accept invitation',
-      shortcut: shortcut('acceptInvite'),
-      keywords: ['yes', 'rsvp', 'calendar', 'meeting', 'event'],
-      action: () => onAnswerInvite('accepted'),
-    },
-    {
-      id: 'decline-invitation',
-      group: 'mail',
-      title: 'Decline invitation',
-      shortcut: shortcut('declineInvite'),
-      keywords: ['no', 'rsvp', 'calendar', 'meeting', 'event'],
-      action: () => onAnswerInvite('declined'),
-    },
-    {
-      id: 'open-ai-assistant',
-      group: 'ai',
-      title: 'Ask Dumka',
-      shortcut: shortcut('openAiAssistant'),
-      keywords: ['ai', 'assistant', 'ask', 'chat', 'question'],
-      action: () => store.setAiPanelOpen(true),
-    },
-    {
-      id: 'compose-message',
-      group: 'compose',
-      title: 'Compose',
-      shortcut: shortcut('compose'),
-      keywords: ['new mail', 'new message', 'compose message', 'draft', 'write'],
-      action: () => {
-        composeOrConnectAccount(store);
-      },
-    },
-    {
-      id: 'create-calendar-event-from-thread',
-      group: 'compose',
-      title: 'Create an event from this conversation',
-      keywords: ['calendar', 'meeting', 'schedule', 'thread'],
-      action: () => store.startCalendarEventFromThread(),
-    },
-    {
-      id: 'toggle-unified-inbox',
-      group: 'navigation',
-      title: 'All accounts or one account',
-      shortcut: shortcut('toggleUnifiedInbox'),
-      keywords: ['unified', 'unified inbox', 'all accounts', 'toggle'],
-      action: () => {
-        store.setWorkspaceView('mail');
-        store.setActiveAccount(store.activeAccount?.id === 'unified' ? (store.accounts[0] || null) : UNIFIED_ACCOUNT);
-        store.setSettingsOpen(false);
-        store.setCleanupOpen(false);
-      },
-    },
-    {
-      id: 'switch-mailbox',
-      group: 'navigation',
-      title: 'Next mailbox',
-      shortcut: shortcut('switchMailbox'),
-      keywords: ['switch mailbox', 'inbox', 'sent', 'trash', 'spam'],
-      action: () => {
-        store.setWorkspaceView('mail');
-        store.setMailboxView(nextMailboxView(store.mailboxView));
-        store.setSettingsOpen(false);
-        store.setCleanupOpen(false);
-      },
-    },
-    ...([['next-section', 'Next section', 'nextSection', 1], ['previous-section', 'Previous section', 'prevSection', -1]] as const)
-      .map(([id, title, binding, delta]): PaletteCommandWithAction => ({
-        id,
-        group: 'navigation',
-        title,
-        shortcut: shortcut(binding),
-        keywords: ['section', 'jump', 'group', 'people', 'reply', 'read', 'event', 'later', 'clear', 'unsubscribe'],
-        action: () => {
-          const jumped = store.workspaceView === 'mail' && !store.settingsOpen && store.sectioned
-            ? activeSectionJump()?.jumpBy(delta)
-            : false;
-          if (!jumped) emitToast({ type: 'info', message: 'Sections are in the Inbox list.' });
-        },
-      })),
-    {
-      id: 'undo-last-action',
-      group: 'mail',
-      title: 'Undo',
-      shortcut: shortcut('undo'),
-      keywords: ['undo', 'undo last action'],
-      action: () => store.undoLastAction(),
-    },
-    {
-      id: 'toggle-theme',
-      group: 'settings',
-      title: 'Change theme',
-      shortcut: shortcut('toggleTheme'),
-      keywords: ['theme', 'toggle theme', 'dark', 'light'],
-      action: () => {
-        const nextTheme = store.theme === 'system' ? 'light' : (store.theme === 'light' ? 'dark' : 'system');
-        store.setTheme(nextTheme);
-      },
-    },
-    {
-      id: 'cache-visible-bodies',
-      group: 'sync',
-      title: 'Download the messages on screen',
-      keywords: ['body', 'cache', 'cache visible bodies', 'offline'],
-      action: () => store.triggerVisibleBodyRepair(),
-    },
-    {
-      id: 'resume-older-mail-indexing',
-      group: 'sync',
-      title: 'Keep loading older mail',
-      keywords: ['backfill', 'index', 'older mail', 'resume'],
-      action: () => store.triggerBackfillManual(),
-    },
-  ];
-
-  const isEmptyQuery = paletteSearch.trim().length === 0;
-  const filteredCommands = rankCommands(paletteSearch, commands);
-  const sections = groupRankedCommands(
-    filteredCommands,
-    isEmptyQuery ? DEFAULT_COMMAND_GROUP_ORDER : undefined,
-  );
+  const ranked = rankCommands(query, [...buildPaletteCommands(store, handlers), ...extraCommands]);
+  const sections = groupRankedCommands(ranked, query.trim() ? undefined : DEFAULT_COMMAND_GROUP_ORDER);
+  const shown = group ? sections.filter(section => section.group === group) : sections;
   // Visual / keyboard order follows grouped sections so ↑↓ matches the list.
-  const orderedCommands = sections.flatMap((section) => section.commands);
-  const effectiveActiveIndex = orderedCommands.length > 0
-    ? Math.min(activeIndex, orderedCommands.length - 1)
-    : 0;
+  const ordered = shown.flatMap(section => section.commands);
+  const active = ordered.find(command => command.id === activeId) ?? ordered[0];
+  const target = paletteTarget(store);
 
   useEffect(() => {
-    if (!isOpen) return;
-    setPaletteSearch('');
-    setActiveIndex(0);
-    // Focus after paint so the dialog is in the tree.
-    const frame = requestAnimationFrame(() => {
-      inputRef.current?.focus();
-      inputRef.current?.select();
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [isOpen]);
-
-  useEffect(() => {
-    if (!isOpen) return;
     activeRowRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [isOpen, effectiveActiveIndex, orderedCommands.length]);
+  }, [active?.id]);
 
-  if (!isOpen) return null;
-
-  const runCommand = (cmd: PaletteCommandWithAction | undefined) => {
-    if (!cmd) return;
-    cmd.action();
+  const run = (command: PaletteCommandWithAction | undefined) => {
+    if (!command) return;
     onClose();
+    // After the palette has closed and given the focus back, so whatever the
+    // command opens (an editor, a menu, Ask Dumka) keeps the focus it takes.
+    window.setTimeout(command.action, 0);
   };
 
-  const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
+  const pickGroup = (next: string | null) => {
+    setGroup(next);
+    setActiveId(null);
+    inputRef.current?.focus();
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    // Nothing typed here may reach the mailbox shortcuts: by the time the
+    // event gets to the window the palette can already be closed.
+    event.stopPropagation();
+    if (event.nativeEvent.isComposing) return;
+    if ((event.metaKey || event.ctrlKey) && (event.code === 'KeyK' || event.key === 'k')) {
+      event.preventDefault();
       onClose();
       return;
     }
-
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      setActiveIndex((prev) => (
-        orderedCommands.length > 0 ? (prev + 1) % orderedCommands.length : 0
-      ));
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (!active) return;
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      setActiveId(ordered[(ordered.indexOf(active) + step + ordered.length) % ordered.length].id);
       return;
     }
-
-    if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      setActiveIndex((prev) => (
-        orderedCommands.length > 0
-          ? (prev - 1 + orderedCommands.length) % orderedCommands.length
-          : 0
-      ));
-      return;
-    }
-
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      runCommand(orderedCommands[effectiveActiveIndex]);
+    // Enter on Esc or a group presses that button.
+    if (event.key === 'Enter' && event.target === inputRef.current) {
+      event.preventDefault();
+      if (!event.repeat && !event.metaKey && !event.ctrlKey) run(active);
     }
   };
 
-  const indexById = new Map(orderedCommands.map((cmd, index) => [cmd.id, index]));
-
   return (
-    <div
-      className="absolute inset-0 z-50 flex items-start justify-center bg-black/40 px-4 pt-16 select-none"
-      onClick={onClose}
-    >
+    <div className="palette-shade absolute inset-0 z-[60] flex items-start justify-center bg-black/40 select-none" onClick={onClose}>
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-labelledby="command-palette-title"
-        className="dm-overlay flex w-[min(560px,calc(100vw-32px))] max-h-[min(560px,calc(100vh-96px))] flex-col overflow-hidden rounded-xl border border-[var(--strong-border)] bg-[var(--panel-bg)] shadow-2xl scale-in"
-        onClick={(e) => e.stopPropagation()}
+        aria-label="Command palette"
+        className="dm-overlay palette"
+        onClick={event => event.stopPropagation()}
         onKeyDown={handleKeyDown}
       >
-        {/* Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-[var(--border)] px-4 py-3">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--accent)]/12 text-[var(--accent-ink)]">
-              <Command className="h-4 w-4" />
-            </span>
-            <div className="min-w-0">
-              <h2
-                id="command-palette-title"
-                className="text-[calc(13px*var(--font-scale))] font-semibold text-[var(--text-primary)]"
-              >
-                Command palette
-              </h2>
-              <p className="text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">
-                Search actions and jump anywhere
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            title="Close"
-            onClick={onClose}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--hover-row)] hover:text-[var(--text-primary)]"
-          >
-            <X className="h-4 w-4" />
-          </button>
+        <div className="palette-search">
+          <Search aria-hidden="true" />
+          <input
+            ref={inputRef}
+            type="text"
+            role="combobox"
+            aria-label="Find an action or destination"
+            aria-expanded="true"
+            aria-autocomplete="list"
+            aria-controls="command-palette-results"
+            aria-activedescendant={active ? optionId(active.id) : undefined}
+            placeholder="Find an action or destination"
+            value={query}
+            onChange={event => {
+              setQuery(event.target.value);
+              setGroup(null);
+              setActiveId(null);
+            }}
+          />
+          <button type="button" aria-label="Close the command palette" onClick={onClose}>Esc</button>
         </div>
 
-        {/* Search */}
-        <div className="border-b border-[var(--border)] p-2.5">
-          <div className="dm-control flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--raised-surface)] px-2.5 py-2 focus-within:border-[var(--accent)]">
-            <Search className="h-3.5 w-3.5 shrink-0 text-[var(--text-tertiary)]" />
-            <input
-              ref={inputRef}
-              autoFocus
-              type="text"
-              placeholder="Type a command…"
-              value={paletteSearch}
-              onChange={(e) => {
-                setPaletteSearch(e.target.value);
-                setActiveIndex(0);
-              }}
-              aria-controls="command-palette-results"
-              aria-autocomplete="list"
-              className="min-w-0 flex-1 bg-transparent text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)]"
-            />
-            {paletteSearch.length > 0 && (
-              <button
-                type="button"
-                title="Clear"
-                onClick={() => {
-                  setPaletteSearch('');
-                  setActiveIndex(0);
-                  inputRef.current?.focus();
-                }}
-                className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--text-tertiary)] hover:bg-[var(--hover-row)] hover:text-[var(--text-primary)]"
-              >
-                <X className="h-3 w-3" />
-              </button>
-            )}
+        <div className="palette-body">
+          <div className="palette-groups" role="group" aria-label="Show">
+            <button type="button" aria-pressed={!group} onClick={() => pickGroup(null)}>
+              <Command aria-hidden="true" /><span>All</span><small>{ranked.length}</small>
+            </button>
+            {sections.map(section => {
+              const Icon = ICONS[section.group] ?? ArrowRight;
+              return (
+                <button key={section.group} type="button" aria-pressed={group === section.group} onClick={() => pickGroup(section.group)}>
+                  <Icon aria-hidden="true" /><span>{section.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div id="command-palette-results" role="listbox" aria-label="Commands" className="palette-results">
+            {shown.map(section => (
+              <div key={section.group} role="group" aria-label={section.label}>
+                <h3 aria-hidden="true">{section.label}</h3>
+                {section.commands.map(command => {
+                  const Icon = ICONS[command.id] ?? ICONS[command.group] ?? ArrowRight;
+                  const isActive = command === active;
+                  return (
+                    <button
+                      key={command.id}
+                      id={optionId(command.id)}
+                      type="button"
+                      role="option"
+                      tabIndex={-1}
+                      aria-selected={isActive}
+                      ref={isActive ? activeRowRef : undefined}
+                      // Moving, not entering: scrolling by keyboard slides rows under a resting pointer.
+                      onMouseMove={() => { if (!isActive) setActiveId(command.id); }}
+                      onClick={() => run(command)}
+                    >
+                      <Icon aria-hidden="true" />
+                      <span>{command.title}</span>
+                      {command.shortcut ? <kbd>{command.shortcut}</kbd> : isActive && <CornerDownLeft aria-hidden="true" />}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+            {ordered.length === 0 && <p role="status">No commands found. Try “later” or “calendar”.</p>}
           </div>
         </div>
 
-        {/* Results */}
-        <div
-          id="command-palette-results"
-          ref={listRef}
-          role="listbox"
-          aria-label="Commands"
-          className="min-h-0 flex-1 overflow-y-auto py-1.5"
-        >
-          {orderedCommands.length === 0 ? (
-            <div className="flex flex-col items-center justify-center gap-1 px-4 py-10 text-center">
-              <p className="text-[calc(12px*var(--font-scale))] font-medium text-[var(--text-primary)]">
-                No matching commands
-              </p>
-              <p className="text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">
-                Try a different keyword, or clear the search
-              </p>
-            </div>
-          ) : (
-            sections.map((section) => (
-              <section key={section.group} className="mb-1 last:mb-0">
-                <h3 className="px-4 pb-1 pt-2 text-[calc(11px*var(--font-scale))] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
-                  {section.label}
-                </h3>
-                <div className="px-1.5">
-                  {section.commands.map((cmd) => {
-                    const index = indexById.get(cmd.id) ?? 0;
-                    const isActive = index === effectiveActiveIndex;
-                    return (
-                      <button
-                        key={cmd.id}
-                        type="button"
-                        role="option"
-                        aria-selected={isActive}
-                        ref={isActive ? activeRowRef : undefined}
-                        onMouseEnter={() => setActiveIndex(index)}
-                        onFocus={() => setActiveIndex(index)}
-                        onClick={() => runCommand(cmd)}
-                        className={`flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-[-2px] ${
-                          isActive
-                            ? 'bg-[var(--selected-row)] text-[var(--text-primary)]'
-                            : 'text-[var(--text-primary)] hover:bg-[var(--hover-row)]'
-                        }`}
-                      >
-                        <span className="flex min-w-0 items-center gap-2.5">
-                          <span
-                            className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                              isActive ? 'bg-[var(--accent)]' : 'bg-transparent'
-                            }`}
-                            aria-hidden
-                          />
-                          <span className="truncate text-[calc(12px*var(--font-scale))] font-medium">
-                            {cmd.title}
-                          </span>
-                        </span>
-                        {cmd.shortcut && (
-                          <kbd className="shrink-0 rounded bg-[var(--border)] px-1.5 py-0.5 font-mono text-[calc(10px*var(--font-scale))] text-[var(--text-secondary)]">
-                            {cmd.shortcut}
-                          </kbd>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
-            ))
-          )}
-        </div>
-
-        {/* Footer */}
-        <div className="flex items-center justify-between gap-3 border-t border-[var(--border)] px-3 py-2">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">
-            <span className="inline-flex items-center gap-1">
-              <kbd className="rounded bg-[var(--border)] px-1 py-0.5 font-mono text-[calc(10px*var(--font-scale))]">↑</kbd>
-              <kbd className="rounded bg-[var(--border)] px-1 py-0.5 font-mono text-[calc(10px*var(--font-scale))]">↓</kbd>
-              <span>navigate</span>
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <kbd className="rounded bg-[var(--border)] px-1.5 py-0.5 font-mono text-[calc(10px*var(--font-scale))]">↵</kbd>
-              <span>run</span>
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <kbd className="rounded bg-[var(--border)] px-1.5 py-0.5 font-mono text-[calc(10px*var(--font-scale))]">esc</kbd>
-              <span>close</span>
-            </span>
-          </div>
-          <span className="shrink-0 text-[calc(11px*var(--font-scale))] text-[var(--text-tertiary)]">
-            {orderedCommands.length > 0
-              ? `${effectiveActiveIndex + 1} / ${orderedCommands.length}`
-              : '0 results'}
-          </span>
-        </div>
+        <footer>
+          <span title={target?.subject}>{target ? target.subject.trim() || '(no subject)' : 'No conversation selected'}</span>
+          <kbd>↑ ↓</kbd> Choose <kbd>↵</kbd> Run
+        </footer>
       </div>
     </div>
   );

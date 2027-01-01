@@ -1,23 +1,23 @@
 @import "tailwindcss";
 
 :root {
-  /* ===== Color tokens — Light (reference-exact, Palette.swift) ===== */
-  --app-bg: #FBFCFE;
-  --rail-bg: #F7F9FB;
-  --panel-bg: #FEFEFF;
-  --raised-surface: #FCFDFE;
-  --selected-row: #ECF0F7;
-  --hover-row: rgba(0, 0, 0, 0.035);
+  /* ===== Color tokens — Light ===== */
+  --app-bg: #F6F9F8;
+  --rail-bg: #F1F6F5;
+  --panel-bg: #FFFFFF;
+  --raised-surface: #FBFDFC;
+  --selected-row: #E3F1EE;
+  --hover-row: #F2F7F6;
   --focus-row: color-mix(in srgb, var(--accent) 16%, transparent);
-  --border: rgba(0, 0, 0, 0.08);
-  --strong-border: rgba(0, 0, 0, 0.14);
+  --border: #DBE6E4;
+  --strong-border: #B5CBC7;
   /* Outline of a field, select, checkbox or an off switch: at least 3:1 against every surface (WCAG 1.4.11). */
   --control-border: rgba(0, 0, 0, 0.44);
-  --text-primary: rgba(0, 0, 0, 0.86);
-  --text-secondary: rgba(0, 0, 0, 0.65);
+  --text-primary: #152E30;
+  --text-secondary: #3D565B;
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%23000000' stroke-opacity='0.6' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E");
-  --text-tertiary: rgba(0, 0, 0, 0.54);
-  --ai-accent: #9173ED;
+  --text-tertiary: #50696E;
+  --ai-accent: #10897B;
   --info: #087D98;
   --success: #33A16E;
   --warning: #EB8C3D;
@@ -41,14 +41,14 @@
   --success-fill: color-mix(in srgb, var(--success) 75%, #111827);
   --warning-fill: color-mix(in srgb, var(--warning) 62%, #111827);
   --danger-fill: color-mix(in srgb, var(--danger) 82%, #111827);
-  --panel-radius: 8px;
+  --panel-radius: 12px;
   --row-radius: 6px;
-  --control-radius: 4px;
-  --overlay-shadow: 0 10px 24px rgba(0, 0, 0, 0.12);
+  --control-radius: 7px;
+  --overlay-shadow: 0 12px 42px #082a3024, 0 2px 6px #082a300c;
 
   /* Accent is a SINGLE hex shared by both themes (overridden at runtime from
      settings.appearance.accentColorHex). Do not diverge per-theme. */
-  --accent: #668FEA;
+  --accent: #14887A;
   --accent-ink: var(--accent-solid);
 
   /* Font scale multiplier — set at runtime from settings.appearance.fontScale.
@@ -96,22 +96,22 @@
 }
 
 [data-theme="dark"] {
-  /* ===== Color tokens — Dark (reference-exact, Palette.swift) ===== */
-  --app-bg: #0E0F12;
-  --rail-bg: #121317;
-  --panel-bg: #15161B;
-  --raised-surface: #1B1D22;
-  --selected-row: #262F3E;
+  /* ===== Color tokens — Dark ===== */
+  --app-bg: #10191C;
+  --rail-bg: #122022;
+  --panel-bg: #152326;
+  --raised-surface: #1C2C30;
+  --selected-row: #1E4140;
   --hover-row: rgba(255, 255, 255, 0.075);
   --focus-row: color-mix(in srgb, var(--accent) 28%, transparent);
   --border: rgba(255, 255, 255, 0.105);
   --strong-border: rgba(255, 255, 255, 0.18);
-  --control-border: rgba(255, 255, 255, 0.35);
+  --control-border: #859997;
   --text-primary: rgba(255, 255, 255, 0.90);
   --text-secondary: rgba(255, 255, 255, 0.65);
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%23ffffff' stroke-opacity='0.7' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E");
-  --text-tertiary: rgba(255, 255, 255, 0.54);
-  --ai-accent: #B39CFF;
+  --text-tertiary: #A8BFBE;
+  --ai-accent: #84D9C9;
   --info: #63CBE0;
   --success: #54C78F;
   --warning: #FFAD5C;
@@ -120,8 +120,8 @@
   --control-bg: var(--app-bg);
   --inset-surface: var(--app-bg);
   /* On dark surfaces the raw hues already read as text; fills still need deepening for white text. */
-  --accent-ink: var(--accent);
-  --accent-solid: var(--accent);
+  --accent-ink: var(--accent-solid);
+  --accent-solid: color-mix(in srgb, var(--accent) 50%, #fff);
   --ai-solid: var(--ai-accent);
   --success-solid: var(--success);
   --warning-solid: var(--warning);
@@ -142,18 +142,18 @@
 }
 
 [data-interface-style="soft"][data-theme="light"] {
-  --app-bg: #F5F8FC;
-  --rail-bg: #EAF1FA;
-  --panel-bg: #FBFCFE;
+  --app-bg: #F2F7F6;
+  --rail-bg: #E6F1EE;
+  --panel-bg: #F6F9F8;
   --raised-surface: #FFFFFF;
-  --control-bg: #EEF3F8;
-  --inset-surface: #F0F4F9;
-  --selected-row: color-mix(in srgb, var(--accent) 15%, #F1F5FA);
+  --control-bg: #EDF5F3;
+  --inset-surface: #EEF4F3;
+  --selected-row: color-mix(in srgb, var(--accent) 15%, #EFF6F4);
   --hover-row: color-mix(in srgb, var(--accent) 7%, transparent);
   --focus-row: color-mix(in srgb, var(--accent) 18%, transparent);
   --accent-surface: color-mix(in srgb, var(--accent) 13%, #FFFFFF);
   --accent-solid: color-mix(in srgb, var(--accent) 72%, #111827);
-  --ai-solid: #684AAA;
+  --ai-solid: #12675F;
   --success-solid: #13733E;
   --warning-solid: #8F5A05;
   --danger-solid: #A9343A;
@@ -163,7 +163,7 @@
   --text-primary: #161D2D;
   --text-secondary: #536178;
   --text-tertiary: #607086;
-  --ai-accent: #765AC0;
+  --ai-accent: #137468;
   --info: #096F88;
   --success: #13733E;
   --warning: #8F5A05;
@@ -185,18 +185,18 @@
   --hover-row: rgba(214, 220, 232, 0.09);
   --focus-row: color-mix(in srgb, var(--accent) 32%, transparent);
   --accent-surface: color-mix(in srgb, var(--accent) 25%, #222428);
-  --accent-solid: color-mix(in srgb, var(--accent) 72%, #111827);
-  --ai-solid: #684AAA;
-  --success-solid: #176B3F;
-  --warning-solid: #895400;
-  --danger-solid: #A9343A;
+  --accent-solid: color-mix(in srgb, var(--accent) 50%, #fff);
+  --ai-solid: var(--ai-accent);
+  --success-solid: var(--success);
+  --warning-solid: var(--warning);
+  --danger-solid: var(--danger);
   --border: #3A3C42;
   --strong-border: #606369;
   --control-border: #6F7278;
   --text-primary: #F4F6FA;
   --text-secondary: #C2C4C8;
   --text-tertiary: #A8AAAE;
-  --ai-accent: #C1A7FF;
+  --ai-accent: #89DCBE;
   --info: #69D8EE;
   --success: #79D99D;
   --warning: #F6C66D;
@@ -306,40 +306,40 @@ select:not([multiple]):not([size]) {
 }
 
 [data-interface-style="soft"] [class~="bg-[var(--accent)]"][class~="text-white"] {
-  background-color: var(--accent-solid);
+  background-color: var(--accent-fill);
 }
 
 [data-interface-style="soft"] [class~="bg-[var(--ai-accent)]"][class~="text-white"] {
-  background-color: var(--ai-solid);
+  background-color: var(--ai-fill);
 }
 
 [data-interface-style="soft"] [class~="bg-[var(--success)]"][class~="text-white"] {
-  background-color: var(--success-solid);
+  background-color: var(--success-fill);
 }
 
 [data-interface-style="soft"] [class~="bg-[var(--warning)]"][class~="text-white"] {
-  background-color: var(--warning-solid);
+  background-color: var(--warning-fill);
 }
 
 [data-interface-style="soft"] [class~="bg-[var(--danger)]"][class~="text-white"] {
-  background-color: var(--danger-solid);
+  background-color: var(--danger-fill);
 }
 
 [data-interface-style="soft"] [class~="text-white"][class*="hover:bg-[var(--accent)]"]:hover {
-  background-color: var(--accent-solid);
+  background-color: var(--accent-fill);
 }
 
 [data-interface-style="soft"] [class*="hover:bg-[var(--accent)]"][class*="hover:text-white"]:hover {
-  background-color: var(--accent-solid);
+  background-color: var(--accent-fill);
   color: #FFFFFF;
 }
 
 [data-interface-style="soft"] [class~="text-white"][class*="hover:bg-[var(--ai-accent)]"]:hover {
-  background-color: var(--ai-solid);
+  background-color: var(--ai-fill);
 }
 
 [data-interface-style="soft"] [class~="text-white"][class*="hover:bg-[var(--danger)]"]:hover {
-  background-color: var(--danger-solid);
+  background-color: var(--danger-fill);
 }
 
 [data-interface-style="soft"] .dm-app-layout {

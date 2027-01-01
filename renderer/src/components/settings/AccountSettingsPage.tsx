@@ -45,12 +45,12 @@ const AUTONOMY_OPTIONS: Array<{ value: AccountSettingValues['agentAutonomy']; la
 
 export const AGENT_NEVER_LINE = 'It never sends, unsubscribes, answers invitations or deletes.';
 
-const TITLE_CLASS = 'text-[calc(12px*var(--font-scale))] font-semibold text-[var(--text-primary)]';
-const DESC_CLASS = 'text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]';
+const TITLE_CLASS = 'text-[calc(13px*var(--font-scale))] font-semibold text-[var(--text-primary)]';
+const DESC_CLASS = 'text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)] leading-relaxed';
 
 function SettingsCard({ children }: { children: ReactNode }) {
   return (
-    <div className="flex flex-col divide-y divide-[var(--border)] rounded-lg border border-[var(--border)] bg-[var(--rail-bg)]">
+    <div className="flex flex-col divide-y divide-[var(--border)] rounded-[var(--panel-radius)] border border-[var(--border)] bg-[var(--rail-bg)] overflow-hidden">
       {children}
     </div>
   );
@@ -303,17 +303,17 @@ export function AccountSettingsPage({ account }: { account: Account }) {
     <section
       data-account-settings={accountId}
       aria-labelledby={ids.heading}
-      className="flex w-full max-w-[760px] flex-col gap-4 select-text"
+      className="flex w-full max-w-[760px] flex-col gap-5 select-text"
     >
-      <header className="flex flex-wrap items-start justify-between gap-3">
+      <header className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-[var(--border)]">
         <div className="flex min-w-0 flex-col gap-1.5">
           <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-            <h2 id={ids.heading} className="min-w-0 truncate text-[calc(18px*var(--font-scale))] font-semibold leading-tight text-[var(--text-primary)]">
+            <h2 id={ids.heading} className="min-w-0 truncate text-[calc(22px*var(--font-scale))] font-bold leading-tight tracking-[-0.02em] text-[var(--text-primary)]">
               {account.email}
             </h2>
             <span
               data-account-status={needsReconnect ? 'reconnect' : 'connected'}
-              className="inline-flex items-center gap-1.5 rounded-[5px] border border-[var(--border)] px-1.5 py-0.5 text-[calc(11px*var(--font-scale))] font-medium text-[var(--text-primary)]"
+              className="inline-flex items-center gap-1.5 rounded-[5px] border border-[var(--border)] px-1.5 py-0.5 text-[calc(12px*var(--font-scale))] font-medium text-[var(--text-primary)]"
             >
               <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${needsReconnect ? 'bg-[var(--warning)]' : 'bg-[var(--success)]'}`} />
               {needsReconnect ? 'Reconnect needed' : 'Connected'}
@@ -368,7 +368,7 @@ export function AccountSettingsPage({ account }: { account: Account }) {
               {signatureHtml.trim() && (
                 <div className="flex flex-col gap-1">
                   <span className={DESC_CLASS}>HTML preview</span>
-                  <div className="min-h-[44px] overflow-auto rounded-[6px] border border-[var(--border)] bg-[var(--app-bg)] px-3 py-2 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)]">
+                  <div className="min-h-[44px] overflow-auto rounded-[var(--control-radius)] border border-[var(--control-border)] bg-[var(--panel-bg)] px-3 py-2 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)]">
                     <div dangerouslySetInnerHTML={{ __html: sanitizeGmailSignatureHtml(signatureHtml) }} />
                   </div>
                   <label htmlFor={ids.signatureHtml} className={DESC_CLASS}>HTML</label>
@@ -379,7 +379,7 @@ export function AccountSettingsPage({ account }: { account: Account }) {
                       const value = event.target.value;
                       updateSignature(entry => ({ ...entry, signatureHtml: value, signatureFormat: value.trim() ? 'html' : 'plain' }));
                     }}
-                    className="min-h-[72px] resize-y rounded-[6px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 py-1.5 font-mono text-[calc(11px*var(--font-scale))] leading-normal text-[var(--text-primary)] outline-none focus:border-[var(--accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+                    className="min-h-[72px] resize-y rounded-[var(--control-radius)] border border-[var(--control-border)] bg-[var(--panel-bg)] px-2.5 py-1.5 font-mono text-[calc(12px*var(--font-scale))] leading-normal text-[var(--text-primary)] outline-none focus:border-[var(--accent-solid)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)]"
                   />
                 </div>
               )}
@@ -394,7 +394,7 @@ export function AccountSettingsPage({ account }: { account: Account }) {
                   const value = event.target.value;
                   updateSignature(entry => ({ ...entry, signaturePlain: value, signatureFormat: entry.signatureHtml.trim() ? 'html' : 'plain' }));
                 }}
-                className="min-h-[64px] resize-y rounded-[6px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 py-1.5 text-[calc(12px*var(--font-scale))] leading-normal text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+                className="min-h-[64px] resize-y rounded-[var(--control-radius)] border border-[var(--control-border)] bg-[var(--panel-bg)] px-2.5 py-1.5 text-[calc(12px*var(--font-scale))] leading-normal text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-solid)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)]"
               />
               <div>
                 <button type="button" onClick={() => void syncSignature()} disabled={signatureSyncing} className={SETTINGS_BUTTON_CLASS}>
@@ -549,7 +549,7 @@ export function AccountSettingsPage({ account }: { account: Account }) {
           ) : undefined}
         >
           {rulesOpen && senderRules.length > 0 && (
-            <ul id={ids.rulesList} aria-label="Sender rules" className="flex flex-col divide-y divide-[var(--border)] rounded-[6px] border border-[var(--border)] bg-[var(--panel-bg)]">
+            <ul id={ids.rulesList} aria-label="Sender rules" className="flex flex-col divide-y divide-[var(--border)] rounded-[var(--row-radius)] border border-[var(--border)] bg-[var(--panel-bg)]">
               {senderRules.map(rule => {
                 const name = rule.senderName || rule.senderEmail;
                 const status = senderRuleStatus(rule, resolved.agentAutonomy.value);
@@ -608,7 +608,7 @@ export function AccountSettingsPage({ account }: { account: Account }) {
           ) : undefined}
         >
           {sectionsOpen && senderSections.length > 0 && (
-            <ul id={ids.sectionsList} aria-label="Senders with a fixed section" className="flex flex-col divide-y divide-[var(--border)] rounded-[6px] border border-[var(--border)] bg-[var(--panel-bg)]">
+            <ul id={ids.sectionsList} aria-label="Senders with a fixed section" className="flex flex-col divide-y divide-[var(--border)] rounded-[var(--row-radius)] border border-[var(--border)] bg-[var(--panel-bg)]">
               {senderSections.map(section => {
                 const name = section.senderName || section.senderEmail;
                 return (
@@ -643,7 +643,7 @@ export function AccountSettingsPage({ account }: { account: Account }) {
           description="Needed to answer invitations from the inbox"
           descriptionId={ids.calendarDesc}
           controls={calendarEnabled ? (
-            <span data-calendar-status="connected" className="inline-flex items-center gap-1.5 text-[calc(11px*var(--font-scale))] font-medium text-[var(--text-primary)]">
+            <span data-calendar-status="connected" className="inline-flex items-center gap-1.5 text-[calc(12px*var(--font-scale))] font-medium text-[var(--text-primary)]">
               <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[var(--success)]" />
               Connected
             </span>

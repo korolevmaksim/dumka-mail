@@ -3,18 +3,35 @@ import { serializeSearchQuery } from '../../../../shared/searchFilters';
 import { forwardRef, type CSSProperties, useCallback, useEffect, useRef, useState } from 'react';
 import { useAppStore } from '../../stores/AppStore';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
-import { SlidersHorizontal, AlertTriangle, Check, CloudOff, LoaderCircle, Search, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, Command, Menu, Users, SlidersHorizontal, AlertTriangle, Check, CloudOff, LoaderCircle, Search, Sparkles, X } from 'lucide-react';
 import { parseSearchQuery } from '../../../../shared/search';
 import { createSearchCommitController, type SearchCommitController } from './searchCommitController';
 import { getSearchIndicatorState } from './searchIndicator';
 import { isIncompleteBackfillProgress } from '../../../../shared/syncStatusAffordance';
 
-export const SearchCockpitBar = forwardRef<HTMLInputElement, {}>(({}, ref) => {
+import { Coast, Wave } from './HarborArt';
+import { AccountAvatar } from '../AccountAvatar';
+import { askAboutMailbox } from '../../lib/askDumka';
+import { describeActivity } from '../../lib/mailActivity';
+import type { HarborPanel } from './HarborDialog';
+
+interface HeaderProps {
+  collapsed: boolean;
+  toggleRail: () => void;
+  openCommands: () => void;
+  openPanel: (panel: HarborPanel) => void;
+}
+
+export const SearchCockpitBar = forwardRef<HTMLInputElement, HeaderProps>((props, ref) => {
   const store = useAppStore();
   // Before an account is connected there is nothing to search and no sync to report.
   const noAccount = store.accounts.length === 0;
   // Mail actions already applied here that Gmail has not accepted yet.
-  const waitingActions = store.actionLog.reduce((count, entry) => count + (entry.status === 'pending_sync' ? 1 : 0), 0);
+  const now = Date.now();
+  const waitingActions = store.actionLog.filter(entry => entry.status === 'pending_sync' && describeActivity(entry, now).waiting).length;
+  const account = store.activeAccount;
+  const inMail = store.workspaceView !== 'calendar' && !store.settingsOpen;
+  const filtersRef = useRef<HTMLDivElement>(null);
   // "Ready" next to "changes waiting for Gmail" would say two opposite things: the chip speaks alone.
   const statusText = waitingActions > 0 && store.syncStatusText === 'Ready' ? '' : store.syncStatusText;
   const { searchQuery, searchStatus, setSearchQuery, settingsOpen, setSettingsOpen, cleanupOpen, setCleanupOpen, setWorkspaceView } = store;
@@ -33,6 +50,10 @@ export const SearchCockpitBar = forwardRef<HTMLInputElement, {}>(({}, ref) => {
   committedQueryRef.current = searchQuery;
   commitRef.current = (value: string) => {
     if (value !== committedQueryRef.current) {
+      if (value.trim()) {
+        if (store.activeDraft && store.composeLayout === 'inline') store.setComposeLayout('floating');
+        if (store.mailboxView === 'drafts') store.setMailboxView('inbox');
+      }
       setSearchQuery(value);
     }
   };
@@ -78,18 +99,29 @@ export const SearchCockpitBar = forwardRef<HTMLInputElement, {}>(({}, ref) => {
     const query = draftQuery.trim();
     if (!query || store.aiPanelLoading) return;
     commitController.flush(draftQuery);
-    store.setAiPanelOpen(true);
-    void store.sendAIMessage(`Find mail matching: ${query}`);
+    askAboutMailbox(`Find mail matching: ${query}`);
   }, [commitController, draftQuery, store]);
 
+  useEffect(() => {
+    if (!inMail) setFiltersOpen(false);
+    if (!filtersOpen) return;
+    const dismiss = (e: PointerEvent) => {
+      if (e.target instanceof Node && !filtersRef.current?.contains(e.target) && !filtersButtonRef.current?.contains(e.target)) {
+        setFiltersOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', dismiss);
+    return () => document.removeEventListener('pointerdown', dismiss);
+  }, [filtersOpen, inMail]);
+
   const parsedSearch = parseSearchQuery(draftQuery);
-  const showSearchIntelligence = draftQuery.trim().length > 0;
+  const showSearchIntelligence = inMail && draftQuery.trim().length > 0;
   const searchIndicator = getSearchIndicatorState({
     draftQuery,
     committedQuery: searchQuery,
     searchState: searchStatus,
   });
-  
+
   const removeSearchField = (key: string, termVal?: string) => {
     const next = { ...parsedSearch };
     if (key === 'textTerms') next.textTerms = next.textTerms.filter(term => term !== termVal);
@@ -98,21 +130,26 @@ export const SearchCockpitBar = forwardRef<HTMLInputElement, {}>(({}, ref) => {
   };
 
   return (
-    <div
-      className="dm-search-chrome dm-toolbar panel-surface relative z-30 flex flex-col border-b border-[var(--border)] bg-[var(--panel-bg)] select-none shrink-0"
-      style={{ WebkitAppRegion: 'drag' } as CSSProperties}
-    >
-      <div className="flex items-center justify-between h-[var(--top-chrome-h)] min-h-[40px] px-4 gap-4 w-full">
-        <div 
-          className="dm-search-field dm-control flex items-center flex-1 gap-2 bg-[var(--app-bg)] rounded-lg px-2 border border-[var(--border)] max-w-[600px] focus-within:outline focus-within:outline-2 focus-within:outline-[var(--accent)] focus-within:outline-offset-1"
-          style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}
-        >
-          <button ref={filtersButtonRef} type="button" aria-label="Search filters and saved searches" title="Search filters and saved searches" disabled={noAccount} aria-expanded={filtersOpen} aria-haspopup="dialog" onClick={() => setFiltersOpen(open => !open)} className="rounded p-1 hover:bg-[var(--hover-row)] disabled:opacity-40 disabled:hover:bg-transparent focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"><SlidersHorizontal className="h-4 w-4" /></button>
+    <header className="harbor-header">
+      <div className="harbor-top">
+        <Coast />
+        <div className="harbor-brand">
+          {inMail ? <button aria-controls="mail-navigation" aria-expanded={!props.collapsed} onClick={props.toggleRail}
+            aria-label="Toggle sidebar" title="Toggle sidebar"><Menu size={17} /></button> :
+            <button title="Back to mail" aria-label="Back to mail" onClick={() => {
+              setSettingsOpen(false);
+              setCleanupOpen(false);
+              setWorkspaceView('mail');
+            }}><ArrowLeft size={18} /></button>}
+          <Wave /><strong>Dumka</strong>
+        </div>
+        {inMail ? <div className="harbor-search">
           <Search className="w-4 h-4 text-[var(--text-tertiary)]" />
           <input
             ref={ref}
             type="text"
-            placeholder={noAccount ? 'Connect an account to search mail' : 'Search mail'}
+            placeholder={noAccount ? 'Connect an account to search mail' : 'Search mail and files'}
+            aria-label="Search mail and files"
             disabled={noAccount}
             value={draftQuery}
             onChange={(e) => {
@@ -159,12 +196,12 @@ export const SearchCockpitBar = forwardRef<HTMLInputElement, {}>(({}, ref) => {
               <span>{searchIndicator.label}</span>
             </span>
           )}
-          {draftQuery.trim() && (
+          {draftQuery.trim() && draftQuery === searchQuery && (
             <button
               type="button"
               onClick={askMailbox}
               disabled={store.aiPanelLoading}
-              title="Ask AI assistant to search the local mailbox"
+              aria-label="Ask Dumka to search the mailbox" title="Ask Dumka to search the mailbox"
               className="flex shrink-0 items-center gap-1 rounded border border-[var(--ai-accent)]/30 bg-[var(--ai-accent)]/10 px-1.5 py-0.5 text-[calc(11px*var(--font-scale))] font-semibold text-[var(--text-primary)] hover:border-[var(--ai-accent)]/60 hover:bg-[var(--ai-accent)]/15 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Sparkles className="h-3 w-3 text-[var(--ai-solid)]" />
@@ -176,9 +213,23 @@ export const SearchCockpitBar = forwardRef<HTMLInputElement, {}>(({}, ref) => {
               <X className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
             </button>
           )}
+          {!draftQuery && <kbd>/</kbd>}
+          <button ref={filtersButtonRef} type="button" aria-label="Search filters and saved searches" title="Search filters and saved searches" disabled={noAccount} aria-expanded={filtersOpen} aria-haspopup="dialog" onClick={() => setFiltersOpen(open => !open)} className="rounded p-1 hover:bg-[var(--hover-row)] disabled:opacity-40 disabled:hover:bg-transparent focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"><SlidersHorizontal className="h-4 w-4" /></button>
+        </div> : <strong className="harbor-area">{settingsOpen ? 'Settings' : 'Calendar'}</strong>}
+        <div className="harbor-tools">
+          {inMail && <button aria-label="Command palette" title="Command palette" onClick={props.openCommands}><Command size={17} /></button>}
+          {inMail && !noAccount && <button className="harbor-ask" aria-label="Ask Dumka" aria-expanded={store.aiPanelOpen}
+            title="Ask Dumka · ⌘J" onClick={() => store.setAiPanelOpen(!store.aiPanelOpen)}><Wave /><span>Ask Dumka</span></button>}
+          <button className="harbor-avatar" aria-label="Accounts and appearance" title={account?.id === 'unified' ? 'All accounts' : account?.email || 'Accounts'}
+            aria-haspopup="dialog" onClick={() => props.openPanel('accounts')}>
+            {account && account.id !== 'unified'
+              ? <AccountAvatar key={account.id} acc={account} showAvatars={store.settings.appearance.showAvatars} />
+              : <Users size={17} />}
+          </button>
         </div>
-
-        {/* Status & Sync text */}
+      </div>
+      {(showNavigationActivity || waitingActions > 0 || (!noAccount && statusText && statusText !== 'Ready')
+        || isIncompleteBackfillProgress(store.backfillProgress)) && <div className="harbor-sync">
         <div className="flex items-center gap-2" style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}>
           {showNavigationActivity && store.navigationActivity.phase !== 'idle' && (
             <span
@@ -202,22 +253,23 @@ export const SearchCockpitBar = forwardRef<HTMLInputElement, {}>(({}, ref) => {
               {waitingActions === 1 ? '1 change waiting for Gmail' : `${waitingActions} changes waiting for Gmail`}
             </span>
           )}
-          {statusText && !noAccount && (
+          {!noAccount && (statusText !== 'Ready' || isIncompleteBackfillProgress(store.backfillProgress)) && (
             <span className="text-[calc(11px*var(--font-scale))] text-[var(--text-tertiary)] font-normal tracking-wide">
-              {statusText}
-              {isIncompleteBackfillProgress(store.backfillProgress) && store.backfillProgress !== store.syncStatusText
+              {statusText === 'Ready' ? store.backfillProgress : statusText}
+              {statusText !== 'Ready' && isIncompleteBackfillProgress(store.backfillProgress) && store.backfillProgress !== store.syncStatusText
                 ? ` · ${store.backfillProgress}`
                 : ''}
             </span>
           )}
         </div>
-      </div>
+      </div>}
 
       {filtersOpen && (
         <div
+          ref={filtersRef}
           role="dialog"
           aria-label="Search filters"
-          className="absolute left-2 right-2 top-full z-40 mt-1 max-h-[60vh] overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--panel-bg)] shadow-xl"
+          className="harbor-filters absolute top-full z-40 mt-1 max-h-[60vh] overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--panel-bg)] shadow-xl"
           style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}
         >
           <SearchFiltersPanel key={store.activeAccount?.id} query={draftQuery} onChange={commitSearchImmediately} />
@@ -234,12 +286,12 @@ export const SearchCockpitBar = forwardRef<HTMLInputElement, {}>(({}, ref) => {
       )}
       {/* Active query chips */}
       {showSearchIntelligence && (
-        <div 
-          className="flex flex-wrap items-center gap-2 px-4 pb-2 -mt-1 text-[calc(11px*var(--font-scale))] border-t border-[var(--border)]/30 pt-2"
+        <div
+          className="harbor-chips flex flex-wrap items-center gap-2 px-4 pb-2 text-[calc(11px*var(--font-scale))] border-t border-[var(--border)]/30 pt-2"
           style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}
         >
           <span className="text-[var(--text-secondary)] font-semibold shrink-0">Filters:</span>
-          
+
           {/* Render active query chips */}
           {parsedSearch.from && (
             <span className="flex items-center gap-1 bg-[var(--accent)]/15 text-[var(--accent-ink)] px-2 py-0.5 rounded-full border border-[var(--accent)]/20">
@@ -299,7 +351,7 @@ export const SearchCockpitBar = forwardRef<HTMLInputElement, {}>(({}, ref) => {
 
         </div>
       )}
-    </div>
+    </header>
   );
 });
 

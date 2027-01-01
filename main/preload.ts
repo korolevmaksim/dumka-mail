@@ -1,3 +1,5 @@
+import type { ScheduledSendTarget } from '../shared/scheduledSend';
+import type { ShelfFileKey, ShelfRequest } from '../shared/attachmentShelf';
 import type { ProductivityRecord } from '../shared/productivity';
 import type { AgentDraftReadyEvent, AgentDraftResult, AIStreamEvent, ModelStatus, ThreadSummaryResult } from '../shared/agentPrompts';
 import { contextBridge, ipcRenderer } from 'electron';
@@ -95,7 +97,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Drafts
   listDrafts: (accountId: string) => ipcRenderer.invoke('db:listDrafts', accountId),
   getDraft: (id: string) => ipcRenderer.invoke('db:getDraft', id),
-  saveDraft: (draft: Draft) => ipcRenderer.invoke('db:saveDraft', draft),
+  saveDraft: (draft: Draft, mode?: 'editScheduled') => ipcRenderer.invoke('db:saveDraft', draft, mode),
   deleteDraft: (id: string) => ipcRenderer.invoke('db:deleteDraft', id),
 
   // Reminders
@@ -108,6 +110,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   saveSyncState: (state: SyncState) => ipcRenderer.invoke('db:saveSyncState', state),
 
   // Action Log
+  listScheduledSends: (accountId: string) => ipcRenderer.invoke('db:listScheduledSends', accountId),
+  cancelScheduledSend: (target: ScheduledSendTarget) => ipcRenderer.invoke('db:cancelScheduledSend', target),
   listActionLog: (accountId: string) => ipcRenderer.invoke('db:listActionLog', accountId),
   saveActionLog: (log: MailActionLog) => ipcRenderer.invoke('db:saveActionLog', log),
 
@@ -128,6 +132,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   deleteConversation: (id: string) => ipcRenderer.invoke('db:deleteConversation', id),
 
   // Search FTS
+  searchExcerpts: (request: ShelfRequest) => ipcRenderer.invoke('db:searchExcerpts', request),
+  listShelfFiles: (request: ShelfRequest) => ipcRenderer.invoke('db:listShelfFiles', request),
+  readShelfFile: (key: ShelfFileKey) => ipcRenderer.invoke('db:readShelfFile', key),
   searchFTS: (accountId: string, query: string) => ipcRenderer.invoke('db:searchFTS', accountId, query),
 
   // OAuth onboarding

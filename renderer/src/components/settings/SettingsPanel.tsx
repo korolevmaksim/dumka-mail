@@ -23,13 +23,14 @@ import {
   type SettingsTabId,
 } from '../../../../shared/settingsNav';
 import type { Account } from '../../../../shared/types';
+import './settingsHarbor.css';
 
-const SECTION_LABEL_CLASS = 'px-2 pb-1 pt-1 text-[calc(11px*var(--font-scale))] font-medium text-[var(--text-tertiary)]';
+const SECTION_LABEL_CLASS = 'dm-settings-nav-section px-2 pb-1 pt-2 text-[calc(12px*var(--font-scale))] font-semibold text-[var(--text-tertiary)]';
 
 function navRowClass(active: boolean): string {
-  return `w-full flex items-center gap-2 px-2.5 rounded-[6px] transition-colors text-[calc(12px*var(--font-scale))] text-left cursor-pointer h-[var(--settings-sidebar-row-h)] min-h-[28px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:-outline-offset-2 ${
+  return `dm-settings-nav-row w-full flex items-center gap-2 px-2.5 rounded-[var(--row-radius)] transition-colors text-[calc(13px*var(--font-scale))] text-left cursor-pointer h-[var(--settings-sidebar-row-h)] min-h-[30px] ${
     active
-      ? 'bg-[var(--hover-row)] text-[var(--text-primary)] font-semibold'
+      ? 'bg-[var(--accent-surface)] text-[var(--accent-solid)] font-semibold'
       : 'font-medium text-[var(--text-secondary)] hover:bg-[var(--hover-row)] hover:text-[var(--text-primary)]'
   }`;
 }
@@ -98,18 +99,18 @@ export function SettingsPanel() {
   return (
     <div className="dm-settings flex-1 flex bg-[var(--panel-bg)] select-none h-full overflow-hidden">
       <nav aria-label="Settings" className="dm-settings-sidebar w-[220px] shrink-0 border-r border-[var(--border)] bg-[var(--rail-bg)] p-3 flex flex-col gap-1 overflow-y-auto">
-        <h2 className="px-2 mb-1 text-[calc(13px*var(--font-scale))] font-semibold text-[var(--text-primary)]">Settings</h2>
+        <h2 className="px-2 mb-1 text-[calc(15px*var(--font-scale))] font-bold tracking-[-0.01em] text-[var(--text-primary)]">Settings</h2>
         <input
           type="search"
           value={settingsQuery}
           onChange={event => setSettingsQuery(event.target.value)}
           placeholder="Search settings"
           aria-label="Search settings"
-          className="mb-2 w-full rounded-md border border-[var(--border)] bg-[var(--panel-bg)] px-2 py-1.5 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+          className="mb-2 w-full rounded-[var(--control-radius)] border border-[var(--control-border)] bg-[var(--panel-bg)] px-2.5 py-1.5 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-solid)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)] focus-visible:outline-offset-1"
         />
 
         {nothingFound && (
-          <p className="px-2 text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">No matching settings.</p>
+          <p className="px-2 text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">No matching settings.</p>
         )}
 
         {(!searching || visibleAccounts.length > 0) && (
@@ -161,7 +162,7 @@ export function SettingsPanel() {
                   aria-expanded={expanded}
                   aria-controls={advancedListId}
                   disabled={searching}
-                  className={`${SECTION_LABEL_CLASS} flex w-full items-center gap-1 rounded-[6px] cursor-pointer hover:text-[var(--text-primary)] disabled:cursor-default focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]`}
+                  className={`dm-settings-nav-section-toggle ${SECTION_LABEL_CLASS} flex w-full items-center gap-1 rounded-[var(--row-radius)] cursor-pointer hover:text-[var(--text-primary)] disabled:cursor-default`}
                 >
                   <ChevronRight aria-hidden="true" className={`h-3 w-3 transition-transform ${expanded ? 'rotate-90' : ''}`} />
                   Advanced
@@ -196,7 +197,7 @@ export function SettingsPanel() {
           <button
             type="button"
             onClick={() => store.setSettingsOpen(false)}
-            className="w-full text-center py-1.5 border border-[var(--border)] rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--strong-border)] text-[calc(11px*var(--font-scale))] font-medium cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+            className="w-full text-center py-2 border border-[var(--border)] rounded-[var(--control-radius)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--strong-border)] hover:bg-[var(--hover-row)] text-[calc(12px*var(--font-scale))] font-medium cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)] focus-visible:outline-offset-2"
           >
             Close settings
           </button>

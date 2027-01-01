@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle } from 'lucide-react';
 import type { CalendarAttendeeResponse, CalendarEvent, CalendarEventCreateInput, CalendarEventUpdateInput, CalendarLocalTask, CalendarMutationScope, CalendarSettings, CalendarWorkspaceView, MailActionLog } from '../../../shared/types';
 import { calendarDeleteSuccessMessage } from '../../../shared/calendarDeleteCopy';
 import {
@@ -18,6 +19,7 @@ import { calendarDuplicateInput, calendarEventFormKey, calendarEventUpdateInput,
 import { CalendarHeader, CALENDAR_VIEW_OPTIONS } from './CalendarHeader';
 import { CalendarEventDetails, CalendarImportPreview, CalendarWorkspaceEventForm } from './CalendarWorkspaceInspector';
 import { calendarEventKey } from './calendarTimeLayout';
+import { CAL_FOCUS } from './calendarUi';
 import { useElementSize } from './useElementSize';
 
 /** Below this workspace width an open event panel hides the sidebar, so all day columns stay visible. */
@@ -420,8 +422,8 @@ export function CalendarWorkspace() {
     });
   }
 
-  function createCalendarSet() {
-    const name = window.prompt('Calendar set name')?.trim();
+  function createCalendarSet(requestedName?: string) {
+    const name = requestedName?.trim();
     if (!name) return;
     void store.updateSettings(draft => {
       const id = crypto.randomUUID();
@@ -446,7 +448,7 @@ export function CalendarWorkspace() {
   }
 
   function saveEventTemplate(template: Omit<CalendarSettings['eventTemplates'][number], 'id'>) {
-    const name = window.prompt('Template name', template.name)?.trim();
+    const name = template.name.trim();
     if (!name) return;
     void store.updateSettings(draft => {
       draft.calendar.eventTemplates.push({ ...template, id: crypto.randomUUID(), name });
@@ -597,7 +599,7 @@ export function CalendarWorkspace() {
   const selectedCalendar = selectedEvent ? calendarFor(selectedEvent) : undefined;
 
   return (
-    <div ref={workspaceRef} className="dm-calendar-workspace flex h-full min-h-0 flex-col bg-[var(--app-bg)]" aria-label="Calendar">
+    <div ref={workspaceRef} className="dm-calendar-workspace flex h-full min-h-0 flex-col bg-[var(--panel-bg)]" aria-label="Calendar" aria-busy={isSyncing}>
       <CalendarHeader
         anchor={anchor}
         view={view}
@@ -620,17 +622,37 @@ export function CalendarWorkspace() {
         onImport={() => void chooseIcsImport()}
         onCreate={() => openCreate(selectedDate)}
       />
-      {syncError && <div role="status" className="shrink-0 border-b border-[var(--warning)]/30 bg-[var(--warning)]/10 px-4 py-1.5 text-[calc(11px*var(--font-scale))] text-[var(--warning-solid)]">{syncError}</div>}
+      {syncError && (
+        <div role="status" className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--cal-warn-border)] bg-[var(--cal-warn-bg)] px-4 py-2 text-[calc(13px*var(--font-scale))] text-[var(--warning-solid)]">
+          <span className="flex min-w-0 items-center gap-2">
+            <AlertTriangle aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+            <span className="truncate">{syncError}</span>
+          </span>
+          <button
+            type="button"
+            disabled={isSyncing}
+            onClick={() => void refresh()}
+            className={`shrink-0 cursor-pointer rounded-[var(--control-radius)] border border-[var(--cal-warn-border)] bg-[var(--panel-bg)] px-2.5 py-1 text-[calc(12px*var(--font-scale))] font-semibold text-[var(--text-primary)] hover:bg-[var(--hover-row)] disabled:opacity-45 ${CAL_FOCUS}`}
+          >
+            Try again
+          </button>
+        </div>
+      )}
+      {!syncError && store.accounts.length === 0 && (
+        <div role="status" className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--rail-bg)] px-4 py-2 text-[calc(13px*var(--font-scale))] text-[var(--text-secondary)]">
+          <span>No Gmail accounts connected yet. Connect an account in Settings to sync Google Calendar.</span>
+        </div>
+      )}
       <div className="dm-calendar-body flex min-h-0 flex-1">
         {showSidebar && <CalendarSidebar accounts={store.accounts} accountEmail={accountEmail} anchor={anchor} selectedDate={selectedDate} selectedEventKey={selectedEventKey} events={visibleEvents} calendars={accountCalendars} mutationAccount={mutationAccount} settings={settings} mailTasks={mailTasks} threads={store.threads} syncIssues={syncIssues} onAccountChange={changeAccountScope} onSelectDate={selectDate} onSelectEvent={openEvent} onNavigateMonth={delta => { const next = calendarNavigationDate(anchor, 'month', delta); setAnchor(next); setSelectedDate(next); }} onCreate={openCreate} onAuthorize={() => void store.authorizeGoogleIntegration('calendar', mutationAccount)} onApplyCalendarSet={applyCalendarSet} onCreateCalendarSet={createCalendarSet} onDeleteCalendarSet={deleteActiveCalendarSet} onToggleCalendar={toggleCalendar} onToggleCalendarAlerts={toggleCalendarAlerts} onCompleteTask={task => void completeMailTask(task)} onSnoozeTask={task => void snoozeMailTask(task)} onOpenThread={thread => void store.openThreadFromCalendar(thread)} onResolveConflict={(action, strategy) => void resolveConflict(action, strategy)} />}
-        <main className="dm-calendar-canvas min-w-0 flex-1 overflow-hidden" aria-label="Calendar view">
+        <main className="dm-calendar-canvas min-w-0 flex-1 overflow-hidden bg-[var(--panel-bg)]" aria-label="Calendar view">
           {view === 'month' && <CalendarMonthView anchor={anchor} selectedDate={selectedDate} events={visibleEvents} calendars={accountCalendars} weekStartsOn={settings.weekStartsOn} showWeekends={settings.showWeekends} selectedEventKey={selectedEventKey} onSelectDate={selectDate} onOpenDay={openDay} onCreate={openCreate} onSelectEvent={openEvent} onMoveEvent={(event, update) => void moveEvent(event, update.startAt, update.endAt, update.startDate, update.endDate)} />}
           {(view === 'day' || view === 'week') && <CalendarTimeGrid anchor={anchor} mode={view} events={visibleEvents} calendars={accountCalendars} weekStartsOn={settings.weekStartsOn} showWeekends={settings.showWeekends} workingDays={settings.workingDays} workingHoursStart={settings.availabilityStartTime} workingHoursEnd={settings.availabilityEndTime} selectedEventKey={selectedEventKey} onSelectDate={selectDate} onOpenDay={openDay} onCreateRange={(startAt, endAt) => openCreate(new Date(startAt), { startAt, endAt })} onSelectEvent={openEvent} onMoveEvent={(event, startAt, endAt) => void moveEvent(event, startAt, endAt)} onResizeEvent={(event, endAt) => void moveEvent(event, event.startAt, endAt)} />}
           {view === 'agenda' && <CalendarAgendaView anchor={anchor} events={visibleEvents} calendars={accountCalendars} selectedEventKey={selectedEventKey} onSelectDate={selectDate} onSelectEvent={openEvent} onCreate={openCreate} />}
           {(view === 'quarter' || view === 'year') && <CalendarOverviewView anchor={anchor} events={visibleEvents} mode={view} weekStartsOn={settings.weekStartsOn} onSelectDate={selectDate} onCreate={openCreate} />}
         </main>
         {inspectorOpen && (
-          <aside className="dm-calendar-inspector flex w-[340px] shrink-0 flex-col overflow-hidden border-l border-[var(--border)] bg-[var(--panel-bg)]" aria-label={formMode ? (formMode === 'edit' ? 'Edit event' : 'New event') : icsPreview ? 'Import event' : 'Event details'}>
+          <aside className="dm-calendar-inspector flex w-[336px] xl:w-[368px] shrink-0 flex-col overflow-hidden border-l border-[var(--border)] bg-[var(--panel-bg)]" aria-label={formMode ? (formMode === 'edit' ? 'Edit event' : 'New event') : icsPreview ? 'Import event' : 'Event details'}>
             {icsPreview && !formMode && (
               <CalendarImportPreview preview={icsPreview} calendarId={icsCalendarId} calendars={mutationCalendars} isSaving={isSaving} onChangeCalendar={setIcsCalendarId} onClose={() => setIcsPreview(null)} onConfirm={() => void confirmIcsImport()} />
             )}

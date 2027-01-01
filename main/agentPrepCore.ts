@@ -1,6 +1,7 @@
 import { isMessageFromAccount } from '../shared/threadSignals';
 import { summaryModelRoute, summarySettingsFingerprint, type SummarySettingsSource } from '../shared/summarySettings';
 import { prepareThreadSummary } from './agentPrepSummary';
+import { MailAccessError } from './aiAccountScope';
 import { sortingConfig, sortingCacheKey, sortingCompletionCacheKey, sortingCacheMatches, type SortingSettingsSource } from '../shared/sortingConfig';
 import type { DecisionPromptItem, DecisionBatchParseResult } from '../shared/agentPrompts';
 // Agent preparation logic (design-review/SPEC.md §1 model layer, §5), free of
@@ -275,7 +276,12 @@ export function createAgentPrepService(deps: AgentPrepDeps) {
   const styledDraftRequests = new Set<AbortController>();
   const summariesInFlight = new Map<string, SharedRequest<ThreadSummaryResult>>();
   /** requestId → the caller's own controller (cancelling it leaves any shared request). */
-  const requests = new Map<string, { accountId: string | null; controller: AbortController }>();
+  const requests = new Map<string, {
+    accountId: string | null;
+    controller: AbortController;
+    /** Set for a chat that carries mail: it stops when this turns false. */
+    mailPermitted?: () => boolean;
+  }>();
 
   // --- Settings ----------------------------------------------------------------
 
@@ -503,10 +509,10 @@ export function createAgentPrepService(deps: AgentPrepDeps) {
     });
   }
 
-  function registerRequest(requestId: string, accountId: string | null): AbortController {
+  function registerRequest(requestId: string, accountId: string | null, mailPermitted?: () => boolean): AbortController {
     requests.get(requestId)?.controller.abort();
     const controller = new AbortController();
-    requests.set(requestId, { accountId, controller });
+    requests.set(requestId, { accountId, controller, mailPermitted });
     return controller;
   }
 
@@ -945,6 +951,10 @@ export function createAgentPrepService(deps: AgentPrepDeps) {
       if (!replyStyleEnabled(settings)) {
         for (const request of styledDraftRequests) request.abort();
       }
+      // Likewise a chat carrying mail of an account the model may no longer read.
+      for (const request of requests.values()) {
+        if (request.mailPermitted && !request.mailPermitted()) request.controller.abort();
+      }
       const next = fingerprint(settings);
       if (!force && next === settingsFingerprint) return;
       settingsFingerprint = next;
@@ -1083,6 +1093,10 @@ export function createAgentPrepService(deps: AgentPrepDeps) {
      * Streaming chat without tools. When the account does not allow the model
      * to read mail, the renderer's context is replaced with subjects and
      * senders built here. Throws on failure (the renderer shows `Couldn't reach the model.`).
+     *
+     * With `requireMailAccess` the request is refused instead: its history and
+     * instruction can carry mail text too, which no replacement context removes.
+     * A chat that started with mail access is stopped when the access ends.
      */
     async streamChat(
       requestId: string,
@@ -1090,16 +1104,22 @@ export function createAgentPrepService(deps: AgentPrepDeps) {
       request: AgentChatRequest,
       preference: AIProviderPreference,
       overrideModel?: string,
+      { requireMailAccess }: { requireMailAccess?: () => boolean } = {},
     ): Promise<{ text: string; cancelled?: boolean }> {
-      const controller = registerRequest(requestId, scope.accountId);
+      const mailPermitted = requireMailAccess ?? (() => mayReadMail(scope.accountId));
+      const carriesMail = mailPermitted();
+      if (requireMailAccess && !carriesMail) throw new MailAccessError();
+      const controller = registerRequest(requestId, scope.accountId, carriesMail ? mailPermitted : undefined);
+      const stopped = () => {
+        streamEvent({ requestId, delta: '', done: true, error: 'cancelled' });
+        if (carriesMail && !mailPermitted()) throw new MailAccessError();
+        return { text: '', cancelled: true };
+      };
       try {
-        const context = mayReadMail(scope.accountId)
+        const context = carriesMail
           ? request.context
           : await deps.metadataContext(scope.accountId, scope.threadId);
-        if (controller.signal.aborted) {
-          streamEvent({ requestId, delta: '', done: true, error: 'cancelled' });
-          return { text: '', cancelled: true };
-        }
+        if (controller.signal.aborted) return stopped();
         const result = await deps.completeText(deps.buildChatPrompt({ ...request, context }), {
           preference,
           overrideModel,
@@ -1109,18 +1129,14 @@ export function createAgentPrepService(deps: AgentPrepDeps) {
             if (!controller.signal.aborted) streamEvent({ requestId, delta, done: false });
           },
         });
-        if (controller.signal.aborted) {
-          streamEvent({ requestId, delta: '', done: true, error: 'cancelled' });
-          return { text: '', cancelled: true };
-        }
+        // Access ended while the model was writing: its answer is not used.
+        if (controller.signal.aborted || (carriesMail && !mailPermitted())) return stopped();
         reportModelSuccess();
         streamEvent({ requestId, delta: '', done: true });
         return { text: result.text };
       } catch (error) {
-        if (isAbortError(error) || controller.signal.aborted) {
-          streamEvent({ requestId, delta: '', done: true, error: 'cancelled' });
-          return { text: '', cancelled: true };
-        }
+        if (error instanceof MailAccessError) throw error;
+        if (isAbortError(error) || controller.signal.aborted) return stopped();
         reportModelFailure(error, 'chat');
         streamEvent({ requestId, delta: '', done: true, error: 'unreachable' });
         throw new Error("Couldn't reach the model.");

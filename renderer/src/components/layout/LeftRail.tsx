@@ -1,132 +1,70 @@
-import { CalendarDays, Inbox, Plus, Sun, Moon, Monitor, Settings } from 'lucide-react';
-import { useAppStore, UNIFIED_ACCOUNT } from '../../stores/AppStore';
-import { AccountAvatar } from '../AccountAvatar';
+import { CalendarDays, ChevronDown, ContactRound, History, Keyboard, Layers, PenLine, SlidersHorizontal, Tag, Users } from 'lucide-react';
+import { MAILBOX_VIEW_LABELS, MAILBOX_VIEW_ORDER } from '../../../../shared/mailboxNavigation';
+import { keymapShortcut } from '../../../../shared/appKeymap';
+import type { SettingsTabId } from '../../../../shared/settingsNav';
+import { useAppStore } from '../../stores/AppStore';
+import { requestSettingsTab } from '../../lib/settingsNavigation';
+import { composeOrConnectAccount } from '../../lib/composeOrConnect';
+import { MAILBOX_ICONS } from '../mailbox/mailboxIcons';
+import type { HarborPanel } from './HarborDialog';
 
-export function LeftRail() {
+interface RailProps {
+  openPanel: (panel: HarborPanel) => void;
+  openCommands: () => void;
+  openShortcuts: () => void;
+}
+
+export function LeftRail({ openPanel, openCommands, openShortcuts }: RailProps) {
   const store = useAppStore();
-
+  const account = store.activeAccount;
+  const name = account && account.id !== 'unified' ? account.displayName || account.email : 'All accounts';
+  const compose = keymapShortcut('compose', store.settings.shortcuts);
+  const settings = (tab?: SettingsTabId) => {
+    store.setAiPanelOpen(false);
+    if (tab) requestSettingsTab(tab);
+    store.setSettingsOpen(true);
+  };
   return (
-    <div className="dm-left-rail flex flex-col items-center justify-between w-[84px] border-r border-[var(--border)] bg-[var(--rail-bg)] py-4 traffic-light-margin shrink-0">
-      <div className="flex flex-col gap-3 items-center w-full">
-        {/* Today, Privacy & Cleanup and the AI column left the navigation (SPEC §2);
-            their data and services remain. */}
-        <button
-          onClick={() => {
-            store.setWorkspaceView('calendar');
-            store.setSettingsOpen(false);
-            store.setCleanupOpen(false);
-          }}
-          title="Calendar"
-          aria-label="Open Calendar"
-          aria-current={store.workspaceView === 'calendar' ? 'page' : undefined}
-          className={`dm-rail-button flex h-10 w-10 items-center justify-center rounded-xl border transition-[border-color,background-color,color,opacity] duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2 ${
-            store.workspaceView === 'calendar'
-              ? 'border-[var(--accent)] bg-[var(--accent-fill)] text-[var(--on-accent)] shadow-sm'
-              : 'border-[var(--border)] bg-[var(--panel-bg)] text-[var(--text-secondary)] opacity-60 hover:text-[var(--text-primary)] hover:opacity-100'
-          }`}
-        >
-          <CalendarDays className="h-5 w-5" />
-        </button>
-        <div className="w-8 h-[1px] bg-[var(--border)] opacity-60" />
-        {store.accounts.length > 0 && (
-          <>
-            <button
-              onClick={() => {
-                store.setWorkspaceView('mail');
-                store.setActiveAccount(UNIFIED_ACCOUNT);
-                store.setSettingsOpen(false);
-                store.setCleanupOpen(false);
-              }}
-              title="Unified Inbox"
-              aria-current={store.activeAccount?.id === 'unified' ? 'page' : undefined}
-              className={`dm-rail-button relative flex items-center justify-center w-10 h-10 rounded-xl border transition-[border-color,background-color,color,opacity] duration-150 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2 active:translate-y-px ${
-                store.activeAccount?.id === 'unified' 
-                  ? 'border-[var(--accent)] bg-[var(--accent-fill)] text-[var(--on-accent)] shadow-sm' 
-                  : 'border-[var(--border)] bg-[var(--panel-bg)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] opacity-60 hover:opacity-100'
-              }`}
-            >
-              <Inbox className="w-5 h-5" />
-              <span className="absolute bottom-0 right-0 text-[calc(10px*var(--font-scale))] leading-[13px] bg-black/75 text-white rounded-full px-1">
-                ⌘0
-              </span>
-            </button>
-            <div className="w-8 h-[1px] bg-[var(--border)] opacity-60" />
-          </>
-        )}
-
-        {store.accounts.map((acc, index) => (
-          <button
-            key={acc.id}
+    <nav id="mail-navigation" className="dm-left-rail harbor-nav" aria-label="Mail navigation">
+      <button className="harbor-compose" title={compose ? 'Compose · ' + compose : 'Compose'}
+        aria-label="Compose" onClick={() => composeOrConnectAccount(store)}>
+        <PenLine /><span>Compose</span>
+      </button>
+      <button className="harbor-scope" title={account?.email || name} aria-label={'Switch account, ' + name}
+        aria-haspopup="dialog" onClick={() => openPanel('accounts')}>
+        <Users /><span>{name}</span><ChevronDown />
+      </button>
+      {MAILBOX_VIEW_ORDER.map(view => {
+        const Icon = MAILBOX_ICONS[view];
+        const label = MAILBOX_VIEW_LABELS[view];
+        const count = view === 'drafts' ? store.draftsList.length
+          : ['inbox', 'waiting', 'later'].includes(view) && store.mailboxListStatus === 'ready' ? store.mailboxCounts[view] : 0;
+        return (
+          <button key={view} title={label} aria-label={count ? label + ', ' + count : label}
+            aria-current={store.mailboxView === view && !store.searchQuery ? 'page' : undefined}
             onClick={() => {
-              store.setWorkspaceView('mail');
-              store.setActiveAccount(acc);
-              store.setSettingsOpen(false);
-              store.setCleanupOpen(false);
-            }}
-            title={acc.email}
-            aria-label={`${acc.email}, ${store.inboxCountsByAccount[acc.email] ?? 0} left in the inbox`}
-            aria-current={store.activeAccount?.id === acc.id ? 'page' : undefined}
-            className={`dm-account-button relative flex items-center justify-center w-10 h-10 rounded-xl font-semibold border text-white transition-[border-color,opacity] duration-150 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2 active:translate-y-px ${
-              store.activeAccount?.id === acc.id 
-                ? 'border-[var(--accent)] shadow-sm' 
-                : 'border-[var(--border)] opacity-60 hover:opacity-100'
-            }`}
-            style={{ backgroundColor: acc.colorHex }}
-          >
-            <AccountAvatar acc={acc} showAvatars={store.settings.appearance.showAvatars} />
-            {(store.inboxCountsByAccount[acc.email] ?? 0) > 0 && (
-              <span
-                data-rail-inbox-count={acc.email}
-                aria-hidden="true"
-                className="absolute -right-1.5 -top-1.5 min-w-[18px] rounded-full border border-[var(--rail-bg)] bg-[var(--panel-bg)] px-1 text-center text-[calc(11px*var(--font-scale))] font-semibold leading-[15px] tabular-nums text-[var(--text-primary)] shadow-sm"
-              >
-                {store.inboxCountsByAccount[acc.email]}
-              </span>
-            )}
-            <span className="absolute bottom-0 right-0 text-[calc(10px*var(--font-scale))] leading-[13px] bg-black/75 text-white rounded-full px-1">
-              ⌘{index + 1}
-            </span>
+              if (store.activeDraft && store.composeLayout === 'inline') store.setComposeLayout('floating');
+              store.setSearchQuery('');
+              store.setMailboxView(view);
+            }}>
+            <Icon /><span>{label}</span>{count > 0 && <small>{count}</small>}
           </button>
-        ))}
-        
-        <button 
-          onClick={() => store.onboardAccount('')}
-          title="Connect Gmail Account"
-          className="dm-rail-button flex items-center justify-center w-10 h-10 rounded-xl border border-dashed border-[var(--strong-border)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent)] transition-[border-color,color] duration-150 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2 active:translate-y-px"
-        >
-          <Plus className="w-5 h-5" />
-        </button>
-      </div>
-
-      <div className="flex flex-col gap-4 items-center">
-        <button
-          onClick={() => {
-            const nextTheme = store.theme === 'system' ? 'light' : (store.theme === 'light' ? 'dark' : 'system');
-            store.setTheme(nextTheme);
-          }}
-          title={
-            store.theme === 'light' ? "Theme: Light (click to switch to Dark)" :
-            store.theme === 'dark' ? "Theme: Dark (click to switch to System)" :
-            "Theme: System (click to switch to Light)"
-          }
-          className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-        >
-          {store.theme === 'light' ? <Sun className="w-4 h-4" /> :
-           store.theme === 'dark' ? <Moon className="w-4 h-4" /> :
-           <Monitor className="w-4 h-4" />}
-        </button>
-        <button
-          onClick={() => {
-            store.setWorkspaceView('mail');
-            store.setSettingsOpen(!store.settingsOpen);
-            store.setCleanupOpen(false);
-          }}
-          title="Settings"
-          className={`cursor-pointer ${store.settingsOpen ? 'text-[var(--accent-ink)] scale-110' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}
-        >
-          <Settings className="w-4.5 h-4.5" />
-        </button>
-      </div>
-    </div>
+        );
+      })}
+      <hr />
+      <button aria-label="Open Calendar" title="Calendar" onClick={() => {
+        store.setAiPanelOpen(false);
+        store.setWorkspaceView('calendar');
+      }}><CalendarDays /><span>Calendar</span></button>
+      <button title="Contacts" aria-label="Contacts" onClick={() => settings('contacts')}><ContactRound /><span>Contacts</span></button>
+      <button title="Labels" aria-label="Labels" onClick={() => settings('labels')}><Tag /><span>Labels</span></button>
+      <button title="Activity and permissions" aria-label="Activity and permissions" onClick={() => openPanel('activity')}>
+        <History /><span>Activity</span>{store.handledItems.length > 0 && <small>{store.handledItems.length}</small>}
+      </button>
+      <div className="min-h-3 flex-1" />
+      <button aria-label="All mail tools" title="All mail tools" onClick={openCommands}><Layers /><span>All mail tools</span></button>
+      <button aria-label="Shortcuts" title="Shortcuts" onClick={openShortcuts}><Keyboard /><span>Shortcuts</span></button>
+      <button aria-label="Settings" title="Settings" onClick={() => settings()}><SlidersHorizontal /><span>Settings</span></button>
+    </nav>
   );
 }

@@ -7,6 +7,7 @@
 //
 // Type-only module — nothing here is emitted, so importing it does not pull
 // `worker_threads` or the repositories into either bundle.
+import type { ShelfFileKey, ShelfRequest } from '../shared/attachmentShelf';
 import type { MailEmbeddingRow } from './database';
 import type {
   BriefingThreadSelection,
@@ -45,6 +46,9 @@ export type DatabaseWorkerPayload =
   | { type: 'agentPrepInbox'; accountId: string; limit: number }
   | { type: 'getThreads'; accountId: string; threadIds: string[] }
   | { type: 'runThreadMaintenance'; chunkSize?: number }
+  | { type: 'searchExcerpts'; request: ShelfRequest }
+  | { type: 'listShelfFiles'; request: ShelfRequest }
+  | { type: 'readShelfFile'; key: ShelfFileKey }
   | { type: 'searchMail'; accountId: string; ftsQuery: string }
   | { type: 'searchMailDetailed'; accountId: string; ftsQuery: string; limit: number }
   | { type: 'runSearchBodyIndexChunk' };

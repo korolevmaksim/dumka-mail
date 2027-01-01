@@ -1,4 +1,5 @@
 import path from 'path';
+import type { SearchExcerpt, ShelfFileKey, ShelfPage, ShelfRequest } from '../shared/attachmentShelf';
 import type { MailboxRead } from './mailboxRead';
 import { Worker } from 'worker_threads';
 import { createWritePrioritySignal } from './sqliteWriteGuard';
@@ -22,7 +23,7 @@ import {
 import type { ThreadMaintenanceResult } from './migrations';
 import type { DeletedConversationMessages, DeletedMessagesOutcome } from '../shared/gmailHistory';
 import type { ReplyStyleSample } from '../shared/replyStyle';
-import type { MailboxSearchSource, MailMessage, MailThread, MessageSecurityInsight, SenderCleanupStat, ThreadDecisionRecord } from '../shared/types';
+import type { AttachmentMetadata, MailboxSearchSource, MailMessage, MailThread, MessageSecurityInsight, SenderCleanupStat, ThreadDecisionRecord } from '../shared/types';
 
 /** What one agent-prep pass reads: the newest inbox threads and their cached decisions. */
 export interface AgentPrepInboxSnapshot {
@@ -347,6 +348,18 @@ class DatabaseWorkerClient {
   // Full-text search ranks every match before it returns the best ones, which
   // takes long for a common word on a large cache. It runs here so the window
   // stays responsive meanwhile.
+
+  searchExcerpts(request: ShelfRequest): Promise<SearchExcerpt[]> {
+    return this.request({ type: 'searchExcerpts', request });
+  }
+
+  listShelfFiles(request: ShelfRequest): Promise<ShelfPage> {
+    return this.request({ type: 'listShelfFiles', request });
+  }
+
+  readShelfFile(key: ShelfFileKey): Promise<AttachmentMetadata | null> {
+    return this.request({ type: 'readShelfFile', key });
+  }
 
   searchMail(accountId: string, ftsQuery: string): Promise<{ threadId: string; messageId: string }[]> {
     return this.request({ type: 'searchMail', accountId, ftsQuery });

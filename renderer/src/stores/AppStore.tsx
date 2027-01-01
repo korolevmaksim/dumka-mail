@@ -96,7 +96,7 @@ export const DEFAULT_CATEGORIES: TabCategory[] = [
 ];
 
 // 22: per-account settings (`accountDefaults`, `accountOverrides`).
-export const SETTINGS_SCHEMA_VERSION = 22;
+export const SETTINGS_SCHEMA_VERSION = 23;
 
 export const DEFAULT_SETTINGS: AppSettings = {
   settingsSchemaVersion: SETTINGS_SCHEMA_VERSION,
@@ -114,6 +114,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     defaultSplitInbox: 'important',
     showBottomShortcutBar: false,
     showRightContextPanel: true,
+    showRecentFiles: true,
     openLinksInBackground: true,
     confirmBeforeQuitting: true,
     keepDraftsAcrossLaunches: true,
@@ -296,7 +297,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     interfaceStyle: 'classic',
     theme: 'system',
     density: 'compact',
-    accentColorHex: '#668FEA',
+    accentColorHex: '#14887A',
     showAvatars: true,
     useTranslucentPanels: false,
     enablePreviewPane: true,
@@ -372,6 +373,10 @@ export function mergeSettings(parsed: any): AppSettings {
   if (!['classic', 'soft'].includes(merged.appearance.interfaceStyle)) {
     merged.appearance.interfaceStyle = 'classic';
   }
+  // Adopt Harbor only for the previous out-of-box swatch. Future selections of blue stay blue.
+  if (parsedSchemaVersion < 23 && merged.appearance.accentColorHex === '#668FEA') {
+    merged.appearance.accentColorHex = DEFAULT_SETTINGS.appearance.accentColorHex;
+  }
   merged.compose.afterSend = normalizeComposeAfterSend(merged.compose.afterSend);
   merged.accountDefaults = normalizeAccountDefaults(merged.accountDefaults);
   // Keeps overrides of accounts that are not connected right now.
@@ -428,6 +433,7 @@ interface AppStoreContextType extends ProductivityState, InboxSectionsState, Sen
   disconnectAccount: (id: string) => Promise<void>;
   threads: MailThread[];
   visibleThreads: MailThread[];
+  visibleMailResult: import('./useMailState').VisibleMailResult | null;
   focusedThreadId: string | null;
   setFocusedThreadId: (id: string | null) => void;
   openedThread: MailThread | null;
@@ -549,6 +555,7 @@ interface AppStoreContextType extends ProductivityState, InboxSectionsState, Sen
   updateDraft: (patch: Partial<Draft>) => void;
   updateDraftBody: (body: string, bodyHtml?: string | null) => void;
   scheduleDraftSend: (date: Date) => Promise<void>;
+  cancelScheduledSend: (target: import('../../../shared/scheduledSend').ScheduledSendTarget) => Promise<boolean>;
   /** `intent: 'alternate'` (⌘⇧↩) does the opposite of `compose.afterSend`. */
   /** Resolves true when the draft entered the send flow; `onSent` fires only once the send is accepted. */
   sendDraftWithUndo: (options?: { intent?: SendIntent; onSent?: () => void }) => Promise<boolean>;

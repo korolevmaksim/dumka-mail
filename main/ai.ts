@@ -5,12 +5,12 @@ import { buildEmbeddingIndexKey, getEmbeddingProviderConfig, normalizeEmbeddingS
 import { MCPManager, MCPToolSchema } from './mcpManager';
 import { loadAIConfig, saveAIConfig, getAIProviderDescriptor, listProviderModels, loadAIConfigAsync, saveAIConfigAsync, loadAIConfigForRenderer } from './aiConfig';
 import { MAILBOX_SEARCH_TOOL_NAME } from '../shared/mailboxSearchTool';
-import { CALENDAR_FREE_SLOTS_TOOL_NAME, CALENDAR_SEARCH_TOOL_NAME } from '../shared/calendarAssistant';
 import { buildAgentActionProposalInstruction, parseAgentActionProposalResponse } from '../shared/agentActionProposal';
 import { resolveAgentActionProposals } from './agentActionProposalResolver';
 import { AI_CHAT_REQUEST_TIMEOUT_MS } from '../shared/aiRequest';
 import { truncateProviderText } from '../shared/aiErrors';
 import { AGENT_TASK_MARKERS } from '../shared/agentPrompts';
+import { createAccountScope, type AccountScope, type AIAccountAccess } from './aiAccountScope';
 
 export { loadAIConfig, saveAIConfig, getAIProviderDescriptor, listProviderModels, loadAIConfigAsync, saveAIConfigAsync, loadAIConfigForRenderer };
 
@@ -18,9 +18,9 @@ export interface AIRequest {
   action: string;
   context: string;
   /**
-   * Streaming chat (`api:streamAIChat`) only: the account the context belongs
-   * to (required there) and the open thread, so the main process can enforce
-   * the account's "model may read mail" setting itself.
+   * The account the context belongs to and the open thread, so the main
+   * process can enforce the account's "model may read mail" setting itself.
+   * Required for the streaming chat (`api:streamAIChat`).
    */
   mailScope?: { accountId: string; threadId?: string | null };
   conversationHistory: AIChatMessage[];
@@ -31,6 +31,7 @@ export interface AIRequest {
     allowMailboxSearch?: boolean;
     allowCalendarSearch?: boolean;
     allowActionProposals?: boolean;
+    /** Accounts the local tools may search. Empty or missing means none, never every account. */
     mailboxAccountIds?: string[];
     calendarAccountIds?: string[];
   };
@@ -132,44 +133,12 @@ function resolveRequestTools(request: AIRequest): MCPToolSchema[] {
   return tools.filter(tool => allowlist.has(tool.name));
 }
 
-async function executeAllowedTool(name: string, args: any, activeTools: MCPToolSchema[], request: AIRequest): Promise<any> {
+async function executeAllowedTool(name: string, args: unknown, activeTools: MCPToolSchema[], scope: AccountScope): Promise<unknown> {
   if (!activeTools.some(tool => tool.name === name)) {
     return { error: `Tool "${name}" is not approved for this request.` };
   }
-  let safeArgs = args;
-  if (name === MAILBOX_SEARCH_TOOL_NAME) {
-    const allowedAccounts = Array.from(new Set((request.toolPolicy?.mailboxAccountIds || [])
-      .map(accountId => accountId.trim().toLowerCase())
-      .filter(Boolean)));
-    const requestedAccount = typeof args?.accountId === 'string'
-      ? args.accountId.trim().toLowerCase()
-      : null;
-    if (requestedAccount && allowedAccounts.length > 0 && !allowedAccounts.includes(requestedAccount)) {
-      return { error: 'Mailbox search is not allowed for that account in the current Operator scope.' };
-    }
-    if (allowedAccounts.length === 1) {
-      safeArgs = {
-        ...(args && typeof args === 'object' && !Array.isArray(args) ? args : {}),
-        accountId: allowedAccounts[0],
-      };
-    }
-  }
-  if (name === CALENDAR_SEARCH_TOOL_NAME || name === CALENDAR_FREE_SLOTS_TOOL_NAME) {
-    const allowedAccounts = Array.from(new Set((request.toolPolicy?.calendarAccountIds || [])
-      .map(accountId => accountId.trim().toLowerCase())
-      .filter(Boolean)));
-    const requestedAccount = typeof args?.accountId === 'string' ? args.accountId.trim().toLowerCase() : null;
-    if (requestedAccount && requestedAccount !== 'all' && requestedAccount !== 'unified' && allowedAccounts.length > 0 && !allowedAccounts.includes(requestedAccount)) {
-      return { error: 'Calendar access is not allowed for that account in the current Operator scope.' };
-    }
-    if (allowedAccounts.length === 1) {
-      safeArgs = {
-        ...(args && typeof args === 'object' && !Array.isArray(args) ? args : {}),
-        accountId: allowedAccounts[0],
-      };
-    }
-  }
-  return await MCPManager.executeTool(name, safeArgs);
+  const execute = (toolName: string, toolArgs: unknown) => MCPManager.executeTool(toolName, toolArgs);
+  return scope.isLocalTool(name) ? await scope.runLocalTool(name, args, execute) : await execute(name, args);
 }
 
 function collectMailboxSources(result: any): MailboxSearchSource[] {
@@ -248,11 +217,22 @@ export async function completeAI(
   request: AIRequest,
   preference: AIProviderPreference,
   overrideModel?: string,
-  options: { signal?: AbortSignal } = {},
+  options: {
+    signal?: AbortSignal;
+    /** Needed by a request that names accounts (`toolPolicy`, `mailScope`): without it none of them is permitted. */
+    accountAccess?: AIAccountAccess;
+  } = {},
 ): Promise<AIResponse> {
-  // Every provider request below goes through this wrapper, so a caller's signal cancels the one in flight.
-  const fetchWithTimeout = (url: string, init: RequestInit, timeoutMs: number, label: string) =>
-    fetchWithTimeoutBase(url, options.signal ? { ...init, signal: options.signal } : init, timeoutMs, label);
+  const accountScope = createAccountScope(request, options.accountAccess);
+  accountScope.assertPermitted();
+  // Every provider request below goes through this wrapper, so a caller's signal cancels the one in flight
+  // and nothing (tool results included) is sent after an account's mail access was turned off.
+  const fetchWithTimeout = async (url: string, init: RequestInit, timeoutMs: number, label: string) => {
+    accountScope.assertPermitted();
+    const response = await fetchWithTimeoutBase(url, options.signal ? { ...init, signal: options.signal } : init, timeoutMs, label);
+    accountScope.assertPermitted();
+    return response;
+  };
   if (options.signal?.aborted) throw abortedRequestError();
   const descriptor = await getAIProviderDescriptor(preference, overrideModel);
   if (descriptor.preference === 'disabled') {
@@ -370,7 +350,7 @@ export async function completeAI(
             console.log(`[AI] OpenAI requested tool "${name}".`);
             let result;
             try {
-              result = await executeAllowedTool(name, args, activeTools, request);
+              result = await executeAllowedTool(name, args, activeTools, accountScope);
               rememberToolSources(name, result, mailboxSources);
             } catch (err: any) {
               console.error(`[AI] Tool execution failed:`, err);
@@ -462,7 +442,7 @@ export async function completeAI(
               console.log(`[AI] Anthropic requested tool "${name}".`);
               let result;
               try {
-                result = await executeAllowedTool(name, input, activeTools, request);
+                result = await executeAllowedTool(name, input, activeTools, accountScope);
                 rememberToolSources(name, result, mailboxSources);
               } catch (err: any) {
                 console.error(`[AI] Tool execution failed:`, err);
@@ -557,7 +537,7 @@ export async function completeAI(
               console.log(`[AI] Gemini requested tool "${name}".`);
               let result;
               try {
-                result = await executeAllowedTool(name, args, activeTools, request);
+                result = await executeAllowedTool(name, args, activeTools, accountScope);
                 rememberToolSources(name, result, mailboxSources);
               } catch (err: any) {
                 console.error(`[AI] Tool execution failed:`, err);
@@ -679,7 +659,7 @@ export async function completeAI(
             console.log(`[AI] Chat completions requested tool "${name}".`);
             let result;
             try {
-              result = await executeAllowedTool(name, args, activeTools, request);
+              result = await executeAllowedTool(name, args, activeTools, accountScope);
               rememberToolSources(name, result, mailboxSources);
             } catch (err: any) {
               console.error(`[AI] Tool execution failed:`, err);

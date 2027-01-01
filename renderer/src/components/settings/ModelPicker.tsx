@@ -103,7 +103,7 @@ export function ModelPicker({ id, provider, value, onChange, catalog, status, on
         />
       )}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span role="status" aria-live="polite" data-model-picker-status className={`text-[calc(11px*var(--font-scale))] ${statusTone}`}>{statusText}</span>
+        <span role="status" aria-live="polite" data-model-picker-status className={`text-[calc(12px*var(--font-scale))] ${statusTone}`}>{statusText}</span>
         {onRefresh && (
           <button type="button" onClick={onRefresh} disabled={status === 'loading' || disabled} className={SETTINGS_BUTTON_CLASS}>
             <RefreshCw aria-hidden="true" className={`h-3 w-3 ${status === 'loading' ? 'animate-spin motion-reduce:animate-none' : ''}`} />

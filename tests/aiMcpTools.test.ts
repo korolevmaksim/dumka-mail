@@ -40,6 +40,8 @@ vi.mock('../main/agentActionProposalResolver', () => ({
 
 import { completeAI } from '../main/ai';
 
+const accountAccess = { permittedAccounts: () => ['me@example.com'], calendarEvents: () => [] };
+
 describe('completeAI MCP tool policy', () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -188,7 +190,7 @@ describe('completeAI MCP tool policy', () => {
         allowActionProposals: true,
         mailboxAccountIds: ['me@example.com'],
       },
-    }, 'openAI');
+    }, 'openAI', undefined, { accountAccess });
 
     expect(response.text).toBe('One archive action is ready for review.');
     expect(response.proposedActions).toEqual([{ id: 'proposal-item-1', action: 'archive' }]);
@@ -283,7 +285,7 @@ describe('completeAI MCP tool policy', () => {
         allowActionProposals: true,
         calendarAccountIds: ['me@example.com'],
       },
-    }, 'openAI');
+    }, 'openAI', undefined, { accountAccess });
 
     const firstCall = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     const body = JSON.parse(String(firstCall[1].body));

@@ -126,7 +126,7 @@ export function ListResizeHandle({ mode, listRef, onPreview }: ListResizeHandleP
     >
       <span
         aria-hidden="true"
-        className={`absolute bottom-0 right-0 top-0 w-px transition-colors group-hover/handle:w-[2px] group-hover/handle:bg-[var(--accent)] group-focus-visible/handle:w-[2px] group-focus-visible/handle:bg-[var(--accent)] ${dragging ? 'w-[2px] bg-[var(--accent)]' : 'bg-transparent'}`}
+        className={`absolute bottom-0 right-0 top-0 w-px transition-colors group-hover/handle:w-[2px] group-hover/handle:bg-[var(--accent-solid)] group-focus-visible/handle:w-[2px] group-focus-visible/handle:bg-[var(--accent-solid)] ${dragging ? 'w-[2px] bg-[var(--accent-solid)]' : 'bg-transparent'}`}
       />
     </div>
   );

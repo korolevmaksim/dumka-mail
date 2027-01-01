@@ -60,6 +60,15 @@ describe('Google Calendar range synchronization', () => {
     expect(url.searchParams.has('orderBy')).toBe(false);
   });
 
+  it('conditions removal of a hold on the event version that was checked', async () => {
+    fetchWithTimeout.mockResolvedValueOnce(jsonResponse({}, 412));
+    await expect(GoogleWorkspaceService.deleteCalendarEvent('me@example.com', 'hold', 'primary', {
+      sendUpdates: 'none', etag: 'checked-version',
+    })).rejects.toThrow();
+    expect(fetchWithTimeout.mock.calls[0][1].headers).toMatchObject({ 'If-Match': 'checked-version' });
+    expect(fetchWithTimeout).toHaveBeenCalledTimes(1);
+  });
+
   it('preserves guest RSVP metadata while editing an event', async () => {
     const raw = {
       id: 'event-1',

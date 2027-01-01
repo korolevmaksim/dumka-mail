@@ -71,17 +71,17 @@ export function AIPromptShortcutsPanel() {
   };
 
   return (
-    <div className="border border-[var(--border)] rounded-lg p-4 bg-[var(--rail-bg)] flex flex-col gap-3">
+    <div className="border border-[var(--border)] rounded-[var(--panel-radius)] p-4 bg-[var(--rail-bg)] flex flex-col gap-3">
       <div className="flex items-center justify-between gap-3">
         <div className="flex flex-col gap-0.5 min-w-0">
-          <span className="text-[calc(11px*var(--font-scale))] font-semibold text-[var(--text-primary)]">AI Prompt Shortcuts</span>
-          <span className="text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)] font-normal">Reusable assistant prompts shown in the AI panel</span>
+          <span className="text-[calc(12px*var(--font-scale))] font-semibold text-[var(--text-primary)]">AI Prompt Shortcuts</span>
+          <span className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)] font-normal">Reusable assistant prompts shown in the AI panel</span>
         </div>
         <button
           type="button"
           onClick={() => setDraft(emptyDraft())}
           title="New prompt shortcut"
-          className="flex h-7 items-center gap-1.5 rounded border border-[var(--border)] px-2 text-[calc(11px*var(--font-scale))] font-medium text-[var(--text-primary)] hover:border-[var(--strong-border)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+          className="flex h-7 items-center gap-1.5 rounded border border-[var(--border)] px-2 text-[calc(12px*var(--font-scale))] font-medium text-[var(--text-primary)] hover:border-[var(--strong-border)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)]"
         >
           <Plus className="h-3.5 w-3.5" />
           New
@@ -90,18 +90,18 @@ export function AIPromptShortcutsPanel() {
 
       <div className="flex flex-col divide-y divide-[var(--border)]/50">
         {shortcuts.length === 0 ? (
-          <span className="py-2 text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">No prompt shortcuts configured.</span>
+          <span className="py-2 text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">No prompt shortcuts configured.</span>
         ) : (
           shortcuts.map(shortcut => (
             <div key={shortcut.id} className="flex items-start justify-between gap-3 py-2 first:pt-0 last:pb-0">
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
-                  <span className="truncate text-[calc(11px*var(--font-scale))] font-medium text-[var(--text-primary)]">{shortcut.title}</span>
-                  <span className="shrink-0 rounded border border-[var(--border)] px-1.5 py-0.5 text-[calc(8px*var(--font-scale))] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+                  <span className="truncate text-[calc(12px*var(--font-scale))] font-medium text-[var(--text-primary)]">{shortcut.title}</span>
+                  <span className="shrink-0 rounded border border-[var(--border)] px-1.5 py-0.5 text-[calc(12px*var(--font-scale))] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
                     {shortcut.requiresThread ? 'Thread' : 'General'}
                   </span>
                 </div>
-                <p className="mt-1 line-clamp-2 text-[calc(11px*var(--font-scale))] leading-snug text-[var(--text-secondary)]">
+                <p className="mt-1 line-clamp-2 text-[calc(12px*var(--font-scale))] leading-snug text-[var(--text-secondary)]">
                   {shortcut.instruction}
                 </p>
               </div>
@@ -110,7 +110,7 @@ export function AIPromptShortcutsPanel() {
                   type="button"
                   onClick={() => setDraft(draftFromShortcut(shortcut))}
                   title="Edit prompt shortcut"
-                  className="rounded p-1 text-[var(--text-secondary)] hover:bg-[var(--hover-row)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+                  className="rounded p-1 text-[var(--text-secondary)] hover:bg-[var(--hover-row)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)]"
                 >
                   <Pencil className="h-3.5 w-3.5" />
                 </button>
@@ -131,32 +131,35 @@ export function AIPromptShortcutsPanel() {
       {draft && (
         <div className="flex flex-col gap-2 border-t border-[var(--border)] pt-3">
           <div className="grid grid-cols-[120px_1fr] items-center gap-2">
-            <label className="text-[calc(11px*var(--font-scale))] font-medium text-[var(--text-secondary)]">Title</label>
+            <label htmlFor="prompt-shortcut-title" className="text-[calc(12px*var(--font-scale))] font-medium text-[var(--text-secondary)]">Title</label>
             <input
+              id="prompt-shortcut-title"
               type="text"
               value={draft.title}
               onChange={event => setDraft(current => current ? { ...current, title: event.target.value } : current)}
               placeholder="Explain Request"
-              className="min-w-0 rounded border border-[var(--border)] bg-[var(--app-bg)] px-2 py-1 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none focus:outline focus:outline-2 focus:outline-[var(--accent)]"
+              className="min-w-0 rounded-[var(--control-radius)] border border-[var(--control-border)] bg-[var(--panel-bg)] px-2 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none focus:outline focus:outline-2 focus:outline-[var(--accent-solid)]"
             />
           </div>
           <div className="grid grid-cols-[120px_1fr] items-start gap-2">
-            <label className="pt-1 text-[calc(11px*var(--font-scale))] font-medium text-[var(--text-secondary)]">Prompt</label>
+            <label htmlFor="prompt-shortcut-instruction" className="pt-1 text-[calc(12px*var(--font-scale))] font-medium text-[var(--text-secondary)]">Prompt</label>
             <textarea
+              id="prompt-shortcut-instruction"
               value={draft.instruction}
               onChange={event => setDraft(current => current ? { ...current, instruction: event.target.value } : current)}
               placeholder="Explain what the sender wants, who they are, why it matters, and what I should do next."
-              className="min-h-[92px] min-w-0 resize-y rounded border border-[var(--border)] bg-[var(--app-bg)] px-2 py-1.5 text-[calc(11px*var(--font-scale))] leading-normal text-[var(--text-primary)] outline-none focus:outline focus:outline-2 focus:outline-[var(--accent)]"
+              className="min-h-[92px] min-w-0 resize-y rounded-[var(--control-radius)] border border-[var(--control-border)] bg-[var(--panel-bg)] px-2 py-1.5 text-[calc(12px*var(--font-scale))] leading-normal text-[var(--text-primary)] outline-none focus:outline focus:outline-2 focus:outline-[var(--accent-solid)]"
             />
           </div>
           <div className="grid grid-cols-[120px_1fr] items-center gap-2">
-            <span className="text-[calc(11px*var(--font-scale))] font-medium text-[var(--text-secondary)]">Open thread</span>
+            <span className="text-[calc(12px*var(--font-scale))] font-medium text-[var(--text-secondary)]">Open thread</span>
             <div className="flex items-center gap-2">
               <Toggle
                 checked={draft.requiresThread}
                 onChange={value => setDraft(current => current ? { ...current, requiresThread: value } : current)}
+                ariaLabel="Open thread required"
               />
-              <span className="text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">
+              <span className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">
                 {draft.requiresThread ? 'Required' : 'Not required'}
               </span>
             </div>
@@ -165,7 +168,7 @@ export function AIPromptShortcutsPanel() {
             <button
               type="button"
               onClick={() => setDraft(null)}
-              className="flex items-center gap-1.5 rounded border border-[var(--border)] px-2.5 py-1 text-[calc(11px*var(--font-scale))] font-medium text-[var(--text-secondary)] hover:border-[var(--strong-border)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+              className="flex items-center gap-1.5 rounded border border-[var(--border)] px-2.5 py-1 text-[calc(12px*var(--font-scale))] font-medium text-[var(--text-secondary)] hover:border-[var(--strong-border)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)]"
             >
               <X className="h-3.5 w-3.5" />
               Cancel
@@ -173,7 +176,7 @@ export function AIPromptShortcutsPanel() {
             <button
               type="button"
               onClick={saveDraft}
-              className="flex items-center gap-1.5 rounded bg-[var(--accent-fill)] px-2.5 py-1 text-[calc(11px*var(--font-scale))] font-medium text-[var(--on-accent)] hover:bg-[var(--accent)]/95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+              className="flex items-center gap-1.5 rounded bg-[var(--accent-fill)] px-2.5 py-1 text-[calc(12px*var(--font-scale))] font-medium text-[var(--on-accent)] hover:bg-[var(--accent)]/95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)]"
             >
               <Save className="h-3.5 w-3.5" />
               Save

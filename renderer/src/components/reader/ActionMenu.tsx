@@ -170,7 +170,7 @@ export function ActionMenu({ label, items, children, triggerClassName, triggerTi
           data-reader-menu={testId}
           onKeyDown={onMenuKeyDown}
           onClick={(event) => event.stopPropagation()}
-          className={`dm-overlay absolute top-full z-40 mt-1 max-h-[min(70vh,520px)] w-[240px] overflow-y-auto rounded-[var(--control-radius)] border border-[var(--strong-border)] bg-[var(--panel-bg)] py-1 shadow-xl ${align === 'right' ? 'right-0' : 'left-0'}`}
+          className={`dm-overlay absolute top-full z-40 mt-1 max-h-[min(70vh,520px)] w-[264px] max-w-[calc(100vw-32px)] overflow-y-auto rounded-[var(--control-radius)] border border-[var(--strong-border)] bg-[var(--panel-bg)] py-1 shadow-xl ${align === 'right' ? 'right-0' : 'left-0'}`}
         >
           {items.map((item, index) => {
             const Icon = item.icon;
@@ -187,7 +187,7 @@ export function ActionMenu({ label, items, children, triggerClassName, triggerTi
                   data-menu-item={item.id}
                   onMouseEnter={() => { if (!item.disabled) setActiveIndex(index); }}
                   onClick={() => runItem(item)}
-                  className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-[calc(12px*var(--font-scale))] outline-none focus-visible:bg-[var(--hover-row)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--accent)] ${
+                  className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-[calc(13px*var(--font-scale))] outline-none focus-visible:bg-[var(--hover-row)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--accent)] ${
                     item.disabled
                       ? 'cursor-default text-[var(--text-tertiary)]'
                       : item.tone === 'danger'
@@ -195,10 +195,10 @@ export function ActionMenu({ label, items, children, triggerClassName, triggerTi
                         : 'text-[var(--text-primary)] hover:bg-[var(--hover-row)]'
                   }`}
                 >
-                  {Icon ? <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0 opacity-80" /> : <span aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}
+                  {Icon ? <Icon aria-hidden="true" className="h-4 w-4 shrink-0 opacity-80" /> : <span aria-hidden="true" className="h-4 w-4 shrink-0" />}
                   <span className="min-w-0 flex-1 truncate">{item.label}</span>
                   {item.shortcut && (
-                    <kbd aria-hidden="true" className="shrink-0 font-mono text-[calc(10px*var(--font-scale))] text-[var(--text-tertiary)]">{item.shortcut}</kbd>
+                    <kbd aria-hidden="true" className="shrink-0 font-mono text-[calc(11px*var(--font-scale))] text-[var(--text-tertiary)]">{item.shortcut}</kbd>
                   )}
                 </button>
               </div>

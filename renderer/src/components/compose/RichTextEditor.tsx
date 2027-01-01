@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import {
   cleanPastedHtml,
   escapeHtml,
@@ -48,11 +48,11 @@ function isImageFile(file: File): boolean {
   return file.type.startsWith('image/');
 }
 
-// Matches the size labels in Settings -> Compose -> Composer Font Size.
+// Keep the three writing sizes relative to the Harbor reading size.
 const FONT_SIZE_CLASS: Record<'compact' | 'normal' | 'large', string> = {
-  compact: 'text-[calc(11px*var(--font-scale))]',
-  normal: 'text-[calc(12px*var(--font-scale))]',
-  large: 'text-[calc(14px*var(--font-scale))]',
+  compact: 'text-[calc(13px*var(--font-scale))]',
+  normal: 'text-[calc(15px*var(--font-scale))]',
+  large: 'text-[calc(17px*var(--font-scale))]',
 };
 
 function htmlForInsertedText(text: string): string {
@@ -87,6 +87,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
 }, ref) {
   const editorRef = useRef<HTMLDivElement>(null);
   const lastDraftIdRef = useRef<string | null>(null);
+  const savedRange = useRef<Range | null>(null);
   const lastShiftPressedRef = useRef(false);
   const [isEmpty, setIsEmpty] = useState(true);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
@@ -109,19 +110,46 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
     if (!editor) return;
     const sanitized = sanitizeDraftHtmlFragment(htmlWithoutSmartComposeGhosts(editor));
     const plain = htmlFragmentToPlainText(sanitized);
-    setIsEmpty(plain.trim().length === 0);
+    setIsEmpty(plain.trim().length === 0 && !editor.querySelector('img'));
     onChange(plain, sanitized);
+  };
+
+  // Moving focus to a toolbar button or its input can replace the system
+  // selection. Never borrow a selection from the reader or another field.
+  const selectionRange = () => {
+    const editor = editorRef.current;
+    const selection = window.getSelection();
+    const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+    if (range && editor?.contains(range.commonAncestorContainer)) return range.cloneRange();
+    const saved = savedRange.current;
+    return saved && editor?.contains(saved.commonAncestorContainer) ? saved.cloneRange() : null;
+  };
+
+  const restoreSelectionRange = (range: Range) => {
+    const editor = editorRef.current;
+    if (!editor?.contains(range.commonAncestorContainer)) return;
+    editor.focus();
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  };
+
+  const focusForCommand = () => {
+    const range = selectionRange();
+    smartComposeController.dismiss();
+    if (range) restoreSelectionRange(range);
+    else editorRef.current?.focus();
   };
 
   const insertHtml = (html: string) => {
     const editor = editorRef.current;
     if (!editor) return;
-    editor.focus();
+    focusForCommand();
     document.execCommand('insertHTML', false, html);
     emitChange();
   };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const editor = editorRef.current;
     if (!editor) return;
     if (lastDraftIdRef.current === draftId) return;
@@ -129,8 +157,9 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
     const initialHtml = bodyHtml?.trim()
       ? sanitizeDraftHtmlFragment(bodyHtml)
       : plainTextToHtmlFragment(bodyPlain);
+    savedRange.current = null;
     editor.innerHTML = initialHtml;
-    setIsEmpty(htmlFragmentToPlainText(initialHtml).length === 0);
+    setIsEmpty(htmlFragmentToPlainText(initialHtml).length === 0 && !editor.querySelector('img'));
     lastDraftIdRef.current = draftId;
   }, [bodyHtml, bodyPlain, draftId]);
 
@@ -161,7 +190,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
       selection?.addRange(range);
     },
     execute: (command: string, value?: string) => {
-      editorRef.current?.focus();
+      focusForCommand();
       document.execCommand(command, false, value);
       emitChange();
     },
@@ -170,31 +199,15 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
     replaceHtml: (html: string) => {
       const editor = editorRef.current;
       if (!editor) return;
+      smartComposeController.dismiss();
+      savedRange.current = null;
       editor.innerHTML = sanitizeDraftHtmlFragment(html);
       emitChange();
       editor.focus();
     },
-    getSelectedText: () => window.getSelection()?.toString() || '',
-    getSelectionRange: () => {
-      const editor = editorRef.current;
-      const selection = window.getSelection();
-      if (!editor || !selection || selection.rangeCount === 0) return null;
-      const range = selection.getRangeAt(0);
-      const commonAncestor = range.commonAncestorContainer;
-      const anchorNode = commonAncestor.nodeType === Node.ELEMENT_NODE ? commonAncestor : commonAncestor.parentNode;
-      if (!(anchorNode instanceof Node) || !editor.contains(anchorNode)) {
-        return null;
-      }
-      return range.cloneRange();
-    },
-    restoreSelectionRange: (range: Range) => {
-      const editor = editorRef.current;
-      if (!editor) return;
-      editor.focus();
-      const selection = window.getSelection();
-      selection?.removeAllRanges();
-      selection?.addRange(range);
-    },
+    getSelectedText: () => selectionRange()?.toString() || '',
+    getSelectionRange: selectionRange,
+    restoreSelectionRange,
   }));
 
   const handleImageFiles = async (files: FileList | File[]) => {
@@ -216,9 +229,9 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
   );
 
   return (
-    <div className="relative flex min-h-0 flex-1">
+    <div className="compose-writing relative flex min-h-0 min-w-0 flex-1">
       {isEmpty && (
-        <div className="pointer-events-none absolute left-5 top-4 text-[calc(13px*var(--font-scale))] text-[var(--text-tertiary)]">
+        <div aria-hidden="true" className="compose-placeholder">
           {placeholder}
         </div>
       )}
@@ -233,6 +246,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
         spellCheck={spellCheck}
         role="textbox"
         aria-multiline="true"
+        aria-label={placeholder}
         onInput={() => {
           emitChange();
           smartComposeController.handleInput();
@@ -244,7 +258,10 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
           if (smartComposeController.handleKeyDown(event)) return;
           if (event.key === 'Tab') snippetExpansion.handleTab(event);
         }}
-        onBlur={smartComposeController.handleBlur}
+        onBlur={() => {
+          smartComposeController.handleBlur();
+          savedRange.current = selectionRange();
+        }}
         onCompositionStart={smartComposeController.handleCompositionStart}
         onCompositionEnd={smartComposeController.handleCompositionEnd}
         onPaste={(event) => {
@@ -314,7 +331,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
           }
           void handleImageFiles(files);
         }}
-        className={`rich-compose-editor ${collapseQuotedText ? 'rich-compose-editor--quotes-collapsed' : ''} min-h-[300px] flex-1 overflow-y-auto px-5 py-4 ${FONT_SIZE_CLASS[fontSize]} leading-relaxed text-[var(--text-primary)] outline-none ${editorClassName}`}
+        className={`rich-compose-editor ${collapseQuotedText ? 'rich-compose-editor--quotes-collapsed' : ''} min-h-0 min-w-0 flex-1 overflow-y-auto ${FONT_SIZE_CLASS[fontSize]} leading-[1.55] text-[var(--text-primary)] outline-none ${editorClassName}`}
       />
     </div>
   );

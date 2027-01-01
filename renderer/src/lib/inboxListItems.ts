@@ -166,6 +166,8 @@ export interface ListItemMetrics {
   flatRow: number;
   oneLine: number;
   twoLine: number;
+  /** Three-line Harbor row: sender + time, subject + chips, attribution + reason. */
+  threeLine: number;
   sectionHeader: number;
   collapsedGroup: number;
   divider: number;
@@ -179,10 +181,42 @@ export function listItemMetrics(baseRowHeight: number, fontScale: number, flatRo
     flatRow: Math.max(1, Math.round(flatRowHeight)),
     oneLine: Math.round(base * scale),
     twoLine: Math.round(base * 1.7 * scale),
+    threeLine: Math.round((base + 42) * scale),
     sectionHeader: Math.round((base - 3) * scale),
     collapsedGroup: Math.round((base + 6) * scale),
     divider: Math.round(24 * scale),
   };
+}
+
+/**
+ * Sections whose conversations use Harbor's stacked three-line row
+ * (sender + metadata, subject + action chips, truthful attribution + reason).
+ */
+export function isHarborStackedSection(decision: Decision | undefined): boolean {
+  return decision === 'reply'
+    || decision === 'people'
+    || decision === 'event'
+    || decision === 'later'
+    || decision === 'read';
+}
+
+export type HarborRowLayout = 'flat' | 'oneLine' | 'stacked';
+
+/** Effective visual layout for a mailbox thread item in the Harbor list. */
+export function harborRowLayout(item: ThreadListItem): HarborRowLayout {
+  if (item.layout === 'flat' || !item.section || !item.decision) return 'flat';
+  if (isHarborStackedSection(item.section)) return 'stacked';
+  return item.layout === 'twoLine' ? 'stacked' : 'oneLine';
+}
+
+/** Virtualized row height matching the Harbor stacked/compact row layouts. */
+export function harborListItemHeight(item: MailboxListItem, metrics: ListItemMetrics): number {
+  if (item.kind === 'thread') {
+    const layout = harborRowLayout(item);
+    if (layout === 'flat') return metrics.flatRow;
+    return layout === 'stacked' ? metrics.threeLine : metrics.oneLine;
+  }
+  return listItemHeight(item, metrics);
 }
 
 export function listItemHeight(item: MailboxListItem, metrics: ListItemMetrics): number {

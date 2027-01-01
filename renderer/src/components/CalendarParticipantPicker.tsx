@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { EmailAddressSuggestion, Recipient } from '../../../shared/types';
 import { RecipientField } from './compose/RecipientField';
+import '../calendar/calendarHarbor.css';
 
 interface CalendarParticipantPickerProps {
   accountId: string;
@@ -27,7 +28,7 @@ export function CalendarParticipantPicker({ accountId, recipients, onChange }: C
   }, [accountId]);
 
   return (
-    <div>
+    <div className="dm-calendar-participant-picker">
       <RecipientField
         variant="form"
         label="Participants"
@@ -37,7 +38,7 @@ export function CalendarParticipantPicker({ accountId, recipients, onChange }: C
         placeholder="Search contacts or enter an email"
         onChange={onChange}
       />
-      <p className="mt-1 px-0.5 text-[calc(11px*var(--font-scale))] text-[var(--text-tertiary)]">
+      <p className="mt-1 px-0.5 text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">
         Search contacts, groups, and people from your mail history.
       </p>
     </div>

@@ -2,7 +2,8 @@ import { useState, useEffect } from 'react';
 import { useAppStore } from '../../stores/AppStore';
 import { MCPServerConfig } from 'shared/types';
 import { Toggle } from './SettingsControls';
-import { Cpu, Plus, Trash2, Check, AlertCircle, RefreshCw, Globe, Terminal, X, Sparkles } from 'lucide-react';
+import { SettingsPage } from './tabs/SettingsPageParts';
+import { Plus, Trash2, Check, AlertCircle, RefreshCw, Globe, Terminal, X, Sparkles } from 'lucide-react';
 
 export function MCPAndSearchSettingsPanel() {
   const store = useAppStore();
@@ -219,21 +220,16 @@ export function MCPAndSearchSettingsPanel() {
   };
 
   return (
-    <div className="flex-1 flex flex-col gap-5 max-w-[600px] select-text">
-      <div>
-        <h2 className="text-[calc(14px*var(--font-scale))] font-semibold text-[var(--text-primary)] mb-1 flex items-center gap-1.5">
-          <Cpu className="w-5 h-5 text-[var(--accent-ink)]" />
-          MCP & Search Configuration
-        </h2>
-        <p className="text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">
-          Enable search tools or custom Model Context Protocol (MCP) servers to give the AI assistant advanced execution capabilities.
-        </p>
-      </div>
+    <SettingsPage
+      pageKey="mcp"
+      title="MCP & Search Configuration"
+      description="Enable search tools or custom Model Context Protocol (MCP) servers to give the AI assistant advanced execution capabilities."
+    >
 
-      <div className="border border-[var(--border)] rounded-lg p-4 bg-[var(--rail-bg)] flex items-center justify-between gap-4">
+      <div className="border border-[var(--border)] rounded-[var(--panel-radius)] p-4 bg-[var(--rail-bg)] flex items-center justify-between gap-4">
         <div>
-          <span className="text-[calc(11px*var(--font-scale))] font-semibold text-[var(--text-primary)]">Allow AI Assistant Tool Use</span>
-          <p className="text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)] mt-0.5">
+          <span className="text-[calc(12px*var(--font-scale))] font-semibold text-[var(--text-primary)]">Allow AI Assistant Tool Use</span>
+          <p className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)] mt-0.5">
             Enables approved MCP and search tools only for interactive assistant chats.
           </p>
         </div>
@@ -242,29 +238,31 @@ export function MCPAndSearchSettingsPanel() {
           onChange={val => store.updateSettings(s => {
             s.ai.externalToolsEnabled = val;
           })}
+          ariaLabel="Allow AI Assistant Tool Use"
         />
       </div>
 
       {/* 1. SEARCH PROVIDERS */}
-      <div className="border border-[var(--border)] rounded-lg p-4 bg-[var(--rail-bg)] flex flex-col gap-3">
-        <span className="text-[calc(11px*var(--font-scale))] font-semibold text-[var(--text-primary)]">Built-in Search Providers</span>
+      <div className="border border-[var(--border)] rounded-[var(--panel-radius)] p-4 bg-[var(--rail-bg)] flex flex-col gap-3">
+        <span className="text-[calc(12px*var(--font-scale))] font-semibold text-[var(--text-primary)]">Built-in Search Providers</span>
 
         {/* Tavily */}
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between">
-            <span className="text-[calc(11px*var(--font-scale))] font-medium text-[var(--text-primary)] flex items-center gap-1">
-              <Globe className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+            <span className="text-[calc(12px*var(--font-scale))] font-medium text-[var(--text-primary)] flex items-center gap-1">
+              <Globe className="w-3.5 h-3.5 text-[var(--accent-solid)]" />
               Tavily Web Search
             </span>
-            <Toggle checked={tavilyEnabled} onChange={setTavilyEnabled} />
+            <Toggle checked={tavilyEnabled} onChange={setTavilyEnabled} ariaLabel="Tavily Web Search" />
           </div>
           {tavilyEnabled && (
             <input
               type="password"
+              aria-label="Tavily API key"
               placeholder="Tavily API Key (tvly-...)"
               value={tavilyKey}
               onChange={e => setTavilyKey(e.target.value)}
-              className="bg-[var(--app-bg)] border border-[var(--border)] rounded px-2.5 py-1 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none"
+              className="bg-[var(--panel-bg)] border border-[var(--control-border)] rounded-[var(--control-radius)] px-2.5 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none"
             />
           )}
         </div>
@@ -274,19 +272,20 @@ export function MCPAndSearchSettingsPanel() {
         {/* Brave Search */}
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between">
-            <span className="text-[calc(11px*var(--font-scale))] font-medium text-[var(--text-primary)] flex items-center gap-1">
-              <Globe className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+            <span className="text-[calc(12px*var(--font-scale))] font-medium text-[var(--text-primary)] flex items-center gap-1">
+              <Globe className="w-3.5 h-3.5 text-[var(--accent-solid)]" />
               Brave Search
             </span>
-            <Toggle checked={braveEnabled} onChange={setBraveEnabled} />
+            <Toggle checked={braveEnabled} onChange={setBraveEnabled} ariaLabel="Brave Search" />
           </div>
           {braveEnabled && (
             <input
               type="password"
+              aria-label="Brave subscription token"
               placeholder="Brave Subscription Token"
               value={braveKey}
               onChange={e => setBraveKey(e.target.value)}
-              className="bg-[var(--app-bg)] border border-[var(--border)] rounded px-2.5 py-1 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none"
+              className="bg-[var(--panel-bg)] border border-[var(--control-border)] rounded-[var(--control-radius)] px-2.5 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none"
             />
           )}
         </div>
@@ -296,39 +295,40 @@ export function MCPAndSearchSettingsPanel() {
         {/* Perplexity */}
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between">
-            <span className="text-[calc(11px*var(--font-scale))] font-medium text-[var(--text-primary)] flex items-center gap-1">
-              <Sparkles className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+            <span className="text-[calc(12px*var(--font-scale))] font-medium text-[var(--text-primary)] flex items-center gap-1">
+              <Sparkles className="w-3.5 h-3.5 text-[var(--accent-solid)]" />
               Perplexity Conversational Search
             </span>
-            <Toggle checked={perplexityEnabled} onChange={setPerplexityEnabled} />
+            <Toggle checked={perplexityEnabled} onChange={setPerplexityEnabled} ariaLabel="Perplexity Conversational Search" />
           </div>
           {perplexityEnabled && (
             <input
               type="password"
+              aria-label="Perplexity API key"
               placeholder="Perplexity API Key"
               value={perplexityKey}
               onChange={e => setPerplexityKey(e.target.value)}
-              className="bg-[var(--app-bg)] border border-[var(--border)] rounded px-2.5 py-1 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none"
+              className="bg-[var(--panel-bg)] border border-[var(--control-border)] rounded-[var(--control-radius)] px-2.5 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none"
             />
           )}
         </div>
 
         <button
           onClick={handleSaveSearchProviders}
-          className="mt-2 w-fit px-3 py-1 bg-[var(--accent-fill)] hover:opacity-90 text-[calc(11px*var(--font-scale))] font-semibold text-[var(--on-accent)] rounded cursor-pointer transition-opacity"
+          className="mt-2 w-fit px-3 py-1 bg-[var(--accent-fill)] hover:opacity-90 text-[calc(12px*var(--font-scale))] font-semibold text-[var(--on-accent)] rounded cursor-pointer transition-opacity"
         >
           Save Search Providers
         </button>
       </div>
 
       {/* 2. CUSTOM MCP SERVERS */}
-      <div className="border border-[var(--border)] rounded-lg p-4 bg-[var(--rail-bg)] flex flex-col gap-3">
+      <div className="border border-[var(--border)] rounded-[var(--panel-radius)] p-4 bg-[var(--rail-bg)] flex flex-col gap-3">
         <div className="flex items-center justify-between">
-          <span className="text-[calc(11px*var(--font-scale))] font-semibold text-[var(--text-primary)]">Custom MCP Servers</span>
+          <span className="text-[calc(12px*var(--font-scale))] font-semibold text-[var(--text-primary)]">Custom MCP Servers</span>
           {!editingServer && (
             <button
               onClick={handleStartAddServer}
-              className="flex items-center gap-0.5 text-[calc(11px*var(--font-scale))] text-[var(--accent-ink)] hover:underline font-semibold"
+              className="flex items-center gap-0.5 text-[calc(12px*var(--font-scale))] text-[var(--accent-solid)] hover:underline font-semibold"
             >
               <Plus className="w-3 h-3" /> Add Server
             </button>
@@ -339,7 +339,7 @@ export function MCPAndSearchSettingsPanel() {
         {editingServer && (
           <div className="bg-[var(--app-bg)] border border-[var(--border)] rounded-lg p-3 flex flex-col gap-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-[calc(11px*var(--font-scale))] font-bold text-[var(--text-primary)]">
+              <span className="text-[calc(12px*var(--font-scale))] font-bold text-[var(--text-primary)]">
                 {serverName ? `Edit ${serverName}` : 'New Custom MCP Server'}
               </span>
               <button onClick={() => setEditingServer(null)} className="text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
@@ -348,22 +348,24 @@ export function MCPAndSearchSettingsPanel() {
             </div>
 
             <div className="flex flex-col gap-1">
-              <label className="text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)] font-semibold">Server Name</label>
+              <label htmlFor="mcp-server-name" className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)] font-semibold">Server Name</label>
               <input
+                id="mcp-server-name"
                 type="text"
                 placeholder="e.g. My Files Tool"
                 value={serverName}
                 onChange={e => setServerName(e.target.value)}
-                className="bg-[var(--rail-bg)] border border-[var(--border)] rounded px-2 py-1 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none"
+                className="bg-[var(--panel-bg)] border border-[var(--control-border)] rounded-[var(--control-radius)] px-2 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none"
               />
             </div>
 
             <div className="flex flex-col gap-1">
-              <label className="text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)] font-semibold">Connection Type</label>
+              <label htmlFor="mcp-server-type" className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)] font-semibold">Connection Type</label>
               <select
+                id="mcp-server-type"
                 value={serverType}
                 onChange={e => setServerType(e.target.value as any)}
-                className="bg-[var(--rail-bg)] border border-[var(--border)] rounded px-2 py-1 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none cursor-pointer"
+                className="bg-[var(--panel-bg)] border border-[var(--control-border)] rounded-[var(--control-radius)] px-2 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none cursor-pointer"
               >
                 <option value="stdio">Local (Stdio CLI process)</option>
                 <option value="streamableHttp">Remote (Streamable HTTP)</option>
@@ -374,31 +376,33 @@ export function MCPAndSearchSettingsPanel() {
             {serverType === 'stdio' ? (
               <>
                 <div className="flex flex-col gap-1">
-                  <label className="text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)] font-semibold">Command</label>
+                  <label htmlFor="mcp-server-command" className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)] font-semibold">Command</label>
                   <input
+                    id="mcp-server-command"
                     type="text"
                     placeholder="e.g. node or npx or python"
                     value={serverCommand}
                     onChange={e => setServerCommand(e.target.value)}
-                    className="bg-[var(--rail-bg)] border border-[var(--border)] rounded px-2 py-1 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none"
+                    className="bg-[var(--panel-bg)] border border-[var(--control-border)] rounded-[var(--control-radius)] px-2 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none"
                   />
                 </div>
                 <div className="flex flex-col gap-1">
-                  <label className="text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)] font-semibold">Arguments (comma-separated)</label>
+                  <label htmlFor="mcp-server-args" className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)] font-semibold">Arguments (comma-separated)</label>
                   <input
+                    id="mcp-server-args"
                     type="text"
                     placeholder="e.g. -y, @modelcontextprotocol/server-everything, arg2"
                     value={serverArgs}
                     onChange={e => setServerArgs(e.target.value)}
-                    className="bg-[var(--rail-bg)] border border-[var(--border)] rounded px-2 py-1 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none"
+                    className="bg-[var(--panel-bg)] border border-[var(--control-border)] rounded-[var(--control-radius)] px-2 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none"
                   />
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <div className="flex items-center justify-between">
-                    <label className="text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)] font-semibold">Custom Environment Variables</label>
+                    <label className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)] font-semibold">Custom Environment Variables</label>
                     <button
                       onClick={handleAddEnvRow}
-                      className="text-[calc(11px*var(--font-scale))] text-[var(--accent-ink)] hover:underline"
+                      className="text-[calc(12px*var(--font-scale))] text-[var(--accent-solid)] hover:underline"
                     >
                       + Add Variable
                     </button>
@@ -407,18 +411,20 @@ export function MCPAndSearchSettingsPanel() {
                     <div key={idx} className="flex items-center gap-1.5">
                       <input
                         type="text"
+                        aria-label={`Environment variable ${idx + 1} name`}
                         placeholder="KEY"
                         value={row.key}
                         onChange={e => handleEnvKeyChange(idx, e.target.value)}
-                        className="flex-1 bg-[var(--rail-bg)] border border-[var(--border)] rounded px-2 py-0.5 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none"
+                        className="flex-1 bg-[var(--panel-bg)] border border-[var(--control-border)] rounded-[var(--control-radius)] px-2 py-0.5 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none"
                       />
                       <span className="text-[var(--text-secondary)]">=</span>
                       <input
                         type="password"
+                        aria-label={`Environment variable ${idx + 1} value`}
                         placeholder="value"
                         value={row.value}
                         onChange={e => handleEnvValChange(idx, e.target.value)}
-                        className="flex-1 bg-[var(--rail-bg)] border border-[var(--border)] rounded px-2 py-0.5 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none"
+                        className="flex-1 bg-[var(--panel-bg)] border border-[var(--control-border)] rounded-[var(--control-radius)] px-2 py-0.5 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none"
                       />
                       <button onClick={() => handleRemoveEnvRow(idx)} className="text-[var(--danger-solid)] hover:opacity-85">
                         <Trash2 className="w-3.5 h-3.5" />
@@ -430,21 +436,22 @@ export function MCPAndSearchSettingsPanel() {
             ) : (
               <>
                 <div className="flex flex-col gap-1">
-                  <label className="text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)] font-semibold">Server URL</label>
+                  <label htmlFor="mcp-server-url" className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)] font-semibold">Server URL</label>
                   <input
+                    id="mcp-server-url"
                     type="text"
                     placeholder={serverType === 'sse' ? 'e.g. http://localhost:3000/sse' : 'e.g. http://localhost:3000/mcp'}
                     value={serverUrl}
                     onChange={e => setServerUrl(e.target.value)}
-                    className="bg-[var(--rail-bg)] border border-[var(--border)] rounded px-2 py-1 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none"
+                    className="bg-[var(--panel-bg)] border border-[var(--control-border)] rounded-[var(--control-radius)] px-2 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none"
                   />
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <div className="flex items-center justify-between">
-                    <label className="text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)] font-semibold">Custom HTTP Headers</label>
+                    <label className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)] font-semibold">Custom HTTP Headers</label>
                     <button
                       onClick={handleAddHeaderRow}
-                      className="text-[calc(11px*var(--font-scale))] text-[var(--accent-ink)] hover:underline"
+                      className="text-[calc(12px*var(--font-scale))] text-[var(--accent-solid)] hover:underline"
                     >
                       + Add Header
                     </button>
@@ -453,18 +460,20 @@ export function MCPAndSearchSettingsPanel() {
                     <div key={idx} className="flex items-center gap-1.5">
                       <input
                         type="text"
+                        aria-label={`Header ${idx + 1} name`}
                         placeholder="Header"
                         value={row.key}
                         onChange={e => handleHeaderKeyChange(idx, e.target.value)}
-                        className="flex-1 bg-[var(--rail-bg)] border border-[var(--border)] rounded px-2 py-0.5 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none"
+                        className="flex-1 bg-[var(--panel-bg)] border border-[var(--control-border)] rounded-[var(--control-radius)] px-2 py-0.5 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none"
                       />
                       <span className="text-[var(--text-secondary)]">=</span>
                       <input
                         type="password"
+                        aria-label={`Header ${idx + 1} value`}
                         placeholder="value"
                         value={row.value}
                         onChange={e => handleHeaderValChange(idx, e.target.value)}
-                        className="flex-1 bg-[var(--rail-bg)] border border-[var(--border)] rounded px-2 py-0.5 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none"
+                        className="flex-1 bg-[var(--panel-bg)] border border-[var(--control-border)] rounded-[var(--control-radius)] px-2 py-0.5 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none"
                       />
                       <button onClick={() => handleRemoveHeaderRow(idx)} className="text-[var(--danger-solid)] hover:opacity-85">
                         <Trash2 className="w-3.5 h-3.5" />
@@ -477,13 +486,13 @@ export function MCPAndSearchSettingsPanel() {
 
             <div className="flex items-center justify-between mt-1">
               <div className="flex items-center gap-2">
-                <span className="text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] font-medium">Enabled</span>
-                <Toggle checked={serverEnabled} onChange={setServerEnabled} />
+                <span className="text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] font-medium">Enabled</span>
+                <Toggle checked={serverEnabled} onChange={setServerEnabled} ariaLabel="Server enabled" />
               </div>
               <button
                 onClick={handleSaveServer}
                 disabled={!serverName.trim()}
-                className="px-3 py-1 bg-[var(--accent-fill)] hover:opacity-90 disabled:opacity-50 text-[calc(11px*var(--font-scale))] font-semibold text-[var(--on-accent)] rounded cursor-pointer transition-opacity"
+                className="px-3 py-1 bg-[var(--accent-fill)] hover:opacity-90 disabled:opacity-50 text-[calc(12px*var(--font-scale))] font-semibold text-[var(--on-accent)] rounded cursor-pointer transition-opacity"
               >
                 Save Server Config
               </button>
@@ -494,7 +503,7 @@ export function MCPAndSearchSettingsPanel() {
         {/* Servers list */}
         <div className="flex flex-col gap-2">
           {mcpServers.length === 0 ? (
-            <span className="text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)] italic">No custom MCP servers configured.</span>
+            <span className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)] italic">No custom MCP servers configured.</span>
           ) : (
             mcpServers.map(srv => {
               const statusObj = verifyStatus[srv.id] || { status: 'idle' };
@@ -507,23 +516,23 @@ export function MCPAndSearchSettingsPanel() {
                       ) : (
                         <Globe className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" />
                       )}
-                      <span className="text-[calc(11px*var(--font-scale))] font-semibold text-[var(--text-primary)]">{srv.name}</span>
-                      <span className="text-[calc(11px*var(--font-scale))] px-1.5 py-0.5 rounded bg-[var(--hover-row)] border border-[var(--border)] text-[var(--text-secondary)]">
+                      <span className="text-[calc(12px*var(--font-scale))] font-semibold text-[var(--text-primary)]">{srv.name}</span>
+                      <span className="text-[calc(12px*var(--font-scale))] px-1.5 py-0.5 rounded bg-[var(--hover-row)] border border-[var(--border)] text-[var(--text-secondary)]">
                         {srv.type.toUpperCase()}
                       </span>
                     </div>
 
                     <div className="flex items-center gap-3">
-                      <Toggle checked={srv.enabled} onChange={val => handleToggleServerEnabled(srv, val)} />
+                      <Toggle checked={srv.enabled} onChange={val => handleToggleServerEnabled(srv, val)} ariaLabel={`Enable ${srv.name}`} />
                       <button
                         onClick={() => handleStartEditServer(srv)}
-                        className="text-[calc(11px*var(--font-scale))] text-[var(--accent-ink)] hover:underline font-semibold"
+                        className="text-[calc(12px*var(--font-scale))] text-[var(--accent-solid)] hover:underline font-semibold"
                       >
                         Edit
                       </button>
                       <button
                         onClick={() => handleDeleteServer(srv.id)}
-                        className="text-[calc(11px*var(--font-scale))] text-[var(--danger-solid)] hover:underline font-semibold"
+                        className="text-[calc(12px*var(--font-scale))] text-[var(--danger-solid)] hover:underline font-semibold"
                       >
                         Remove
                       </button>
@@ -531,11 +540,11 @@ export function MCPAndSearchSettingsPanel() {
                   </div>
 
                   {srv.type === 'stdio' ? (
-                    <span className="text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)] leading-tight">
+                    <span className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)] leading-tight">
                       Cmd: <code className="bg-[var(--rail-bg)] px-1 rounded">{srv.command} {srv.args?.join(' ')}</code>
                     </span>
                   ) : (
-                    <span className="text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)] leading-tight truncate">
+                    <span className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)] leading-tight truncate">
                       URL: <code className="bg-[var(--rail-bg)] px-1 rounded">{srv.url}</code>
                     </span>
                   )}
@@ -545,20 +554,20 @@ export function MCPAndSearchSettingsPanel() {
                       <button
                         onClick={() => handleTestServer(srv)}
                         disabled={statusObj.status === 'verifying'}
-                        className="flex items-center gap-1 px-2 py-0.5 border border-[var(--border)] hover:border-[var(--strong-border)] rounded text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] cursor-pointer transition-colors disabled:opacity-50"
+                        className="flex items-center gap-1 px-2 py-0.5 border border-[var(--border)] hover:border-[var(--strong-border)] rounded text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] cursor-pointer transition-colors disabled:opacity-50"
                       >
                         <RefreshCw className={`w-2.5 h-2.5 ${statusObj.status === 'verifying' ? 'animate-spin' : ''}`} />
                         Test Connection
                       </button>
 
                       {statusObj.status === 'success' && (
-                        <span className="text-[calc(11px*var(--font-scale))] text-[var(--success-solid)] font-medium flex items-center gap-0.5">
+                        <span className="text-[calc(12px*var(--font-scale))] text-[var(--success-solid)] font-medium flex items-center gap-0.5">
                           <Check className="w-3.5 h-3.5" /> Connected ({statusObj.toolsCount} tools)
                         </span>
                       )}
 
                       {statusObj.status === 'error' && (
-                        <span className="text-[calc(11px*var(--font-scale))] text-[var(--danger-solid)] font-medium flex items-center gap-1 max-w-[320px] truncate" title={statusObj.error}>
+                        <span className="text-[calc(12px*var(--font-scale))] text-[var(--danger-solid)] font-medium flex items-center gap-1 max-w-[320px] truncate" title={statusObj.error}>
                           <AlertCircle className="w-3 h-3 shrink-0" /> Failed: {statusObj.error}
                         </span>
                       )}
@@ -570,6 +579,6 @@ export function MCPAndSearchSettingsPanel() {
           )}
         </div>
       </div>
-    </div>
+    </SettingsPage>
   );
 }

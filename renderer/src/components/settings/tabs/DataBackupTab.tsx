@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useAppStore } from '../../../stores/AppStore';
 import { Database, FileDown, FolderOpen, HardDriveDownload, RotateCcw } from 'lucide-react';
 import { Toggle } from '../SettingsControls';
+import { SettingsPage } from './SettingsPageParts';
 import { emitToast } from '../../../lib/toastBus';
 import type { MailboxExportProgress, MailboxExportScope } from '../../../../../shared/mboxExport';
 
@@ -116,58 +117,60 @@ export function DataBackupTab() {
     void window.electronAPI.cancelMailboxExport(exportAccountId);
   };
 
-  const selectClassName = 'bg-[var(--panel-bg)] border border-[var(--border)] rounded px-2 py-1 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] cursor-pointer';
-  const primaryButtonClassName = 'px-3 py-1.5 bg-[var(--accent-fill)] text-[var(--on-accent)] rounded font-medium text-[calc(11px*var(--font-scale))] disabled:opacity-50 cursor-pointer transition-opacity';
-  const secondaryButtonClassName = 'px-3 py-1.5 border border-[var(--border)] rounded text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] hover:bg-[var(--panel-bg)] disabled:opacity-50 cursor-pointer transition-colors';
+  const selectClassName = 'bg-[var(--panel-bg)] border border-[var(--border)] rounded px-2 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] cursor-pointer';
+  const primaryButtonClassName = 'px-3 py-1.5 bg-[var(--accent-fill)] text-[var(--on-accent)] rounded font-medium text-[calc(12px*var(--font-scale))] disabled:opacity-50 cursor-pointer transition-opacity';
+  const secondaryButtonClassName = 'px-3 py-1.5 border border-[var(--border)] rounded text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] hover:bg-[var(--panel-bg)] disabled:opacity-50 cursor-pointer transition-colors';
 
   return (
-    <div className="flex flex-col gap-4 max-w-[600px]">
-      <div>
-        <h2 className="text-[calc(14px*var(--font-scale))] font-semibold text-[var(--text-primary)] mb-1">Data & Backup</h2>
-        <p className="text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">Your mail lives on this device. Back it up, restore it, or take it with you.</p>
-      </div>
-
+    <SettingsPage
+      pageKey="data"
+      title="Data & Backup"
+      description="Your mail lives on this device. Back it up, restore it, or take it with you."
+    >
       {/* Backup */}
-      <div className="border border-[var(--border)] rounded-lg p-4 bg-[var(--rail-bg)] flex flex-col gap-3">
-        <span className="text-[calc(11px*var(--font-scale))] font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
-          <Database className="w-3.5 h-3.5 text-[var(--accent-ink)]" /> Backup
+      <div className="border border-[var(--border)] rounded-[var(--panel-radius)] p-4 bg-[var(--rail-bg)] flex flex-col gap-3">
+        <span className="text-[calc(12px*var(--font-scale))] font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
+          <Database className="w-3.5 h-3.5 text-[var(--accent-solid)]" /> Backup
         </span>
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 flex-col gap-0.5">
-            <span className="text-[calc(11px*var(--font-scale))] font-medium text-[var(--text-primary)]">Last backup</span>
-            <span className="text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)] font-normal">{formatBackupTime(data.lastBackupAt)}</span>
+            <span className="text-[calc(12px*var(--font-scale))] font-medium text-[var(--text-primary)]">Last backup</span>
+            <span className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)] font-normal">{formatBackupTime(data.lastBackupAt)}</span>
           </div>
           <button type="button" onClick={runBackup} disabled={backupBusy} className={primaryButtonClassName}>
             {backupBusy ? 'Backing up…' : 'Back Up Now'}
           </button>
         </div>
-        <span className="text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)] font-normal">
+        <span className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)] font-normal">
           Saves a copy of everything Dumka Mail keeps on this Mac (accounts, mail and settings) to a place you choose, with a small file describing the copy.
         </span>
       </div>
 
       {/* Automatic backups */}
-      <div className="border border-[var(--border)] rounded-lg p-4 bg-[var(--rail-bg)] flex flex-col gap-3">
-        <span className="text-[calc(11px*var(--font-scale))] font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
-          <HardDriveDownload className="w-3.5 h-3.5 text-[var(--accent-ink)]" /> Automatic Backups
+      <div className="border border-[var(--border)] rounded-[var(--panel-radius)] p-4 bg-[var(--rail-bg)] flex flex-col gap-3">
+        <span className="text-[calc(12px*var(--font-scale))] font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
+          <HardDriveDownload className="w-3.5 h-3.5 text-[var(--accent-solid)]" /> Automatic Backups
         </span>
         <div className="flex items-center justify-between py-0.5">
           <div className="flex flex-col gap-0.5">
-            <span className="text-[calc(11px*var(--font-scale))] font-medium text-[var(--text-primary)]">Daily automatic backup</span>
-            <span className="text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)] font-normal">Stored in the app's support folder, checked on launch and once a day</span>
+            <span id="auto-backup-toggle-label" className="text-[calc(12px*var(--font-scale))] font-medium text-[var(--text-primary)]">Daily automatic backup</span>
+            <span id="auto-backup-toggle-desc" className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)] font-normal">Stored in the app's support folder, checked on launch and once a day</span>
           </div>
           <Toggle
             checked={data.autoBackupEnabled}
             onChange={(val) => store.updateSettings(s => { s.data.autoBackupEnabled = val; })}
+            ariaLabelledBy="auto-backup-toggle-label"
+            ariaDescribedBy="auto-backup-toggle-desc"
           />
         </div>
         {data.autoBackupEnabled && (
           <div className="flex items-center justify-between py-0.5">
             <div className="flex flex-col gap-0.5">
-              <span className="text-[calc(11px*var(--font-scale))] font-medium text-[var(--text-primary)]">Backups to keep</span>
-              <span className="text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)] font-normal">Older backups are pruned automatically</span>
+              <span className="text-[calc(12px*var(--font-scale))] font-medium text-[var(--text-primary)]">Backups to keep</span>
+              <span className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)] font-normal">Older backups are pruned automatically</span>
             </div>
             <select
+              aria-label="Backups to keep"
               value={data.autoBackupRetention}
               onChange={(e) => store.updateSettings(s => { s.data.autoBackupRetention = Number(e.target.value); })}
               className={selectClassName}
@@ -181,14 +184,14 @@ export function DataBackupTab() {
       </div>
 
       {/* Restore */}
-      <div className="border border-[var(--border)] rounded-lg p-4 bg-[var(--rail-bg)] flex flex-col gap-3">
-        <span className="text-[calc(11px*var(--font-scale))] font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
-          <RotateCcw className="w-3.5 h-3.5 text-[var(--accent-ink)]" /> Restore
+      <div className="border border-[var(--border)] rounded-[var(--panel-radius)] p-4 bg-[var(--rail-bg)] flex flex-col gap-3">
+        <span className="text-[calc(12px*var(--font-scale))] font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
+          <RotateCcw className="w-3.5 h-3.5 text-[var(--accent-solid)]" /> Restore
         </span>
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 flex-col gap-0.5">
-            <span className="text-[calc(11px*var(--font-scale))] font-medium text-[var(--text-primary)]">Restore from a backup file</span>
-            <span className="text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)] font-normal">
+            <span className="text-[calc(12px*var(--font-scale))] font-medium text-[var(--text-primary)]">Restore from a backup file</span>
+            <span className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)] font-normal">
               The app restarts to apply the backup. Your current database is preserved as a pre-restore copy.
             </span>
           </div>
@@ -199,12 +202,13 @@ export function DataBackupTab() {
       </div>
 
       {/* Export */}
-      <div className="border border-[var(--border)] rounded-lg p-4 bg-[var(--rail-bg)] flex flex-col gap-3">
-        <span className="text-[calc(11px*var(--font-scale))] font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
-          <FileDown className="w-3.5 h-3.5 text-[var(--accent-ink)]" /> Export as .mbox
+      <div className="border border-[var(--border)] rounded-[var(--panel-radius)] p-4 bg-[var(--rail-bg)] flex flex-col gap-3">
+        <span className="text-[calc(12px*var(--font-scale))] font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
+          <FileDown className="w-3.5 h-3.5 text-[var(--accent-solid)]" /> Export as .mbox
         </span>
         <div className="flex items-center gap-2">
           <select
+            aria-label="Account to export"
             value={exportAccountId}
             onChange={(e) => setExportAccountId(e.target.value)}
             disabled={exportRunning}
@@ -216,6 +220,7 @@ export function DataBackupTab() {
             ))}
           </select>
           <select
+            aria-label="Export scope"
             value={exportScope}
             onChange={(e) => setExportScope(e.target.value as MailboxExportScope)}
             disabled={exportRunning}
@@ -241,10 +246,10 @@ export function DataBackupTab() {
               <div className="h-full bg-[var(--accent)] transition-all" style={{ width: `${exportPercent}%` }} />
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">
+              <span className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">
                 {exportProgress.processedMessages.toLocaleString()} messages · {exportProgress.processedThreads.toLocaleString()} / {exportProgress.totalThreads.toLocaleString()} threads
               </span>
-              <button type="button" onClick={cancelExport} className="text-[calc(11px*var(--font-scale))] text-[var(--danger-solid)] hover:underline cursor-pointer">
+              <button type="button" onClick={cancelExport} className="text-[calc(12px*var(--font-scale))] text-[var(--danger-solid)] hover:underline cursor-pointer">
                 Cancel
               </button>
             </div>
@@ -252,27 +257,27 @@ export function DataBackupTab() {
         )}
 
         {exportResult && (
-          <div className="flex items-center justify-between gap-3 bg-[var(--panel-bg)] border border-[var(--border)] rounded-md px-3 py-2">
+          <div className="flex items-center justify-between gap-3 bg-[var(--panel-bg)] border border-[var(--border)] rounded-[var(--row-radius)] px-3 py-2">
             <div className="flex min-w-0 flex-col gap-0.5">
-              <span className="text-[calc(11px*var(--font-scale))] font-medium text-[var(--text-primary)]">
+              <span className="text-[calc(12px*var(--font-scale))] font-medium text-[var(--text-primary)]">
                 Exported {exportResult.exportedMessages.toLocaleString()} messages
               </span>
-              <span className="text-[calc(11px*var(--font-scale))] text-[var(--text-tertiary)] truncate">{exportResult.filePath}</span>
+              <span className="text-[calc(12px*var(--font-scale))] text-[var(--text-tertiary)] truncate">{exportResult.filePath}</span>
             </div>
             <button
               type="button"
               onClick={() => window.electronAPI.revealInFolder(exportResult.filePath)}
-              className="shrink-0 text-[calc(11px*var(--font-scale))] text-[var(--accent-ink)] hover:underline cursor-pointer flex items-center gap-1"
+              className="shrink-0 text-[calc(12px*var(--font-scale))] text-[var(--accent-solid)] hover:underline cursor-pointer flex items-center gap-1"
             >
               <FolderOpen className="w-3 h-3" /> Reveal
             </button>
           </div>
         )}
 
-        <span className="text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)] font-normal">
+        <span className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)] font-normal">
           Exports contain message text and headers only. Attachments are not stored locally, so they are not part of the export.
         </span>
       </div>
-    </div>
+    </SettingsPage>
   );
 }

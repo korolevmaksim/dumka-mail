@@ -77,14 +77,14 @@ export function RuleValuesCombobox({
 
   return (
     <div>
-      <label htmlFor={inputId} className="text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">
+      <label htmlFor={inputId} className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">
         Match Values:
       </label>
-      <div className="mt-1 flex min-h-[34px] flex-wrap items-center gap-1.5 rounded border border-[var(--border)] bg-[var(--app-bg)] px-2 py-1 focus-within:border-[var(--accent)]">
+      <div className="mt-1 flex min-h-[34px] flex-wrap items-center gap-1.5 rounded-[var(--control-radius)] border border-[var(--control-border)] bg-[var(--panel-bg)] px-2 py-1 focus-within:border-[var(--accent)]">
         {values.map(value => (
           <span
             key={value.toLowerCase()}
-            className="inline-flex max-w-full items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--raised-surface)] px-2 py-1 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)]"
+            className="inline-flex max-w-full items-center gap-1 rounded-[var(--control-radius)] border border-[var(--border)] bg-[var(--raised-surface)] px-2 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)]"
           >
             <span className="truncate">{value}</span>
             <button
@@ -154,7 +154,7 @@ export function RuleValuesCombobox({
               onChange(values.slice(0, -1));
             }
           }}
-          className="min-w-[190px] flex-1 bg-transparent py-1 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)]"
+          className="min-w-[190px] flex-1 bg-transparent py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)]"
         />
       </div>
 
@@ -163,7 +163,7 @@ export function RuleValuesCombobox({
         role="listbox"
         aria-label="Email suggestions"
         hidden={visibleSuggestions.length === 0}
-        className="dm-overlay mt-1 max-h-52 overflow-auto rounded-md border border-[var(--strong-border)] bg-[var(--panel-bg)] py-1 shadow-lg"
+        className="dm-overlay mt-1 max-h-52 overflow-auto rounded-[var(--row-radius)] border border-[var(--strong-border)] bg-[var(--panel-bg)] py-1 shadow-lg"
       >
         {visibleSuggestions.map((suggestion, index) => {
             const highlighted = index === highlightedIndex;
@@ -184,16 +184,16 @@ export function RuleValuesCombobox({
                 }`}
               >
                 <span className="min-w-0">
-                  <span className="block truncate text-[calc(11px*var(--font-scale))] font-medium text-[var(--text-primary)]">
+                  <span className="block truncate text-[calc(12px*var(--font-scale))] font-medium text-[var(--text-primary)]">
                     {suggestion.name || suggestion.email}
                   </span>
                   {suggestion.name && (
-                    <span className="block truncate text-[calc(11px*var(--font-scale))] text-[var(--text-tertiary)]">
+                    <span className="block truncate text-[calc(12px*var(--font-scale))] text-[var(--text-tertiary)]">
                       {suggestion.email}
                     </span>
                   )}
                 </span>
-                <span className="shrink-0 text-[calc(8px*var(--font-scale))] text-[var(--text-tertiary)]">
+                <span className="shrink-0 text-[calc(12px*var(--font-scale))] text-[var(--text-tertiary)]">
                   {suggestion.kind === 'contact' ? 'Contact' : 'Mail'}
                 </span>
               </button>
@@ -201,7 +201,7 @@ export function RuleValuesCombobox({
           })}
       </div>
 
-      <p id={helpId} className="mt-1 text-[calc(8.5px*var(--font-scale))] text-[var(--text-tertiary)]">
+      <p id={helpId} className="mt-1 text-[calc(12px*var(--font-scale))] text-[var(--text-tertiary)]">
         {suggestionsLoading
           ? 'Loading local contacts and mail history…'
           : 'Choose suggestions or type names, fragments, or addresses. Any value can match.'}

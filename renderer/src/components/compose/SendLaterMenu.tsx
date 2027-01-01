@@ -59,26 +59,21 @@ export function SendLaterMenu({ onSchedule, onClose, align = 'right', floating =
     onSchedule(date);
     onClose?.();
   };
-  const surfaceClass = floating
-    ? `dm-overlay absolute bottom-10 z-50 w-[260px] rounded-lg border border-[var(--border)] bg-[var(--panel-bg)] p-1.5 shadow-xl ${align === 'right' ? 'right-0' : 'left-0'}`
-    : 'w-full';
-
   return (
-    <div className={surfaceClass}>
-      <div className="px-2.5 py-1 text-[calc(11px*var(--font-scale))] font-semibold uppercase tracking-wide text-[var(--text-tertiary)]">
-        Send later
-      </div>
+    <div className={floating ? 'dm-overlay compose-menu p-1.5' : 'w-full'}
+      data-align={align} role="group" aria-label="Send later">
+      <h3>Send later</h3>
       {presets.map(preset => (
         <button
           key={preset.label}
           type="button"
           onClick={() => schedule(preset.date)}
-          className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] hover:bg-[var(--hover-row)]"
+          className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] hover:bg-[var(--hover-row)]"
         >
           <Clock className="h-3.5 w-3.5" />
           <span className="flex min-w-0 flex-1 flex-col">
             <span>{preset.label}</span>
-            <span className="text-[calc(11px*var(--font-scale))] text-[var(--text-tertiary)]">
+            <span className="text-[calc(12px*var(--font-scale))] text-[var(--text-tertiary)]">
               {`${formatWeekdayDay(preset.date)}, ${formatTime(preset.date)}`}
             </span>
           </span>
@@ -86,7 +81,7 @@ export function SendLaterMenu({ onSchedule, onClose, align = 'right', floating =
       ))}
 
       <div className="mt-1 border-t border-[var(--border)] px-2.5 py-2">
-        <label className="flex flex-col gap-1 text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">
+        <label className="flex flex-col gap-1 text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">
           Custom time
           <input
             type="datetime-local"
@@ -95,14 +90,14 @@ export function SendLaterMenu({ onSchedule, onClose, align = 'right', floating =
               setCustomValue(event.target.value);
               setError('');
             }}
-            className="rounded-md border border-[var(--border)] bg-[var(--app-bg)] px-2 py-1.5 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none focus:outline focus:outline-2 focus:outline-[var(--accent)]"
+            className="rounded-md border border-[var(--border)] bg-[var(--app-bg)] px-2 py-1.5 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none focus:outline focus:outline-2 focus:outline-[var(--accent)]"
           />
         </label>
-        {error && <div className="mt-1 text-[calc(11px*var(--font-scale))] text-[var(--danger-solid)]">{error}</div>}
+        {error && <div role="alert" className="mt-1 text-[calc(12px*var(--font-scale))] text-[var(--danger-solid)]">{error}</div>}
         <button
           type="button"
           onClick={() => schedule(fromDatetimeLocalValue(customValue))}
-          className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-[var(--accent-fill)] px-3 py-1.5 text-[calc(11px*var(--font-scale))] font-semibold text-[var(--on-accent)] hover:opacity-95"
+          className="compose-schedule-send mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-[var(--accent-fill)] px-3 py-1.5 text-[calc(12px*var(--font-scale))] font-semibold text-[var(--on-accent)] hover:opacity-95"
         >
           <Send className="h-3.5 w-3.5" />
           Schedule send

@@ -1,8 +1,9 @@
+// Establish Tailwind's layer order before component styles are imported.
+import './index.css';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import { RendererErrorBoundary } from './components/RendererErrorBoundary';
-import './index.css';
 import { startRendererLongTaskMonitor } from './lib/performanceMonitor';
 
 const isMarketingDemo = import.meta.env.VITE_MARKETING_DEMO === '1';

@@ -40,8 +40,8 @@ export type TranslationKey =
   | 'settings.general.defaultSplit.description'
   | 'settings.general.showBottomShortcutBar.title'
   | 'settings.general.showBottomShortcutBar.description'
-  | 'settings.general.showRightContextPanel.title'
-  | 'settings.general.showRightContextPanel.description'
+  | 'settings.general.showRecentFiles.title'
+  | 'settings.general.showRecentFiles.description'
   | 'settings.general.openLinksInBackground.title'
   | 'settings.general.openLinksInBackground.description'
   | 'settings.general.confirmBeforeQuitting.title'
@@ -113,8 +113,8 @@ const ENGLISH: Record<TranslationKey, string> = {
   'settings.general.defaultSplit.description': 'Active category on startup',
   'settings.general.showBottomShortcutBar.title': 'Show Bottom Shortcut Bar',
   'settings.general.showBottomShortcutBar.description': 'Display quick reference labels at bottom',
-  'settings.general.showRightContextPanel.title': 'Show Right Context Panel',
-  'settings.general.showRightContextPanel.description': 'Display diagnostics, health and action ledger sidebar',
+  'settings.general.showRecentFiles.title': 'Show recent attachments',
+  'settings.general.showRecentFiles.description': 'Keep files from the current mailbox or search above the conversation list.',
   'settings.general.openLinksInBackground.title': 'Open Links in Background',
   'settings.general.openLinksInBackground.description': 'Prevent browser focus stealing',
   'settings.general.confirmBeforeQuitting.title': 'Confirm Before Quitting',

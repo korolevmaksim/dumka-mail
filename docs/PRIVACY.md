@@ -6,6 +6,8 @@ Dumka Mail is designed as a local-first desktop app.
 
 The app stores mailbox metadata, cached messages, message headers, drafts, reminders, cached calendar lists and events, calendar sync ranges, durable pending calendar mutations, calendar-notification deduplication state, action history, settings, sync state, AI conversation history, Reply Pipeline lifecycle state, optional agent draft previews, security analysis snapshots, and optional semantic-search vectors in a local SQLite database under the user's application support directory.
 
+The [Harbor reader](HARBOR.md) keeps uncommitted answer choices in memory. It stores links to the last 50 reply holds in renderer local storage so they can be managed after a restart. The links include account, conversation, calendar and event identifiers, event version and times. The title of a hold created in Calendar includes the conversation subject.
+
 ## Credentials
 
 Runtime credentials are not stored in the repository.
@@ -16,6 +18,8 @@ Runtime credentials are not stored in the repository.
 - AI provider keys, built-in search provider keys, and custom MCP server environment/header values are stored outside SQLite when Keychain storage is enabled. SQLite stores only placeholders for those secrets.
 
 ## Network requests
+
+The file strip, search excerpts and question and date detection use the local cache. Loading an uncached attachment can contact Gmail. Planning time requests calendar availability. Creating or removing a hold requires a separate action. Ask Dumka and compose assistance check account access again in the main process. Revocation cannot withdraw data a provider has already received.
 
 Ask Dumka's local calendar tools are read-only and bounded to the current Operator account scope. When the assistant uses them, only matching event metadata or calculated free slots are sent to the selected AI provider for that request; the tools cannot create, move, delete, or RSVP to events. Proposal mode may expose these same read-only calendar tools alongside mailbox search, but it accepts no AI-generated calendar write action.
 
