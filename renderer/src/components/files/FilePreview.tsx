@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { Download, ExternalLink, MailOpen, X } from 'lucide-react';
 import { canOpenExternally, formatByteSize, sanitizeAttachmentFilename } from '../../../../shared/attachments';
 import { rasterMime, SHELF_PREVIEW_BYTES, type ShelfFile } from '../../../../shared/attachmentShelf';
+import { messageHeaderDate } from '../../../../shared/dateFormat';
 import { FileArtwork } from './FileArtwork';
 
 interface FilePreviewProps {
@@ -20,6 +21,7 @@ export function FilePreview({ file, subject, onClose, onSource }: FilePreviewPro
   const [notice, setNotice] = useState('');
   const { accountId, threadId, messageId, id, index, mimeType, sizeBytes } = file;
   const filename = sanitizeAttachmentFilename(file.filename);
+  const received = messageHeaderDate(file.receivedAt);
   const openable = canOpenExternally(mimeType, filename);
   const image = rasterMime(mimeType);
   const text = /^(?:text\/(?:plain|csv|calendar|markdown)|application\/json)(?:;|$)/i.test(mimeType);
@@ -85,7 +87,11 @@ export function FilePreview({ file, subject, onClose, onSource }: FilePreviewPro
           <h2 dir="auto">{filename}</h2>
           <button type="button" onClick={onClose} aria-label="Close preview" title="Close preview (Esc)"><X size={18} /></button>
         </header>
-        <p dir="auto">{file.senderName || file.senderEmail} · {new Date(file.receivedAt).toLocaleDateString()} · {formatByteSize(sizeBytes)}</p>
+        <p>
+          <bdi>{file.senderName || file.senderEmail}</bdi>
+          {received && <> · <time dateTime={file.receivedAt}>{received}</time></>}
+          {' · '}{formatByteSize(sizeBytes)}
+        </p>
         <p dir="auto">{subject}</p>
         {text && preview ? <pre>{preview}</pre> : <FileArtwork file={file} data={preview} />}
         <footer>

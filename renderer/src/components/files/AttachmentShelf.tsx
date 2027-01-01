@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, Paperclip } from 'lucide-react';
 import { SHELF_FILE_LIMIT, type ShelfFile } from '../../../../shared/attachmentShelf';
+import { formatDay, formatDateTime, messageHeaderDate } from '../../../../shared/dateFormat';
 import { useAppStore } from '../../stores/AppStore';
 import { requestMessageJump } from '../../lib/messageJump';
 import { FileArtwork } from './FileArtwork';
@@ -14,7 +15,8 @@ interface ShelfResult {
   files: ShelfFile[] | null;
 }
 
-function FileStrip({ files, onPick }: { files: ShelfFile[]; onPick: (file: ShelfFile) => void }) {
+export function FileStrip({ files, onPick }: { files: ShelfFile[]; onPick: (file: ShelfFile) => void }) {
+  const now = new Date();
   const track = useRef<HTMLDivElement>(null);
   const [before, setBefore] = useState(false);
   const [after, setAfter] = useState(false);
@@ -40,15 +42,22 @@ function FileStrip({ files, onPick }: { files: ShelfFile[]; onPick: (file: Shelf
   return (
     <div id="dm-file-strip" className="dm-file-strip" role="region" aria-label="Recent attachments">
       <div ref={track} onScroll={measure} className="dm-file-track">
-        {files.slice(0, SHELF_FILE_LIMIT).map(file => (
-          <button key={JSON.stringify([file.accountId, file.threadId, file.messageId, file.index])}
-            type="button" title={`${file.filename} · ${file.senderEmail} · ${file.accountId}`}
-            onClick={() => onPick(file)}>
-            <FileArtwork file={file} />
-            <strong dir="auto">{file.filename}</strong>
-            <span dir="auto">{file.senderName || file.senderEmail}</span>
-          </button>
-        ))}
+        {files.slice(0, SHELF_FILE_LIMIT).map(file => {
+          const received = new Date(file.receivedAt);
+          const date = received.getFullYear() === now.getFullYear()
+            ? formatDateTime(received, now) : formatDay(received, now);
+          const fullDate = messageHeaderDate(file.receivedAt);
+          const title = [file.filename, file.senderEmail, fullDate, file.accountId].filter(Boolean).join(' · ');
+          return (
+            <button key={JSON.stringify([file.accountId, file.threadId, file.messageId, file.index])}
+              type="button" title={title} onClick={() => onPick(file)}>
+              <FileArtwork file={file} />
+              <strong dir="auto">{file.filename}</strong>
+              <span dir="auto">{file.senderName || file.senderEmail}</span>
+              {date && <time dateTime={file.receivedAt} aria-label={`Received ${fullDate}`}>{date}</time>}
+            </button>
+          );
+        })}
       </div>
       {before && <button className="dm-file-step" type="button" title="Earlier files" aria-label="Earlier files"
         onClick={() => move(-1)}><ChevronLeft size={16} /></button>}
