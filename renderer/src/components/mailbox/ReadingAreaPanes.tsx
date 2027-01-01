@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
-import { Sparkles } from 'lucide-react';
+import { ChevronRight, History, LoaderCircle, RotateCcw, ShieldCheck } from 'lucide-react';
 import { useAppStore } from '../../stores/AppStore';
+import { retryModel } from '../../stores/useAgentPrep';
 import {
   PREPARED_UNDO_SENTENCE,
   PREPARED_UNTOUCHED_SENTENCE,
@@ -9,9 +10,12 @@ import {
   threadEntryKey,
 } from '../../../../shared/inboxSections';
 import { buildDoneSummary, doneSummaryLines, hasDoneSummaryActivity } from '../../../../shared/doneSummary';
-import { Kbd, KeyHint } from './SectionRows';
+import { DecisionSourceBadge, Kbd, KeyHint } from './SectionRows';
+import { decisionAttribution } from './decisionAttribution';
+import { HarborWave } from './HarborWave';
 import { boundSectionKeys, actionKeyHints, type ActionKeyHints } from '../../lib/actionKeyHints';
 import { activeSectionJump } from '../../lib/sectionJumpBridge';
+import './harborMailbox.css';
 
 function useActionKeyHints(): ActionKeyHints {
   const store = useAppStore();
@@ -39,35 +43,63 @@ function useTodaySummary() {
   );
 }
 
-const paneClass = 'dm-reading-pane flex-1 overflow-y-auto bg-[var(--panel-bg)] px-8 py-8';
-const cardClass = 'dm-inset w-full max-w-[600px] overflow-hidden rounded-[var(--panel-radius)] border border-[var(--border)]';
-const cardRowClass = 'flex min-h-[44px] items-center gap-3 border-b border-[var(--border)] px-4 py-2 last:border-b-0';
-const countClass = 'w-7 shrink-0 text-[calc(15px*var(--font-scale))] font-semibold tabular-nums text-[var(--text-primary)]';
-const bodyText = 'text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]';
-const buttonClass = 'inline-flex items-center gap-2 rounded-[var(--control-radius)] border border-[var(--strong-border)] bg-[var(--raised-surface)] px-3 py-1.5 text-[calc(12px*var(--font-scale))] font-semibold text-[var(--text-primary)] hover:bg-[var(--hover-row)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]';
-// Accent surface + primary text keeps AA contrast in every theme (the raw
-// accent behind white text does not in Classic light).
-const primaryButtonClass = 'inline-flex items-center gap-2 rounded-[var(--control-radius)] border border-[var(--accent)] bg-[var(--accent-surface)] px-3 py-1.5 text-[calc(12px*var(--font-scale))] font-semibold text-[var(--text-primary)] hover:bg-[var(--focus-row)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:opacity-60';
+const countClass = 'w-8 shrink-0 text-[calc(16px*var(--font-scale))] font-semibold tabular-nums text-[var(--accent-solid)]';
+const bodyText = 'text-[calc(13.5px*var(--font-scale))] leading-relaxed text-[var(--text-secondary)]';
+
+export function preparedStatusPrefix(options: {
+  hasTodayActivity: boolean;
+  handledCount: number;
+  hasPendingActions?: boolean;
+}): string {
+  if (options.handledCount > 0 || options.hasTodayActivity || options.hasPendingActions) {
+    return '';
+  }
+  return PREPARED_UNTOUCHED_SENTENCE;
+}
 
 /** No thread open, inbox not empty: what the sections hold and the key for each. */
 export function PreparedPane() {
   const store = useAppStore();
   const summary = useTodaySummary();
   const lines = preparedLines(store.decisionSections);
-  const untouched = !hasDoneSummaryActivity(summary);
   const hints = useActionKeyHints();
   const undoKey = hints.undo.keys[0];
+  const handledCount = store.handledItems.length;
+  const hasPendingActions = store.actionLog.some(action => action.status === 'pending_sync' || action.status === 'running');
+  const statusPrefix = preparedStatusPrefix({
+    hasTodayActivity: hasDoneSummaryActivity(summary),
+    handledCount,
+    hasPendingActions,
+  });
 
   return (
-    <section data-prepared-pane aria-labelledby="prepared-title" className={paneClass}>
-      <div className="flex max-w-[600px] flex-col gap-4">
-        <h2 id="prepared-title" className="flex items-center gap-2 text-[calc(18px*var(--font-scale))] font-semibold text-[var(--text-primary)]">
-          <Sparkles aria-hidden="true" className="h-4 w-4 text-[var(--ai-solid)]" />
-          Prepared for you
-        </h2>
-        <ul className={cardClass} aria-label="Sections">
+    <section data-prepared-pane aria-labelledby="prepared-title" className="dm-reading-pane dm-harbor-idle">
+      <div className="flex max-w-[600px] flex-col gap-5">
+        <div className="flex flex-col gap-2">
+          <HarborWave className="h-5 w-7 text-[var(--accent-solid)]" />
+          <h2 id="prepared-title" className="dm-harbor-idle-title">
+            Prepared for you
+          </h2>
+          {store.modelSortingPaused ? (
+            <div className="flex flex-wrap items-center gap-2 text-[calc(13px*var(--font-scale))] text-[var(--text-secondary)]">
+              <span>Model not answering — sections come from local rules for now.</span>
+              <button type="button" onClick={() => retryModel()} className="dm-harbor-btn-secondary dm-harbor-btn-compact">
+                <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
+                Retry
+              </button>
+            </div>
+          ) : (
+            <p className={bodyText}>
+              {store.hasModel
+                ? 'Local rules protect people, invitations and security notices. AI refines the order and adds reasons. Your moves always win.'
+                : 'Sorted locally by rules on this computer. Choose any section below or open a conversation to read and reply.'}
+            </p>
+          )}
+        </div>
+
+        <ul className="dm-harbor-idle-list" aria-label="Sections">
           {lines.map(line => (
-            <li key={line.decision} data-prepared-line={line.decision} className={cardRowClass}>
+            <li key={line.decision} data-prepared-line={line.decision} className="dm-harbor-idle-row">
               {/* The line is a link to its section in the list; the key beside it acts on the section. */}
               <button
                 type="button"
@@ -77,17 +109,41 @@ export function PreparedPane() {
                   // After a pointer click the keyboard goes back to the list.
                   if (event.detail > 0) event.currentTarget.blur();
                 }}
-                className="-mx-2 -my-2 flex min-w-0 flex-1 cursor-pointer items-center gap-3 self-stretch rounded-[var(--control-radius)] px-2 py-2 text-left hover:bg-[var(--hover-row)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+                className="-mx-2 -my-2 flex min-w-0 flex-1 cursor-pointer items-center gap-3 self-stretch rounded-[var(--row-radius)] px-2 py-2 text-left transition-colors hover:bg-[var(--hover-row)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
               >
                 <span className={countClass}>{line.count}</span>
-                <span className="min-w-0 flex-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)]">{line.text}</span>
+                <span className="min-w-0 flex-1 text-[calc(13.5px*var(--font-scale))] text-[var(--text-primary)]">{line.text}</span>
+                <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--text-tertiary)]" />
               </button>
               <KeyHint keys={boundSectionKeys(line.keys, hints)} />
             </li>
           ))}
         </ul>
+
+        {handledCount > 0 && (
+          <div
+            data-prepared-handled-notice
+            className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--row-radius)] border border-[var(--border)] bg-[color-mix(in_srgb,var(--rail-bg)_55%,var(--panel-bg))] px-3.5 py-2.5"
+          >
+            <span className="flex min-w-0 items-center gap-2 text-[calc(13px*var(--font-scale))] text-[var(--text-secondary)]">
+              <History aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--accent-solid)]" />
+              <span>
+                {handledCount} {handledCount === 1 ? 'conversation was' : 'conversations were'} archived by your sender rules — inspect before bringing {handledCount === 1 ? 'it' : 'them'} back.
+              </span>
+            </span>
+            <button
+              type="button"
+              data-prepared-inspect-handled
+              onClick={() => store.toggleHandledExpanded(true)}
+              className="dm-harbor-section-action cursor-pointer"
+            >
+              Inspect handled
+            </button>
+          </div>
+        )}
+
         <p className={bodyText}>
-          {untouched ? `${PREPARED_UNTOUCHED_SENTENCE} ` : ''}
+          {statusPrefix ? `${statusPrefix} ` : ''}
           {undoKey
             ? PREPARED_UNDO_SENTENCE.split('Z').map((part, index, parts) => (
               <span key={index}>
@@ -98,7 +154,8 @@ export function PreparedPane() {
             // No undo key in this mode: the toast's Undo button still works.
             : PREPARED_UNDO_SENTENCE.replace(' with Z', '')}
         </p>
-        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[calc(11px*var(--font-scale))] text-[var(--text-tertiary)]">
+
+        <p className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[calc(12px*var(--font-scale))] text-[var(--text-tertiary)]">
           <HintItem keys={hints.move.keys}>move</HintItem>
           <HintItem keys={hints.jumpSection.keys}>previous or next section</HintItem>
           <HintItem keys={hints.archive.keys}>archive</HintItem>
@@ -118,35 +175,46 @@ export function ClearGroupPane() {
   const clearEntries = store.decisionSections.find(section => section.decision === 'clear')?.entries;
   const first = clearEntries?.[0]?.thread;
   // Explains exactly the rows the button will archive, in list order.
-  const explanation = useMemo(() => {
+  const { explanation, attributionByKey } = useMemo(() => {
     const inBatch = new Set(store.clearBatchThreads.map(thread => threadEntryKey(thread)));
-    return explainClearBatch((clearEntries || []).filter(entry => inBatch.has(threadEntryKey(entry.thread))));
+    const batchEntries = (clearEntries || []).filter(entry => inBatch.has(threadEntryKey(entry.thread)));
+    const byKey = new Map(batchEntries.map(entry => [threadEntryKey(entry.thread), decisionAttribution(entry.decision)] as const));
+    return { explanation: explainClearBatch(batchEntries), attributionByKey: byKey };
   }, [clearEntries, store.clearBatchThreads]);
   const conversations = `${count} conversation${count === 1 ? '' : 's'}`;
   const hints = useActionKeyHints();
 
   return (
-    <section data-clear-confirm-pane aria-labelledby="clear-confirm-title" className={paneClass}>
-      <div className="flex max-w-[600px] flex-col gap-4">
-        <h2 id="clear-confirm-title" className="text-[calc(18px*var(--font-scale))] font-semibold text-[var(--text-primary)]">
-          Archive {conversations}
-        </h2>
-        <p className={bodyText}>They leave the inbox and stay in All mail. Nothing is deleted and nothing is sent to these senders.</p>
-        <ul className={cardClass}>
-          <li className={cardRowClass}>
-            <span className="min-w-0 flex-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)]">
-              <b className="font-semibold">Why these.</b> {explanation.summary}
+    <section data-clear-confirm-pane aria-labelledby="clear-confirm-title" className="dm-reading-pane dm-harbor-idle">
+      <div className="flex max-w-[600px] flex-col gap-5">
+        <div className="flex flex-col gap-2">
+          <h2 id="clear-confirm-title" className="dm-harbor-idle-title">
+            Archive {conversations}
+          </h2>
+          <p className={bodyText}>They leave the inbox and stay in All mail. Nothing is deleted and nothing is sent to these senders.</p>
+        </div>
+
+        <ul className="dm-harbor-idle-list">
+          <li className="dm-harbor-idle-row">
+            <span className="min-w-0 flex-1 text-[calc(13.5px*var(--font-scale))] leading-relaxed text-[var(--text-primary)]">
+              <strong className="font-semibold">Why these.</strong> {explanation.summary}
             </span>
           </li>
           {explanation.reasons.length > 0 && (
-            <li className={cardRowClass} data-clear-reasons>
-              <ul className="flex min-w-0 flex-1 flex-col gap-1">
-                {explanation.reasons.map(item => (
-                  <li key={item.key} className="flex min-w-0 items-baseline gap-2 text-[calc(12px*var(--font-scale))]">
-                    <span className="w-[132px] shrink-0 truncate font-semibold text-[var(--text-primary)]">{item.sender}</span>
-                    <span className="min-w-0 flex-1 text-[var(--text-secondary)]">{item.reason}</span>
-                  </li>
-                ))}
+            <li className="dm-harbor-idle-row !items-start" data-clear-reasons>
+              <ul className="flex min-w-0 flex-1 flex-col gap-2">
+                {explanation.reasons.map(item => {
+                  const attr = attributionByKey.get(item.key);
+                  return (
+                    <li key={item.key} className="flex min-w-0 items-baseline gap-2.5 text-[calc(13px*var(--font-scale))]">
+                      {attr ? (
+                        <DecisionSourceBadge source={attr.source} label={attr.badge} tooltip={attr.tooltip} compact />
+                      ) : null}
+                      <span className="w-[136px] shrink-0 truncate font-semibold text-[var(--text-primary)]">{item.sender}</span>
+                      <span className="min-w-0 flex-1 text-[var(--text-secondary)]">{item.reason}</span>
+                    </li>
+                  );
+                })}
                 {explanation.more > 0 && (
                   <li className="text-[calc(12px*var(--font-scale))] text-[var(--text-tertiary)]">
                     and {explanation.more} more, each checked in the list
@@ -155,10 +223,11 @@ export function ClearGroupPane() {
               </ul>
             </li>
           )}
-          <li className={cardRowClass}>
+          <li className="dm-harbor-idle-row">
+            <ShieldCheck aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--accent-solid)]" />
             <span className={bodyText}>Kept out of this group: anything from a person, security notices, invitations.</span>
           </li>
-          <li className={cardRowClass}>
+          <li className="dm-harbor-idle-row">
             <span className={bodyText}>
               Uncheck a row to keep it.{' '}
               {hints.moveToSection.keys.length > 0
@@ -167,20 +236,30 @@ export function ClearGroupPane() {
             </span>
           </li>
         </ul>
-        <div className="flex flex-wrap items-center gap-2">
+
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
-            className={primaryButtonClass}
+            className="dm-harbor-btn-primary"
             disabled={count === 0}
             aria-keyshortcuts={hints.archiveClearSection.aria}
             onClick={() => void store.runClearGroupAction()}
           >
-            Archive {count} <KeyHint keys={hints.archiveClearSection.keys} />
+            Archive {count}
+            {hints.archiveClearSection.keys.length > 0 && (
+              <span aria-hidden="true" className="inline-flex items-center gap-0.5 opacity-90">
+                {hints.archiveClearSection.keys.map((key, index) => (
+                  <kbd key={`${key}-${index}`} className="rounded border border-current/40 px-1 font-mono text-[calc(10.5px*var(--font-scale))] font-normal leading-[14px]">
+                    {key}
+                  </kbd>
+                ))}
+              </span>
+            )}
           </button>
           {first && (
             <button
               type="button"
-              className={buttonClass}
+              className="dm-harbor-btn-secondary"
               onClick={() => {
                 store.setWorkspaceView('mail');
                 void store.openThread(first);
@@ -189,11 +268,11 @@ export function ClearGroupPane() {
               Open one by one
             </button>
           )}
-          <button type="button" className={buttonClass} onClick={() => store.toggleSectionGroup('clear', false)}>
+          <button type="button" className="dm-harbor-btn-secondary" onClick={() => store.toggleSectionGroup('clear', false)}>
             Collapse
           </button>
         </div>
-        <p className="text-[calc(11px*var(--font-scale))] text-[var(--text-tertiary)]">
+        <p className="text-[calc(12px*var(--font-scale))] text-[var(--text-tertiary)]">
           {hints.undo.keys.length > 0
             ? <>One <Kbd>Z</Kbd> brings all {count} back.</>
             : <>One Undo brings all {count} back.</>}
@@ -210,30 +289,33 @@ export function DoneSummaryPane() {
   const lines = doneSummaryLines(summary);
   const laterCount = store.mailboxCounts.later || 0;
   const waitingCount = store.mailboxCounts.waiting || 0;
+  const handledCount = store.handledItems.length;
   const openMailbox = (view: 'later' | 'waiting') => {
     store.setWorkspaceView('mail');
     store.setMailboxView(view);
   };
 
   return (
-    <section data-done-summary aria-labelledby="done-summary-title" className={paneClass}>
-      <div className="flex max-w-[600px] flex-col gap-4">
-        <h2 id="done-summary-title" className="text-[calc(18px*var(--font-scale))] font-semibold text-[var(--text-primary)]">
-          {lines.length > 0 ? 'Done today' : 'Inbox is clear'}
-        </h2>
+    <section data-done-summary aria-labelledby="done-summary-title" className="dm-reading-pane dm-harbor-idle">
+      <div className="flex max-w-[600px] flex-col gap-5">
+        <div className="flex flex-col gap-2">
+          <HarborWave className="h-5 w-7 text-[var(--accent-solid)]" />
+          <h2 id="done-summary-title" className="dm-harbor-idle-title">
+            {lines.length > 0 ? 'Done today' : 'Inbox is clear'}
+          </h2>
+          {lines.length === 0 ? <p className={bodyText}>Nothing needs you right now.</p> : null}
+        </div>
         {lines.length > 0 ? (
-          <ul className={cardClass} aria-label="Today">
+          <ul className="dm-harbor-idle-list" aria-label="Today">
             {lines.map(line => (
-              <li key={line.id} data-done-line={line.id} className={cardRowClass}>
+              <li key={line.id} data-done-line={line.id} className="dm-harbor-idle-row">
                 <span className={countClass}>{line.count}</span>
-                <span className="min-w-0 flex-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)]">{line.text}</span>
-                {line.id === 'unsubscribed' && <span className="text-[calc(11px*var(--font-scale))] text-[var(--text-tertiary)]">cannot be undone</span>}
+                <span className="min-w-0 flex-1 text-[calc(13.5px*var(--font-scale))] text-[var(--text-primary)]">{line.text}</span>
+                {line.id === 'unsubscribed' && <span className="text-[calc(12px*var(--font-scale))] text-[var(--text-tertiary)]">cannot be undone</span>}
               </li>
             ))}
           </ul>
-        ) : (
-          <p className={bodyText}>Nothing needs you right now.</p>
-        )}
+        ) : null}
         {(laterCount > 0 || waitingCount > 0) && (
           <p className={bodyText}>
             {[
@@ -242,9 +324,20 @@ export function DoneSummaryPane() {
             ].filter(Boolean).join(' and ')}.
           </p>
         )}
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" data-open-mailbox="later" className={buttonClass} onClick={() => openMailbox('later')}>Open Later</button>
-          <button type="button" data-open-mailbox="waiting" className={buttonClass} onClick={() => openMailbox('waiting')}>Open Waiting</button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button type="button" data-open-mailbox="later" className="dm-harbor-btn-secondary" onClick={() => openMailbox('later')}>Open Later</button>
+          <button type="button" data-open-mailbox="waiting" className="dm-harbor-btn-secondary" onClick={() => openMailbox('waiting')}>Open Waiting</button>
+          {handledCount > 0 && (
+            <button
+              type="button"
+              data-done-inspect-handled
+              className="dm-harbor-btn-secondary"
+              onClick={() => store.toggleHandledExpanded(true)}
+            >
+              <History aria-hidden="true" className="h-4 w-4 text-[var(--accent-solid)]" />
+              Inspect {handledCount} rule {handledCount === 1 ? 'archive' : 'archives'}
+            </button>
+          )}
         </div>
       </div>
     </section>
@@ -254,9 +347,13 @@ export function DoneSummaryPane() {
 /** First sync still running and nothing has arrived yet. */
 export function FetchingInboxPane() {
   return (
-    <section data-fetching-pane aria-labelledby="fetching-title" className={paneClass}>
+    <section data-fetching-pane aria-labelledby="fetching-title" className="dm-reading-pane dm-harbor-idle">
       <div className="flex max-w-[600px] flex-col gap-3">
-        <h2 id="fetching-title" className="text-[calc(18px*var(--font-scale))] font-semibold text-[var(--text-primary)]">Getting your inbox</h2>
+        <div className="flex items-center gap-2.5 text-[var(--accent-solid)]">
+          <HarborWave className="h-5 w-7" />
+          <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin motion-reduce:animate-none" />
+        </div>
+        <h2 id="fetching-title" className="dm-harbor-idle-title">Getting your inbox</h2>
         <p className={bodyText}>The first conversations appear as they arrive. You can open and answer them while the rest comes in. Nothing changes in Gmail until you act.</p>
       </div>
     </section>

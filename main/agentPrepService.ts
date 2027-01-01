@@ -7,14 +7,15 @@ import { completeOpenAIDecisions } from './openAIDecisions';
 // on the database worker, `completeText` for the provider, and the window for
 // events. See agentPrepCore.ts for the rules.
 import crypto from 'crypto';
-import { AccountsRepo, AgentDraftsRepo, SettingsRepo, ThreadDecisionsRepo, ThreadsRepo } from './database';
+import { AccountsRepo, AgentDraftsRepo, ThreadDecisionsRepo, ThreadsRepo } from './database';
 import { databaseWorkerClient } from './databaseWorkerClient';
 import { AgentPrepLookups, ThreadSummariesRepo } from './agentPrepRepository';
 import { completeText, resolveTextProvider } from './aiStream';
 import { buildPlainChatPrompt } from './ai';
 import { SystemLogger } from './systemLogger';
 import { buildMetadataOnlyThreadContext } from '../shared/aiContext';
-import { createAgentPrepService, type StoredAgentSettings } from './agentPrepCore';
+import { readAgentSettings } from './aiAccountAccess';
+import { createAgentPrepService } from './agentPrepCore';
 
 export { modelMayReadMail, type ModelStatus } from './agentPrepCore';
 
@@ -24,17 +25,8 @@ export interface AgentPrepHost {
 
 let host: AgentPrepHost | null = null;
 
-function readStoredSettings(): StoredAgentSettings {
-  try {
-    const parsed = JSON.parse(SettingsRepo.get('appSettings') || '{}');
-    return parsed && typeof parsed === 'object' ? parsed as StoredAgentSettings : {};
-  } catch {
-    return {};
-  }
-}
-
 const service = createAgentPrepService({
-  readSettings: readStoredSettings,
+  readSettings: readAgentSettings,
   listAccounts: () => AccountsRepo.list(),
   inboxSnapshot: (accountId, limit) => databaseWorkerClient.agentPrepInbox(accountId, limit),
   listMessagesForThread: (accountId, threadId) => databaseWorkerClient.listMessagesForThread(accountId, threadId),

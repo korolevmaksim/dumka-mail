@@ -761,6 +761,19 @@ export function runMigrations(db: Database.Database) {
     }
   }
 
+  // The cancel transaction checks for competing sends and cached delivery
+  // receipts without reading message bodies or scanning the whole journal.
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_action_send_draft ON mail_action_log(draft_id) WHERE kind = 'send';
+    CREATE INDEX IF NOT EXISTS idx_action_scheduled ON mail_action_log(account_id, scheduled_at)
+      WHERE kind = 'send' AND status = 'pending_sync';
+    CREATE INDEX IF NOT EXISTS idx_action_send_rfc ON mail_action_log(
+      account_id, CASE WHEN json_valid(payload_json) THEN trim(json_extract(payload_json, '$.rfcMessageId'), ' <>') END
+    ) WHERE kind = 'send';
+    CREATE INDEX IF NOT EXISTS idx_messages_rfc_receipt ON messages(account_id, trim(rfc_message_id, ' <>'))
+      WHERE rfc_message_id IS NOT NULL;
+  `);
+
   // Inbox reads (agent prep, rail badges, signal backfill) by account, newest
   // first, without scanning the archive. Created after the column loop so it
   // also works on databases that only just gained `in_inbox`.

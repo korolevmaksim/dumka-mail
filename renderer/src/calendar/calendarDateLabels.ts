@@ -62,6 +62,32 @@ export function dayRangeLabel(start: Date, end: Date): string {
   return `${MONTH_SHORT.format(start)} ${start.getDate()} – ${end.getDate()}, ${end.getFullYear()}`;
 }
 
+/** Compact header title for tight widths: "Jan 2027", "Nov 9 – 15", "Nov 12, 2026". */
+export function calendarCompactHeaderTitle(anchor: Date, view: CalendarWorkspaceView, weekStartsOn: 0 | 1 = 1): string {
+  switch (view) {
+    case 'day':
+      return dayWithYear(anchor);
+    case 'week': {
+      const start = startOfCalendarWeek(anchor, weekStartsOn);
+      const end = addCalendarDays(start, 6);
+      if (start.getFullYear() !== end.getFullYear()) return `${MONTH_SHORT.format(start)} ${start.getDate()} – ${MONTH_SHORT.format(end)} ${end.getDate()}`;
+      if (start.getMonth() !== end.getMonth()) return `${MONTH_SHORT.format(start)} ${start.getDate()} – ${MONTH_SHORT.format(end)} ${end.getDate()}`;
+      return `${MONTH_SHORT.format(start)} ${start.getDate()} – ${end.getDate()}`;
+    }
+    case 'agenda': {
+      const end = addCalendarDays(anchor, 30);
+      return `${MONTH_SHORT.format(anchor)} ${anchor.getDate()} – ${MONTH_SHORT.format(end)} ${end.getDate()}`;
+    }
+    case 'quarter':
+      return `Q${Math.floor(anchor.getMonth() / 3) + 1} ${anchor.getFullYear()}`;
+    case 'year':
+      return String(anchor.getFullYear());
+    case 'month':
+    default:
+      return `${MONTH_SHORT.format(anchor)} ${anchor.getFullYear()}`;
+  }
+}
+
 /** Title of the calendar header for the current view. */
 export function calendarHeaderTitle(anchor: Date, view: CalendarWorkspaceView, weekStartsOn: 0 | 1 = 1): string {
   switch (view) {

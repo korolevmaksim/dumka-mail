@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { AIProviderPreference } from '../../../../shared/types';
 import {
@@ -8,7 +8,7 @@ import {
   SMART_COMPOSE_CONTEXT_WINDOW_CHARS,
 } from '../../../../shared/smartCompose';
 import { resolveAIModelForPurpose } from '../../../../shared/aiModelPurpose';
-import { withAIRequestTimeout } from '../../../../shared/aiRequest';
+import { canUseComposeAI, requestComposeText, type ComposeOperation, type DraftAccess } from './composeAI';
 import {
   extractPreCaretContext,
   SMART_COMPOSE_GHOST_SELECTOR,
@@ -23,6 +23,7 @@ const REQUEST_TIMEOUT_MS = 4000;
 
 export interface SmartComposeConfig {
   enabled: boolean;
+  access?: DraftAccess;
   subject?: string;
   toRecipientName?: string;
   provider: AIProviderPreference;
@@ -140,7 +141,7 @@ export function useSmartCompose({
   config,
   emitChange,
 }: UseSmartComposeArgs): SmartComposeController {
-  const enabled = config?.enabled ?? false;
+  const enabled = Boolean(config?.enabled && config.access && canUseComposeAI(config.access));
   const provider = config?.provider ?? 'automatic';
   const modelOverride = resolveAIModelForPurpose('automation', {
     interactiveModel: config?.interactiveModel,
@@ -149,7 +150,9 @@ export function useSmartCompose({
 
   const generationRef = useRef(0);
   const debounceTimerRef = useRef<number | null>(null);
-  const inFlightRef = useRef(false);
+  const inFlightRef = useRef<ComposeOperation | null>(null);
+  const accessRef = useRef(config?.access);
+  accessRef.current = config?.access;
   const aiReadyRef = useRef(false);
   const composingRef = useRef(false);
   /** Caret position captured when the debounce was scheduled. Typing moves
@@ -172,6 +175,8 @@ export function useSmartCompose({
   const dismiss = useCallback(() => {
     generationRef.current += 1;
     clearDebounce();
+    inFlightRef.current?.cancel();
+    inFlightRef.current = null;
     const editor = editorRef.current;
     if (editor) findGhost(editor)?.remove();
   }, [clearDebounce, editorRef]);
@@ -198,17 +203,11 @@ export function useSmartCompose({
     return () => { cancelled = true; };
   }, [enabled, provider, modelOverride, draftId]);
 
-  // Reset on draft switch / toggle flip; the ghost node dies with the
-  // editor's innerHTML swap, but timers and in-flight requests must go too.
-  useEffect(() => {
-    dismiss();
-  }, [draftId, enabled, dismiss]);
-
-  // Cancel everything on unmount.
-  useEffect(() => () => {
-    generationRef.current += 1;
-    clearDebounce();
-  }, [clearDebounce]);
+  // Invalidate before another timer or a completed IPC call can use the old account.
+  useLayoutEffect(() => {
+    aiReadyRef.current = false;
+    return dismiss;
+  }, [draftId, enabled, provider, modelOverride, dismiss]);
 
   const requestSuggestion = useCallback(async () => {
     const editor = editorRef.current;
@@ -220,29 +219,25 @@ export function useSmartCompose({
     if (!shouldTriggerSmartCompose(windowed)) return;
 
     const generation = generationRef.current;
-    inFlightRef.current = true;
-    const { subject, toRecipientName } = promptMetaRef.current;
-    const prompt = buildSmartComposePrompt({ textBeforeCursor: windowed, subject, toRecipientName });
-
+    const access = accessRef.current;
+    if (!access) return;
+    const prompt = buildSmartComposePrompt({ textBeforeCursor: windowed, ...promptMetaRef.current });
+    const operation = requestComposeText(access, {
+      action: 'smartCompose', ...prompt, provider, model: modelOverride, timeoutMs: REQUEST_TIMEOUT_MS,
+    });
+    if (!operation) return;
+    inFlightRef.current = operation;
     try {
-      const response = await withAIRequestTimeout(
-        window.electronAPI.completeAI({
-          action: 'smartCompose',
-          context: prompt.context,
-          conversationHistory: [],
-          userInstruction: prompt.userInstruction,
-        }, provider, modelOverride),
-        REQUEST_TIMEOUT_MS,
-      );
-      if (generation !== generationRef.current) return;
-      const suggestion = sanitizeSmartComposeCompletion(response.text, windowed);
+      const text = await operation.result;
+      if (!text || generation !== generationRef.current) return;
+      const suggestion = sanitizeSmartComposeCompletion(text, windowed);
       if (!suggestion) return;
       if (!isSelectionUnchanged(caretContext.caretRange)) return;
       insertGhostAtCaret(editor, suggestion);
     } catch {
       // Smart Compose is a background convenience — it fails silently.
     } finally {
-      inFlightRef.current = false;
+      if (inFlightRef.current === operation) inFlightRef.current = null;
     }
   }, [enabled, provider, modelOverride, editorRef]);
 
@@ -282,8 +277,7 @@ export function useSmartCompose({
       if (scheduled && range.startContainer === scheduled.container && range.startOffset === scheduled.offset) {
         return;
       }
-      generationRef.current += 1;
-      clearDebounce();
+      dismiss();
     };
     document.addEventListener('selectionchange', onSelectionChange);
     return () => document.removeEventListener('selectionchange', onSelectionChange);
@@ -291,11 +285,9 @@ export function useSmartCompose({
 
   const handleInput = useCallback(() => {
     if (!enabled) return;
-    const editor = editorRef.current;
-    if (editor) findGhost(editor)?.remove();
-    generationRef.current += 1;
+    dismiss();
     scheduleSuggestion();
-  }, [enabled, editorRef, scheduleSuggestion]);
+  }, [enabled, dismiss, scheduleSuggestion]);
 
   const handleKeyDown = useCallback((event: ReactKeyboardEvent<HTMLDivElement>): boolean => {
     if (!enabled) return false;
@@ -317,10 +309,8 @@ export function useSmartCompose({
 
     if (event.key === 'Escape') {
       const ghost = findGhost(editor);
-      if (!ghost) return false;
-      ghost.remove();
-      generationRef.current += 1;
-      clearDebounce();
+      if (!ghost && !inFlightRef.current) return false;
+      dismiss();
       event.preventDefault();
       event.stopPropagation();
       return true;
@@ -329,10 +319,9 @@ export function useSmartCompose({
     // Modifier-only presses keep the ghost; every other keystroke dismisses
     // it (but is never consumed, so typing/editing proceeds normally).
     if (MODIFIER_ONLY_KEYS.has(event.key)) return false;
-    findGhost(editor)?.remove();
-    clearDebounce();
+    dismiss();
     return false;
-  }, [enabled, editorRef, clearDebounce]);
+  }, [enabled, editorRef, clearDebounce, dismiss]);
 
   const handleBlur = useCallback(() => {
     if (!enabled) return;

@@ -1,0 +1,48 @@
+/* Command palette and shortcut guide (Harbor). Colours come from the theme; only the petrol bar is fixed. */
+.palette-shade { padding: clamp(20px, 11vh, 118px) 16px 16px; background: rgb(16 43 52 / .42); backdrop-filter: blur(4px); }
+[data-theme="dark"] .palette-shade { background: rgb(0 0 0 / .55); }
+.palette { display: flex; flex-direction: column; width: min(665px, 100%); max-height: 100%; overflow: hidden; border: 1px solid var(--border); border-radius: calc(var(--panel-radius) + 2px); background: var(--panel-bg); color: var(--text-primary); box-shadow: 0 24px 80px rgb(11 43 47 / .3); font-size: calc(14px * var(--font-scale)); line-height: 1.4; }
+.palette button { cursor: pointer; }
+.palette svg { width: 17px; height: 17px; flex: none; stroke-width: 1.75; }
+.palette kbd { flex: none; padding: 1px 6px; border: 1px solid var(--strong-border); border-radius: 5px; background: var(--panel-bg); color: var(--text-secondary); font: calc(12px * var(--font-scale)) system-ui, sans-serif; }
+.palette button:focus-visible { outline: 2px solid var(--accent-solid); outline-offset: -2px; }
+
+.palette-search { display: flex; align-items: center; gap: 14px; flex: none; padding: 17px 22px; background: #103d40; color: #fff; }
+.palette-search > svg { width: 22px; height: 22px; color: #ffd2a0; }
+.palette-search input { flex: 1; min-width: 0; background: none; outline: none; color: #fff; font-size: calc(18px * var(--font-scale)); letter-spacing: -.015em; }
+.palette-search input::placeholder { color: #c3dad9; }
+.palette-search button { padding: 2px 7px; border: 1px solid rgb(255 255 255 / .45); border-radius: 5px; font-size: calc(12px * var(--font-scale)); }
+.palette-search button:hover { background: rgb(255 255 255 / .16); }
+.palette-search button:focus-visible { outline-color: #ffcb98; }
+
+.palette-body { display: flex; min-height: 0; height: min(425px, 58vh); }
+.palette-groups { flex: none; width: 163px; padding: 14px 10px; overflow-y: auto; border-right: 1px solid var(--border); background: var(--rail-bg); }
+.palette-groups button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border-radius: var(--control-radius); text-align: left; font-size: calc(13px * var(--font-scale)); font-weight: 520; }
+.palette-groups button:hover { background: var(--hover-row); }
+.palette-groups button[aria-pressed="true"] { background: var(--selected-row); color: var(--accent-solid); }
+.palette-groups span { flex: 1; }
+.palette-groups small { font-size: calc(12px * var(--font-scale)); }
+.palette-results { flex: 1; min-width: 0; padding: 7px 12px 12px; overflow-y: auto; scroll-padding: 32px 0 8px; }
+.palette-results h3 { padding: 10px 10px 6px; color: var(--text-secondary); font-size: calc(12px * var(--font-scale)); font-weight: 600; }
+.palette-results [role="option"] { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 39px; padding: 6px 10px; border-radius: var(--row-radius); text-align: left; font-weight: 500; }
+.palette-results [role="option"] > span { flex: 1; min-width: 0; }
+.palette-results [aria-selected="true"] { background: color-mix(in srgb, var(--accent-solid) 13%, var(--panel-bg)); color: var(--accent-solid); }
+.palette-results > p { padding: 24px 10px; color: var(--text-secondary); }
+.palette footer { display: flex; align-items: center; gap: 7px; flex: none; padding: 12px 20px; border-top: 1px solid var(--border); color: var(--text-secondary); font-size: calc(12px * var(--font-scale)); }
+.palette footer span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 620px) { .palette-groups { display: none; } }
+
+.palette.shortcut-guide { width: min(860px, 100%); }
+.palette.shortcut-guide > header { display: flex; align-items: center; gap: 14px; flex: none; padding: 14px 16px 14px 22px; background: #103d40; color: #fff; }
+.palette.shortcut-guide > header > svg { width: 22px; height: 22px; color: #ffd2a0; }
+.palette.shortcut-guide > header > div { flex: 1; min-width: 0; }
+.palette.shortcut-guide h2 { font-size: calc(18px * var(--font-scale)); font-weight: 640; letter-spacing: -.015em; }
+.palette.shortcut-guide header p { color: #d3e5e3; font-size: calc(12px * var(--font-scale)); }
+.palette.shortcut-guide header button { display: grid; place-items: center; width: 34px; height: 34px; border-radius: var(--control-radius); }
+.palette.shortcut-guide header button:hover { background: rgb(255 255 255 / .16); }
+.palette.shortcut-guide header button:focus-visible { outline-color: #ffcb98; }
+.shortcut-sections { display: grid; gap: 18px 32px; min-height: 0; padding: 18px 22px 24px; overflow-y: auto; }
+.shortcut-sections:focus-visible { outline: 2px solid var(--accent-solid); outline-offset: -3px; }
+@media (min-width: 768px) { .shortcut-sections { grid-template-columns: 1fr 1fr; } }
+.shortcut-sections h3 { padding-bottom: 6px; color: var(--text-secondary); font-size: calc(12px * var(--font-scale)); font-weight: 620; }
+.shortcut-sections dl > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--border); font-size: calc(13px * var(--font-scale)); }

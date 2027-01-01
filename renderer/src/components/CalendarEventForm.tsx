@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { AlertTriangle, CalendarPlus, Trash2, Video, X } from 'lucide-react';
+import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
+import { AlertTriangle, BookmarkPlus, CalendarPlus, Trash2, Video, X } from 'lucide-react';
 import type { CalendarAvailabilitySlot } from '../../../shared/calendarAvailability';
 import type { CalendarEvent, CalendarEventCreateInput, CalendarEventRecurrence, CalendarEventUpdateInput, CalendarFreeBusyRequest, CalendarFreeBusyResult, CalendarListEntry, CalendarMutationScope, CalendarSettings, Recipient } from '../../../shared/types';
 import { isValidEmail } from '../../../shared/compose';
@@ -33,6 +33,20 @@ import {
   calendarDeleteButtonLabel,
   calendarDeleteScopeChooserLabel,
 } from '../../../shared/calendarDeleteCopy';
+import {
+  CAL_ACCENT_BUTTON,
+  CAL_BUTTON,
+  CAL_DANGER_BUTTON,
+  CAL_DANGER_FILL_BUTTON,
+  CAL_FIELD_LABEL,
+  CAL_FOCUS,
+  CAL_INPUT,
+  CAL_LINK,
+  CAL_PRIMARY_BUTTON,
+  CAL_SELECT,
+  CAL_SMALL_ICON_BUTTON,
+  CAL_TEXTAREA,
+} from '../calendar/calendarUi';
 
 interface CalendarEventFormProps {
   mode: 'create' | 'edit';
@@ -85,6 +99,7 @@ export function CalendarEventForm({
   onDelete,
   onQueryFreeBusy,
 }: CalendarEventFormProps) {
+  const id = useId();
   const today = new Date();
   const initialRangeDefaults = !event && initialStartAt && initialEndAt
     ? calendarEventFormDefaultsFromRange(initialStartAt, initialEndAt, defaultDurationMinutes)
@@ -119,7 +134,7 @@ export function CalendarEventForm({
   const selectedAccountId = selectedCalendar?.accountId || event?.accountId || defaultAccountId;
   const calendarId = selectedCalendar?.id || event?.calendarId || calendarSettings.defaultCalendarId || 'primary';
   const [isAllDay, setIsAllDay] = useState(event?.isAllDay === true);
-  const [sendUpdates, setSendUpdates] = useState<'all' | 'none'>((event?.attendees.length || 0) > 0 ? 'all' : 'none');
+  const [sendUpdates, setSendUpdates] = useState<'all' | 'externalOnly' | 'none'>((event?.attendees.length || 0) > 0 ? 'all' : 'none');
   const [transparency, setTransparency] = useState<'opaque' | 'transparent'>(event?.transparency || 'opaque');
   const [visibility, setVisibility] = useState<'default' | 'public' | 'private' | 'confidential'>(event?.visibility || 'default');
   const [colorId, setColorId] = useState(event?.colorId || '');
@@ -303,26 +318,28 @@ export function CalendarEventForm({
   }
 
   return (
-    <form onSubmit={submitForm} className="dm-panel rounded-md border border-[var(--border)] bg-[var(--panel-bg)] p-2.5">
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <span className="text-[calc(11px*var(--font-scale))] font-semibold uppercase text-[var(--text-secondary)]">
+    <form onSubmit={submitForm} className="dm-calendar-form dm-panel rounded-[var(--panel-radius)] border border-[var(--border)] bg-[var(--panel-bg)] p-3.5" aria-labelledby={`${id}-heading`}>
+      <div className="mb-3 flex items-center justify-between gap-2 border-b border-[var(--border)] pb-2.5">
+        <span id={`${id}-heading`} className="dm-calendar-section-title text-[calc(15px*var(--font-scale))] font-semibold text-[var(--text-primary)]">
           {mode === 'edit' ? 'Edit event' : 'New event'}
         </span>
         <button
           type="button"
           title="Close"
+          aria-label="Close"
           onClick={onCancel}
-          className="rounded p-1 text-[var(--text-secondary)] hover:bg-[var(--hover-row)] hover:text-[var(--text-primary)]"
+          className={CAL_SMALL_ICON_BUTTON}
         >
-          <X className="h-3.5 w-3.5" />
+          <X aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
         </button>
       </div>
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-3">
         {mode === 'create' && (
           <>
             {eventTemplates.length > 0 && (
               <select
                 defaultValue=""
+                aria-label="Event template"
                 onChange={inputEvent => {
                   const template = eventTemplates.find(item => item.id === inputEvent.target.value);
                   if (!template) return;
@@ -332,15 +349,16 @@ export function CalendarEventForm({
                   setRecurrence(template.recurrence || 'none');
                   inputEvent.target.value = '';
                 }}
-                className="rounded border border-[var(--border)] bg-[var(--app-bg)] px-2 py-1.5 text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]"
+                className={CAL_SELECT}
               >
                 <option value="">Use an event template…</option>
                 {eventTemplates.map(template => <option key={template.id} value={template.id}>{template.name}</option>)}
               </select>
             )}
-            <div className="flex gap-1.5">
+            <div className="flex gap-2">
               <input
                 value={quickEventText}
+                aria-label="Quick add event"
                 onChange={(inputEvent) => setQuickEventText(inputEvent.target.value)}
                 onKeyDown={(keyEvent) => {
                   if (keyEvent.key === 'Enter' && quickEventDraft) {
@@ -348,14 +366,14 @@ export function CalendarEventForm({
                     applyQuickEventDraft();
                   }
                 }}
-                placeholder="Lunch with Sarah tomorrow 1pm @ Cafe"
-                className="min-w-0 flex-1 rounded border border-[var(--border)] bg-[var(--app-bg)] px-2 py-1.5 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                placeholder="Lunch with Sarah tomorrow 13:00 @ Cafe"
+                className={`${CAL_INPUT} flex-1`}
               />
               <button
                 type="button"
                 onClick={applyQuickEventDraft}
                 disabled={!quickEventDraft}
-                className="rounded-md border border-[var(--border)] px-2 py-1.5 text-[calc(11px*var(--font-scale))] font-medium text-[var(--text-secondary)] hover:border-[var(--strong-border)] hover:text-[var(--text-primary)] disabled:opacity-50"
+                className={CAL_BUTTON}
               >
                 Use
               </button>
@@ -364,24 +382,24 @@ export function CalendarEventForm({
               <button
                 type="button"
                 onClick={applyQuickEventDraft}
-                className="flex min-w-0 items-center gap-1.5 rounded-md border border-[var(--accent)]/25 bg-[var(--accent)]/8 px-2 py-1.5 text-left text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)] hover:border-[var(--accent)]/45"
+                className={`flex min-w-0 cursor-pointer items-center gap-2 rounded-[var(--control-radius)] border border-[var(--cal-accent-ring)] bg-[var(--cal-accent-tint)] px-2.5 py-2 text-left text-[calc(12px*var(--font-scale))] font-medium text-[var(--cal-accent-text)] transition-opacity hover:opacity-90 ${CAL_FOCUS}`}
               >
-                <CalendarPlus className="h-3 w-3 shrink-0 text-[var(--accent-ink)]" />
+                <CalendarPlus aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={1.75} />
                 <span className="truncate">{quickDraftLabel(quickEventDraft)}</span>
               </button>
             )}
           </>
         )}
         {mode === 'edit' && event?.recurringEventId && (
-          <label className="flex flex-col gap-1">
-            <span className="text-[calc(11px*var(--font-scale))] font-semibold uppercase text-[var(--text-tertiary)]">
+          <label className="flex flex-col gap-1.5">
+            <span className={CAL_FIELD_LABEL}>
               {deletePending ? calendarDeleteScopeChooserLabel() : 'Apply changes to'}
             </span>
             <select
               value={mutationScope}
               onChange={inputEvent => setMutationScope(inputEvent.target.value as CalendarMutationScope)}
               aria-label={deletePending ? calendarDeleteScopeChooserLabel() : 'Apply changes to'}
-              className="rounded border border-[var(--border)] bg-[var(--app-bg)] px-2 py-1.5 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)]"
+              className={CAL_SELECT}
             >
               {CALENDAR_DELETE_SCOPE_OPTIONS.map(option => (
                 <option key={option.value} value={option.value}>{option.label}</option>
@@ -391,16 +409,17 @@ export function CalendarEventForm({
         )}
         <input
           value={title}
+          aria-label="Title"
           onChange={(inputEvent) => setTitle(inputEvent.target.value)}
           placeholder="Title"
-          className="rounded border border-[var(--border)] bg-[var(--app-bg)] px-2 py-1.5 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+          className={CAL_INPUT}
         />
         {calendars.length > 0 && (mode === 'create' || !event?.recurringEventId) && (
           <select
             value={calendarSelection}
             onChange={(inputEvent) => setCalendarSelection(inputEvent.target.value)}
             aria-label="Calendar and account"
-            className="rounded border border-[var(--border)] bg-[var(--app-bg)] px-2 py-1.5 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+            className={CAL_SELECT}
           >
             {[...new Set(writableCalendars.map(calendar => calendar.accountId))].map(accountId => (
               <optgroup key={accountId} label={accountId}>
@@ -411,11 +430,11 @@ export function CalendarEventForm({
             ))}
           </select>
         )}
-        <label className="flex items-center gap-2 text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">
-          <input type="checkbox" checked={isAllDay} onChange={inputEvent => setIsAllDay(inputEvent.target.checked)} className="accent-[var(--accent)]" />
+        <label className="flex cursor-pointer items-center gap-2 text-[calc(13px*var(--font-scale))] text-[var(--text-primary)]">
+          <input type="checkbox" checked={isAllDay} onChange={inputEvent => setIsAllDay(inputEvent.target.checked)} className="h-4 w-4 accent-[var(--accent)]" />
           All-day event
         </label>
-        <div className={`grid gap-1.5 ${isAllDay ? 'grid-cols-2' : 'grid-cols-[1.2fr_0.9fr_0.8fr]'}`}>
+        <div className={`grid gap-2 ${isAllDay ? 'grid-cols-2' : 'grid-cols-1 sm:grid-cols-[1.2fr_0.9fr_0.8fr]'}`}>
           <input
             type="date"
             value={date}
@@ -425,7 +444,7 @@ export function CalendarEventForm({
               setDate(value);
               if (allDayEndDate <= value) setAllDayEndDate(nextCalendarDateInput(value));
             }}
-            className="min-w-0 rounded border border-[var(--border)] bg-[var(--app-bg)] px-2 py-1.5 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+            className={`${CAL_INPUT} tabular-nums`}
           />
           {isAllDay && <input
             type="date"
@@ -434,13 +453,14 @@ export function CalendarEventForm({
             aria-label="Event end date (exclusive)"
             onChange={(inputEvent) => setAllDayEndDate(inputEvent.target.value)}
             title="End date is exclusive"
-            className="min-w-0 rounded border border-[var(--border)] bg-[var(--app-bg)] px-2 py-1.5 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+            className={`${CAL_INPUT} tabular-nums`}
           />}
           {!isAllDay && <input
             type="time"
             value={startTime}
+            aria-label="Start time"
             onChange={(inputEvent) => setStartTime(inputEvent.target.value)}
-            className="min-w-0 rounded border border-[var(--border)] bg-[var(--app-bg)] px-2 py-1.5 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+            className={`${CAL_INPUT} tabular-nums`}
           />}
           {!isAllDay && <input
             type="number"
@@ -448,15 +468,17 @@ export function CalendarEventForm({
             max={480}
             step={15}
             value={duration}
+            aria-label="Duration in minutes"
             onChange={(inputEvent) => setDuration(Math.max(15, Math.min(480, Number(inputEvent.target.value) || 30)))}
-            className="min-w-0 rounded border border-[var(--border)] bg-[var(--app-bg)] px-2 py-1.5 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+            className={`${CAL_INPUT} tabular-nums`}
           />}
         </div>
         {mode === 'create' && (
           <select
             value={recurrence}
+            aria-label="Repeat"
             onChange={(inputEvent) => setRecurrence(inputEvent.target.value as CalendarEventRecurrence | 'custom')}
-            className="rounded border border-[var(--border)] bg-[var(--app-bg)] px-2 py-1.5 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+            className={CAL_SELECT}
           >
             {RECURRENCE_OPTIONS.map(option => (
               <option key={option.value} value={option.value}>{option.label}</option>
@@ -465,28 +487,38 @@ export function CalendarEventForm({
           </select>
         )}
         {mode === 'create' && recurrence === 'custom' && (
-          <label className="flex flex-col gap-1">
-            <span className="text-[calc(11px*var(--font-scale))] font-semibold uppercase text-[var(--text-tertiary)]">Custom recurrence</span>
-            <input value={customRecurrenceInput} onChange={event => setCustomRecurrenceInput(event.target.value)} placeholder="FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE" aria-invalid={customRecurrenceInput.length > 0 && !normalizedCustomRecurrence} className="rounded border border-[var(--border)] bg-[var(--app-bg)] px-2 py-1.5 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]" />
-            {customRecurrenceInput && !normalizedCustomRecurrence && <span className="text-[calc(11px*var(--font-scale))] text-[var(--danger-solid)]">Enter an RFC 5545 rule beginning with FREQ=.</span>}
+          <label className="flex flex-col gap-1.5">
+            <span className={CAL_FIELD_LABEL}>Custom recurrence</span>
+            <input
+              value={customRecurrenceInput}
+              onChange={event => setCustomRecurrenceInput(event.target.value)}
+              placeholder="FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE"
+              aria-invalid={customRecurrenceInput.length > 0 && !normalizedCustomRecurrence}
+              className={CAL_INPUT}
+            />
+            {customRecurrenceInput && !normalizedCustomRecurrence && (
+              <span className="text-[calc(12px*var(--font-scale))] text-[var(--danger-solid)]">Enter an RFC 5545 rule beginning with FREQ=.</span>
+            )}
           </label>
         )}
         <input
           value={location}
+          aria-label="Location"
           onChange={(inputEvent) => setLocation(inputEvent.target.value)}
           placeholder="Location"
-          className="rounded border border-[var(--border)] bg-[var(--app-bg)] px-2 py-1.5 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+          className={CAL_INPUT}
         />
         <textarea
           value={description}
+          aria-label="Notes"
           onChange={(inputEvent) => setDescription(inputEvent.target.value)}
           placeholder="Notes"
           rows={3}
-          className="resize-y rounded border border-[var(--border)] bg-[var(--app-bg)] px-2 py-1.5 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+          className={CAL_TEXTAREA}
         />
         <CalendarParticipantPicker accountId={selectedAccountId} recipients={participants} onChange={setParticipants} />
         {invalidParticipants.length > 0 && (
-          <div className="rounded-md border border-[var(--danger)]/35 bg-[var(--danger)]/10 px-2 py-1.5 text-[calc(11px*var(--font-scale))] text-[var(--danger-solid)]">
+          <div role="alert" className="dm-calendar-callout-danger px-2.5 py-2 text-[calc(12px*var(--font-scale))] text-[var(--danger-solid)]">
             Invalid guest: {invalidParticipants[0]}
           </div>
         )}
@@ -499,8 +531,8 @@ export function CalendarEventForm({
           onFindTimes={() => void findGuestAvailability()}
           onApplySlot={applySuggestedSlot}
         />}
-        <div className="grid grid-cols-2 gap-1.5">
-          <select value={reminderMinutes} onChange={event => setReminderMinutes(Number(event.target.value))} className="rounded border border-[var(--border)] bg-[var(--app-bg)] px-2 py-1.5 text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">
+        <div className="grid grid-cols-2 gap-2">
+          <select value={reminderMinutes} aria-label="Reminder" onChange={event => setReminderMinutes(Number(event.target.value))} className={CAL_SELECT}>
             <option value={-1}>Default reminder</option>
             <option value={0}>At start time</option>
             <option value={5}>5 minutes before</option>
@@ -510,43 +542,43 @@ export function CalendarEventForm({
             <option value={60}>1 hour before</option>
             <option value={1440}>1 day before</option>
           </select>
-          <select value={visibility} onChange={event => setVisibility(event.target.value as typeof visibility)} className="rounded border border-[var(--border)] bg-[var(--app-bg)] px-2 py-1.5 text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">
+          <select value={visibility} aria-label="Visibility" onChange={event => setVisibility(event.target.value as typeof visibility)} className={CAL_SELECT}>
             <option value="default">Default visibility</option>
             <option value="public">Public</option>
             <option value="private">Private</option>
             <option value="confidential">Confidential</option>
           </select>
-          <select value={transparency} onChange={event => setTransparency(event.target.value as typeof transparency)} className="rounded border border-[var(--border)] bg-[var(--app-bg)] px-2 py-1.5 text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">
+          <select value={transparency} aria-label="Availability" onChange={event => setTransparency(event.target.value as typeof transparency)} className={CAL_SELECT}>
             <option value="opaque">Busy</option>
             <option value="transparent">Free</option>
           </select>
-          <select value={sendUpdates} onChange={event => setSendUpdates(event.target.value as typeof sendUpdates)} className="rounded border border-[var(--border)] bg-[var(--app-bg)] px-2 py-1.5 text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">
+          <select value={sendUpdates} aria-label="Email guests" onChange={event => setSendUpdates(event.target.value as typeof sendUpdates)} className={CAL_SELECT}>
             <option value="all">Email guests</option>
             <option value="externalOnly">Email external guests only</option>
             <option value="none">Do not email guests</option>
           </select>
-          <select value={colorId} onChange={event => setColorId(event.target.value)} aria-label="Event color" className="rounded border border-[var(--border)] bg-[var(--app-bg)] px-2 py-1.5 text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">
+          <select value={colorId} onChange={event => setColorId(event.target.value)} aria-label="Event color" className={`${CAL_SELECT} col-span-2`}>
             <option value="">Default event color</option>
             {EVENT_COLOR_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </div>
         {proposedConflicts.length > 0 && (
-          <div className="rounded-md border border-[var(--warning)]/35 bg-[var(--warning)]/10 px-2 py-1.5 text-[calc(11px*var(--font-scale))] text-[var(--warning-solid)]">
-            <div className="mb-1 flex items-center gap-1.5 font-semibold">
-              <AlertTriangle className="h-3.5 w-3.5" />
+          <div role="status" className="dm-calendar-callout-warn px-3 py-2 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)]">
+            <div className="mb-1 flex items-center gap-1.5 font-semibold text-[var(--warning-solid)]">
+              <AlertTriangle aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={1.75} />
               {proposedConflicts.length === 1 ? 'Schedule conflict' : `${proposedConflicts.length} schedule conflicts`}
             </div>
             <div className="flex flex-col gap-0.5">
               {proposedConflicts.map(conflict => (
                 <div key={`${conflict.event.calendarId}:${conflict.event.id}`} className="flex min-w-0 justify-between gap-2">
-                  <span className="min-w-0 truncate">{conflict.event.summary}</span>
-                  <span className="shrink-0">{conflictTimeLabel(conflict)}</span>
+                  <span className="min-w-0 truncate font-medium">{conflict.event.summary}</span>
+                  <span className="shrink-0 tabular-nums text-[var(--text-secondary)]">{conflictTimeLabel(conflict)}</span>
                 </div>
               ))}
             </div>
           </div>
         )}
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2 border-t border-[var(--border)] pt-3">
           {mode === 'edit' && onDelete ? (
             <button
               type="button"
@@ -563,9 +595,9 @@ export function CalendarEventForm({
                   ? calendarDeleteButtonLabel(true, mutationScope, deletePending || isDeleting ? (isDeleting ? 'deleting' : 'confirm') : 'idle')
                   : undefined
               }
-              className="flex items-center gap-1.5 rounded-md border border-[var(--danger)]/40 px-2 py-1.5 text-[calc(11px*var(--font-scale))] text-[var(--danger-solid)] hover:bg-[var(--danger)]/10 disabled:opacity-50"
+              className={deletePending ? CAL_DANGER_FILL_BUTTON : CAL_DANGER_BUTTON}
             >
-              <Trash2 className="h-3.5 w-3.5" />
+              <Trash2 aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
               {calendarDeleteButtonLabel(
                 Boolean(event?.recurringEventId),
                 mutationScope,
@@ -576,38 +608,40 @@ export function CalendarEventForm({
             <button
               type="button"
               disabled={hasExistingMeet}
+              aria-pressed={addMeet || hasExistingMeet}
               onClick={() => setAddMeet(value => !value)}
-              className={`flex items-center gap-1.5 rounded-md border px-2 py-1.5 text-[calc(11px*var(--font-scale))] ${
-                addMeet || hasExistingMeet
-                  ? 'border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent-ink)]'
-                  : 'border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              } disabled:opacity-70`}
+              className={addMeet || hasExistingMeet ? CAL_ACCENT_BUTTON : CAL_BUTTON}
             >
-              <Video className="h-3.5 w-3.5" />
+              <Video aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
               {hasExistingMeet ? 'Google Meet' : 'Add Meet'}
             </button>
           )}
           <button
             type="submit"
             disabled={!canSubmit || isSaving || isDeleting}
-            className="rounded-md bg-[var(--accent-fill)] px-3 py-1.5 text-[calc(11px*var(--font-scale))] font-semibold text-[var(--on-accent)] disabled:opacity-50"
+            className={CAL_PRIMARY_BUTTON}
           >
-            {isSaving ? 'Saving...' : mode === 'edit' ? 'Save' : 'Create'}
+            {isSaving ? 'Saving…' : mode === 'edit' ? 'Save' : 'Create'}
           </button>
         </div>
         {mode === 'create' && onSaveTemplate && title.trim() && (
-          <button type="button" onClick={() => onSaveTemplate({ name: title.trim(), summary: title.trim(), durationMinutes: duration, location: location.trim() || null, recurrence: recurrence === 'custom' ? 'none' : recurrence })} className="w-fit text-[calc(11px*var(--font-scale))] font-medium text-[var(--text-tertiary)] hover:text-[var(--accent-ink)]">Save current fields as template</button>
+          <button
+            type="button"
+            onClick={() => onSaveTemplate({ name: title.trim(), summary: title.trim(), durationMinutes: duration, location: location.trim() || null, recurrence: recurrence === 'custom' ? 'none' : recurrence })}
+            className={`${CAL_LINK} self-start`}
+          >
+            <BookmarkPlus aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
+            Save current fields as template
+          </button>
         )}
         {mode === 'edit' && !hasExistingMeet && (
           <button
             type="button"
+            aria-pressed={addMeet}
             onClick={() => setAddMeet(value => !value)}
-            className={`w-fit rounded-md border px-2 py-1 text-[calc(11px*var(--font-scale))] ${
-              addMeet
-                ? 'border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent-ink)]'
-                : 'border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-            }`}
+            className={`${addMeet ? CAL_ACCENT_BUTTON : CAL_BUTTON} w-fit`}
           >
+            <Video aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
             Add Google Meet
           </button>
         )}

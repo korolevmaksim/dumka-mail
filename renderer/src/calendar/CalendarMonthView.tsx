@@ -1,4 +1,5 @@
-import { useMemo, useRef, type DragEvent as ReactDragEvent } from 'react';
+import { useMemo, useRef, useState, type DragEvent as ReactDragEvent } from 'react';
+import { Plus } from 'lucide-react';
 import type { CalendarEvent, CalendarListEntry } from '../../../shared/types';
 import { calendarDateKey, calendarEventsForDate, calendarMonthDays, layoutCalendarAllDayLanes, moveCalendarEventToDate } from '../../../shared/calendarWorkspace';
 import { CALENDAR_EVENT_DRAG_TYPE, CalendarEventChip } from './CalendarEventChip';
@@ -24,10 +25,10 @@ interface CalendarMonthViewProps {
   onMoveEvent: (event: CalendarEvent, update: ReturnType<typeof moveCalendarEventToDate>) => void;
 }
 
-const HEADER_HEIGHT = 32;
+const HEADER_HEIGHT = 34;
 const LABEL_HEIGHT = 28;
 const LINE_HEIGHT = 26;
-const MIN_ROW_HEIGHT = 92;
+const MIN_ROW_HEIGHT = 94;
 
 export function CalendarMonthView({
   anchor,
@@ -44,6 +45,7 @@ export function CalendarMonthView({
   onMoveEvent,
 }: CalendarMonthViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const [dragOverKey, setDragOverKey] = useState<string | null>(null);
   const { height } = useElementSize(containerRef);
   const days = useMemo(() => calendarMonthDays(anchor, weekStartsOn), [anchor, weekStartsOn]);
   const columns = showWeekends ? 7 : 5;
@@ -72,8 +74,18 @@ export function CalendarMonthView({
     });
   }
 
+  function dragOverWeek(dragEvent: ReactDragEvent<HTMLDivElement>, weekIndex: number) {
+    dragEvent.preventDefault();
+    dragEvent.dataTransfer.dropEffect = 'move';
+    const rect = dragEvent.currentTarget.getBoundingClientRect();
+    const column = Math.max(0, Math.min(columns - 1, Math.floor(((dragEvent.clientX - rect.left) / rect.width) * columns)));
+    const day = weeks[weekIndex]?.[column];
+    if (day && day.key !== dragOverKey) setDragOverKey(day.key);
+  }
+
   function dropOnWeek(dropEvent: ReactDragEvent<HTMLDivElement>, weekIndex: number) {
     dropEvent.preventDefault();
+    setDragOverKey(null);
     const rect = dropEvent.currentTarget.getBoundingClientRect();
     const column = Math.max(0, Math.min(columns - 1, Math.floor(((dropEvent.clientX - rect.left) / rect.width) * columns)));
     const day = weeks[weekIndex]?.[column];
@@ -88,10 +100,19 @@ export function CalendarMonthView({
   }
 
   return (
-    <div ref={containerRef} className="flex h-full min-h-0 flex-col overflow-y-auto [scrollbar-gutter:stable]" role="grid" aria-label="Month calendar">
+    <div
+      ref={containerRef}
+      onDragLeave={event => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragOverKey(null);
+      }}
+      onDragEnd={() => setDragOverKey(null)}
+      className="flex h-full min-h-0 flex-col overflow-y-auto bg-[var(--panel-bg)] [scrollbar-gutter:stable]"
+      role="grid"
+      aria-label="Month calendar"
+    >
       <div className="sticky top-0 z-20 grid shrink-0 border-b border-[var(--border)] bg-[var(--panel-bg)]" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, height: HEADER_HEIGHT }} role="row">
         {headerNames.map(item => (
-          <div key={item.day} role="columnheader" className="flex min-w-0 items-center border-r border-[var(--border)] px-2 text-[calc(11px*var(--font-scale))] font-medium text-[var(--text-secondary)] last:border-r-0">
+          <div key={item.day} role="columnheader" className="flex min-w-0 items-center border-r border-[var(--border)] px-2.5 text-[calc(12px*var(--font-scale))] font-medium text-[var(--text-secondary)] last:border-r-0">
             {item.name}
           </div>
         ))}
@@ -108,7 +129,7 @@ export function CalendarMonthView({
               role="row"
               className="relative grid min-h-0"
               style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
-              onDragOver={event => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; }}
+              onDragOver={event => dragOverWeek(event, weekIndex)}
               onDrop={event => dropOnWeek(event, weekIndex)}
             >
               {week.map((day, columnIndex) => {
@@ -118,6 +139,7 @@ export function CalendarMonthView({
                 const spanLanes = spans.filter(span => span.startColumn <= columnIndex && span.endColumn >= columnIndex).map(span => span.lane);
                 const { timedShown, more } = monthCellOverflow(lines, lanesShown, spanLanes, timed.length);
                 const isSelected = day.key === selectedKey;
+                const isDragOver = day.key === dragOverKey;
                 const showMonth = day.date.getDate() === 1;
                 return (
                   <div
@@ -126,6 +148,7 @@ export function CalendarMonthView({
                     tabIndex={day.key === rovingKey ? 0 : -1}
                     aria-selected={isSelected}
                     data-calendar-date={day.key}
+                    data-drag-over={isDragOver ? 'true' : undefined}
                     aria-label={`${spokenDayLabel(day.date)}${day.isToday ? ', today' : ''}, ${dayEvents.length === 0 ? 'no events' : `${dayEvents.length} ${dayEvents.length === 1 ? 'event' : 'events'}`}`}
                     onClick={() => onSelectDate(day.date)}
                     onDoubleClick={() => onCreate(day.date)}
@@ -150,15 +173,23 @@ export function CalendarMonthView({
                         focusDayAt(targetIndex);
                       }
                     }}
-                    className={`group relative min-w-0 overflow-hidden border-b border-r border-[var(--border)] outline-none focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)] ${
-                      isSelected ? 'bg-[var(--selected-row)]' : day.inMonth ? 'bg-[var(--app-bg)] hover:bg-[var(--hover-row)]' : 'bg-[var(--rail-bg)] hover:bg-[var(--hover-row)]'
+                    className={`dm-calendar-month-cell group relative min-w-0 overflow-hidden border-b border-r border-[var(--border)] outline-none transition-colors last:border-r-0 focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)] ${
+                      isSelected
+                        ? 'bg-[var(--selected-row)]'
+                        : day.inMonth
+                          ? 'bg-[var(--panel-bg)] hover:bg-[var(--hover-row)]'
+                          : 'bg-[var(--rail-bg)] hover:bg-[var(--hover-row)]'
                     }`}
                     style={{ gridColumn: columnIndex + 1, gridRow: 1 }}
                   >
-                    <div className="flex items-center justify-between px-1.5" style={{ height: LABEL_HEIGHT }}>
+                    <div className="flex items-center justify-between px-2" style={{ height: LABEL_HEIGHT }}>
                       <span
-                        className={`inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1.5 text-[calc(12px*var(--font-scale))] font-semibold tabular-nums ${
-                          day.isToday ? 'bg-[var(--accent-fill)] text-[var(--on-accent)]' : day.inMonth ? 'text-[var(--text-primary)]' : 'text-[var(--text-tertiary)]'
+                        className={`inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1.5 text-[calc(12px*var(--font-scale))] tabular-nums ${
+                          day.isToday
+                            ? 'bg-[var(--accent-fill)] font-semibold text-[var(--on-accent)]'
+                            : day.inMonth
+                              ? `${showMonth ? 'font-semibold' : 'font-medium'} text-[var(--text-primary)]`
+                              : 'font-normal text-[var(--text-tertiary)]'
                         }`}
                       >
                         {showMonth ? shortDayLabel(day.date, now) : day.date.getDate()}
@@ -168,10 +199,12 @@ export function CalendarMonthView({
                         onClick={(event) => { event.stopPropagation(); onCreate(day.date); }}
                         aria-label={`New event on ${spokenDayLabel(day.date)}`}
                         title="New event"
-                        className={`inline-flex h-6 w-6 items-center justify-center rounded text-[calc(14px*var(--font-scale))] text-[var(--text-secondary)] opacity-0 hover:bg-[var(--hover-row)] hover:text-[var(--text-primary)] group-hover:opacity-100 focus-visible:opacity-100 ${CAL_FOCUS}`}
-                      >+</button>
+                        className={`inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-[var(--control-radius)] text-[var(--text-secondary)] opacity-0 transition-opacity hover:bg-[var(--hover-row)] hover:text-[var(--text-primary)] group-hover:opacity-100 focus-visible:opacity-100 ${CAL_FOCUS}`}
+                      >
+                        <Plus aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2} />
+                      </button>
                     </div>
-                    <div className="flex min-w-0 flex-col gap-0.5 px-1" style={{ paddingTop: lanesShown * LINE_HEIGHT }}>
+                    <div className="flex min-w-0 flex-col gap-0.5 px-1.5" style={{ paddingTop: lanesShown * LINE_HEIGHT }}>
                       {timed.slice(0, timedShown).map(event => (
                         <CalendarEventChip
                           key={calendarEventKey(event)}
@@ -186,7 +219,7 @@ export function CalendarMonthView({
                           type="button"
                           onClick={(event) => { event.stopPropagation(); onOpenDay(day.date); }}
                           aria-label={`${more} more ${more === 1 ? 'event' : 'events'} on ${spokenDayLabel(day.date)}. Open day`}
-                          className={`h-6 shrink-0 rounded px-1 text-left text-[calc(11px*var(--font-scale))] font-medium text-[var(--text-secondary)] hover:bg-[var(--hover-row)] hover:text-[var(--text-primary)] ${CAL_FOCUS}`}
+                          className={`h-6 shrink-0 cursor-pointer rounded-[var(--row-radius)] px-1.5 text-left text-[calc(12px*var(--font-scale))] font-medium text-[var(--cal-accent-text)] hover:bg-[var(--hover-row)] ${CAL_FOCUS}`}
                         >
                           +{more} more
                         </button>
@@ -202,7 +235,7 @@ export function CalendarMonthView({
                 return (
                   <div
                     key={`${calendarEventKey(span.event)}:${weekIndex}`}
-                    className="pointer-events-none absolute z-10 px-1"
+                    className="pointer-events-none absolute z-10 px-1.5"
                     style={{
                       top: LABEL_HEIGHT + span.lane * LINE_HEIGHT,
                       left: `${(span.startColumn / columns) * 100}%`,

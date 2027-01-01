@@ -1,8 +1,9 @@
 // Sender-rule surfaces at the top of the sectioned inbox (SPEC §7): the quiet
-// offer row, the "Handled for you" row with its expanded list, and the
-// consent dialog used by the context menu `Always archive from this sender…`.
-import React, { useCallback, useId, useRef } from 'react';
-import { ChevronDown, ChevronRight, Sparkles, X } from 'lucide-react';
+// offer row, the "Handled for you" row with its expanded list (each archived
+// conversation directly inspectable before recovery), and the consent dialog
+// used by the context menu `Always archive from this sender…`.
+import React, { useCallback, useId, useRef, useState } from 'react';
+import { ChevronDown, ChevronRight, Eye, History, RotateCcw, ShieldCheck, X } from 'lucide-react';
 import { listTimestamp } from '../../../../shared/dateFormat';
 import {
   SENDER_RULE_OFFER_DESCRIPTION,
@@ -12,9 +13,8 @@ import {
 import type { SenderRuleHandledItem } from '../../../../shared/types';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 import type { SenderRuleConsent } from '../../stores/useSenderRules';
-
-const BUTTON_CLASS = 'inline-flex shrink-0 items-center rounded-[var(--control-radius)] border border-[var(--strong-border)] px-2 py-0.5 text-[calc(11px*var(--font-scale))] font-semibold text-[var(--text-primary)] hover:bg-[var(--hover-row)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] disabled:cursor-wait disabled:opacity-60';
-const PRIMARY_BUTTON_CLASS = 'inline-flex shrink-0 items-center rounded-[var(--control-radius)] bg-[var(--accent-fill)] px-2 py-0.5 text-[calc(11px*var(--font-scale))] font-semibold text-[var(--on-accent)] hover:opacity-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)] disabled:cursor-wait disabled:opacity-60';
+import { DecisionSourceBadge } from './SectionRows';
+import './harborMailbox.css';
 
 function stopKeys(event: React.KeyboardEvent) {
   // Buttons activate themselves; keep Enter / Space from reaching row handlers.
@@ -35,37 +35,72 @@ export function SenderRuleOfferRow({
   onAccept: () => void;
   onDismiss: () => void;
 }) {
+  const [expanded, setExpanded] = useState(false);
   const titleId = useId();
   const descId = useId();
+  const DetailChevron = expanded ? ChevronDown : ChevronRight;
   return (
     <section
       data-rule-offer={offer.senderEmail}
       aria-labelledby={titleId}
-      aria-describedby={descId}
-      className="flex shrink-0 flex-col gap-1.5 border-b border-[var(--border)] bg-[var(--panel-bg)] px-[var(--row-px)] py-2"
+      aria-describedby={expanded ? descId : undefined}
+      className="dm-harbor-band flex shrink-0 flex-col gap-1.5 px-[var(--row-px)] py-2"
     >
-      <h3 id={titleId} className="flex items-center gap-1.5 text-[calc(12px*var(--font-scale))] font-semibold text-[var(--text-primary)]">
-        <Sparkles aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-[var(--ai-solid)]" />
-        <span className="truncate">{senderRuleOfferTitle(offer.senderName)}</span>
-      </h3>
-      <div id={descId} className="flex flex-col gap-0.5 text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">
-        <p>{SENDER_RULE_OFFER_DESCRIPTION}</p>
-        {offer.needsAutonomy ? <p>{senderRuleAutonomyConsent(accountEmail)}</p> : null}
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          <ShieldCheck aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--accent-solid)]" />
+          <h3 id={titleId} title={senderRuleOfferTitle(offer.senderName)} className="min-w-0 truncate text-[calc(12.5px*var(--font-scale))] font-semibold text-[var(--text-primary)]">
+            {senderRuleOfferTitle(offer.senderName)}
+          </h3>
+          <button
+            type="button"
+            data-rule-offer-details
+            aria-expanded={expanded}
+            aria-controls={descId}
+            onClick={() => setExpanded(value => !value)}
+            onKeyDown={stopKeys}
+            className="inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded-[var(--control-radius)] px-1.5 py-0.5 text-[calc(11.5px*var(--font-scale))] font-medium text-[var(--accent-solid)] hover:bg-[var(--accent-surface)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+          >
+            <span>{expanded ? 'Hide details' : 'Details'}</span>
+            <DetailChevron aria-hidden="true" className="h-3.5 w-3.5" />
+          </button>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            data-rule-offer-accept
+            title={`New mail from ${offer.senderName} skips the inbox and appears under Handled for you.`}
+            onClick={onAccept}
+            onKeyDown={stopKeys}
+            disabled={busy}
+            className="dm-harbor-btn-primary dm-harbor-btn-compact"
+          >
+            Always archive
+          </button>
+          <button
+            type="button"
+            data-rule-offer-dismiss
+            onClick={onDismiss}
+            onKeyDown={stopKeys}
+            disabled={busy}
+            className="dm-harbor-btn-secondary dm-harbor-btn-compact"
+          >
+            Not now
+          </button>
+        </div>
       </div>
-      <div className="flex items-center gap-2">
-        <button type="button" data-rule-offer-accept onClick={onAccept} onKeyDown={stopKeys} disabled={busy} className={PRIMARY_BUTTON_CLASS}>
-          Always archive
-        </button>
-        <button type="button" data-rule-offer-dismiss onClick={onDismiss} onKeyDown={stopKeys} disabled={busy} className={BUTTON_CLASS}>
-          Not now
-        </button>
-      </div>
+      {expanded ? (
+        <div id={descId} data-rule-offer-explanation className="flex flex-col gap-0.5 pl-[22px] text-[calc(12px*var(--font-scale))] leading-snug text-[var(--text-secondary)]">
+          <p>{SENDER_RULE_OFFER_DESCRIPTION}</p>
+          {offer.needsAutonomy ? <p>{senderRuleAutonomyConsent(accountEmail)}</p> : null}
+        </div>
+      ) : offer.needsAutonomy ? (
+        <p className="pl-[22px] text-[calc(11.5px*var(--font-scale))] text-[var(--text-tertiary)]">
+          Also enables approved sender rules for {accountEmail}.
+        </p>
+      ) : null}
     </section>
   );
-}
-
-function ruleLabel(item: SenderRuleHandledItem): string {
-  return `Rule: ${item.senderName || item.senderEmail}`;
 }
 
 export function HandledForYouRow({
@@ -76,6 +111,8 @@ export function HandledForYouRow({
   onBringBack,
   onBringBackAll,
   onMarkReviewed,
+  onInspect,
+  inspectedThreadId = null,
 }: {
   items: SenderRuleHandledItem[];
   expanded: boolean;
@@ -84,6 +121,10 @@ export function HandledForYouRow({
   onBringBack: (item: SenderRuleHandledItem) => void;
   onBringBackAll: () => void;
   onMarkReviewed: () => void;
+  /** Open the archived conversation in the reader so the user can inspect it before recovery. */
+  onInspect?: (item: SenderRuleHandledItem) => void;
+  /** Thread id currently opened in the reader, highlighted inside the expanded list. */
+  inspectedThreadId?: string | null;
 }) {
   const listId = useId();
   const count = items.length;
@@ -93,6 +134,7 @@ export function HandledForYouRow({
       <div
         role="listitem"
         data-handled-row
+        data-focused={isFocused ? 'true' : undefined}
         tabIndex={0}
         aria-expanded={expanded}
         aria-controls={expanded ? listId : undefined}
@@ -107,51 +149,102 @@ export function HandledForYouRow({
             onToggle();
           }
         }}
-        className={`flex shrink-0 cursor-pointer items-center gap-2 px-[var(--row-px)] py-2 outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--accent)] ${
-          isFocused ? 'bg-[var(--focus-row)]' : 'bg-[var(--panel-bg)] hover:bg-[var(--hover-row)]'
+        className={`dm-harbor-band relative flex shrink-0 cursor-pointer items-center gap-2 border-b-0 px-[var(--row-px)] py-2 outline-none transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--accent)] ${
+          isFocused ? '!bg-[var(--focus-row)]' : 'hover:bg-[var(--hover-row)]'
         }`}
       >
-        <Chevron aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)]" />
-        <Sparkles aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-[var(--ai-solid)]" />
-        <span className="text-[calc(12px*var(--font-scale))] font-semibold text-[var(--text-primary)]">Handled for you</span>
+        {isFocused && <span aria-hidden="true" className="absolute bottom-0 left-0 top-0 w-[2px] bg-[var(--accent-solid)]" />}
+        <Chevron aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" />
+        <History aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--accent-solid)]" />
+        <span className="text-[calc(13px*var(--font-scale))] font-semibold text-[var(--text-primary)]">Handled for you</span>
         <span className="tabular-nums text-[calc(12px*var(--font-scale))] text-[var(--text-tertiary)]">{count}</span>
-        <span className="min-w-0 flex-1 truncate text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">archived by your sender rules</span>
-        <span aria-hidden="true" className="shrink-0 text-[calc(11px*var(--font-scale))] font-semibold text-[var(--text-primary)]">{expanded ? 'Close' : 'Review'}</span>
+        <span className="min-w-0 flex-1 truncate text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">archived by your sender rules</span>
+        <span aria-hidden="true" className="shrink-0 text-[calc(12px*var(--font-scale))] font-semibold text-[var(--accent-solid)]">{expanded ? 'Close' : 'Review'}</span>
       </div>
       {expanded ? (
         <div className="flex max-h-[45vh] flex-col overflow-y-auto border-t border-[var(--border)] bg-[var(--panel-bg)]">
-          <ul id={listId} aria-label="Archived by sender rules" className="flex flex-col divide-y divide-[var(--border)]">
-            {items.map(item => (
-              <li key={item.actionId} data-handled-item={item.threadId} className="flex items-center gap-2 px-[var(--row-px)] py-1.5">
-                <span className="w-[28%] min-w-0 shrink-0 truncate text-[calc(12px*var(--font-scale))] font-medium text-[var(--text-primary)]">
-                  {item.senderName || item.senderEmail}
-                </span>
-                <span className="min-w-0 flex-1 truncate text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">{item.subject || '(no subject)'}</span>
-                <span className="hidden shrink-0 truncate text-[calc(11px*var(--font-scale))] text-[var(--text-tertiary)] sm:inline">{ruleLabel(item)}</span>
-                <time dateTime={item.handledAt} className="shrink-0 tabular-nums text-[calc(11px*var(--font-scale))] text-[var(--text-tertiary)]">
-                  {listTimestamp(item.handledAt)}
-                </time>
-                <button
-                  type="button"
-                  onClick={() => onBringBack(item)}
-                  onKeyDown={stopKeys}
-                  aria-label={`Bring back ${item.subject || 'conversation'} from ${item.senderName || item.senderEmail}`}
-                  className={BUTTON_CLASS}
+          <ul id={listId} aria-label="Archived by sender rules" className="flex flex-col">
+            {items.map(item => {
+              const sender = item.senderName || item.senderEmail;
+              const subject = item.subject || '(no subject)';
+              const isInspected = Boolean(inspectedThreadId && inspectedThreadId === item.threadId);
+              const ruleTooltip = `Rule · Archived automatically by your sender rule for ${sender}`;
+              return (
+                <li
+                  key={item.actionId}
+                  data-handled-item={item.threadId}
+                  aria-current={isInspected ? 'true' : undefined}
+                  className="dm-harbor-handled-item flex flex-col gap-1.5 px-[var(--row-px)] py-2"
                 >
-                  Bring back
-                </button>
-              </li>
-            ))}
+                  <div className="flex min-w-0 items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <DecisionSourceBadge source="rule" label="Rule" tooltip={ruleTooltip} compact />
+                      <span title={item.senderEmail} className="truncate text-[calc(12.5px*var(--font-scale))] font-semibold text-[var(--text-primary)]">
+                        {sender}
+                      </span>
+                    </div>
+                    <time dateTime={item.handledAt} className="shrink-0 tabular-nums text-[calc(11.5px*var(--font-scale))] text-[var(--text-tertiary)]">
+                      {listTimestamp(item.handledAt)}
+                    </time>
+                  </div>
+                  <div className="flex min-w-0 items-center justify-between gap-2">
+                    {onInspect ? (
+                      <button
+                        type="button"
+                        onClick={() => onInspect(item)}
+                        onKeyDown={stopKeys}
+                        title={`Inspect ${subject} before bringing it back`}
+                        className="min-w-0 flex-1 cursor-pointer truncate rounded-[4px] text-left text-[calc(12.5px*var(--font-scale))] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+                      >
+                        {subject}
+                      </button>
+                    ) : (
+                      <span className="min-w-0 flex-1 truncate text-[calc(12.5px*var(--font-scale))] text-[var(--text-secondary)]">
+                        {subject}
+                      </span>
+                    )}
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {onInspect ? (
+                        <button
+                          type="button"
+                          data-handled-inspect={item.threadId}
+                          onClick={() => onInspect(item)}
+                          onKeyDown={stopKeys}
+                          aria-label={`Open ${subject} from ${sender} to inspect`}
+                          title="Open in reader to inspect before bringing back"
+                          className={`dm-harbor-btn-secondary dm-harbor-btn-compact ${isInspected ? '!border-[var(--accent)] !bg-[var(--accent-surface)] !text-[var(--accent-solid)]' : ''}`}
+                        >
+                          <Eye aria-hidden="true" className="h-3.5 w-3.5" />
+                          <span>{isInspected ? 'Viewing' : 'Open'}</span>
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        data-handled-bring-back={item.threadId}
+                        onClick={() => onBringBack(item)}
+                        onKeyDown={stopKeys}
+                        aria-label={`Bring back ${subject} from ${sender}`}
+                        title="Move back to Inbox"
+                        className="dm-harbor-btn-secondary dm-harbor-btn-compact"
+                      >
+                        <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
+                        <span>Bring back</span>
+                      </button>
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
-          <div className="flex items-center gap-2 border-t border-[var(--border)] px-[var(--row-px)] py-2">
-            <button type="button" data-handled-bring-all onClick={onBringBackAll} onKeyDown={stopKeys} className={BUTTON_CLASS}>
+          <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border)] bg-[color-mix(in_srgb,var(--rail-bg)_45%,var(--panel-bg))] px-[var(--row-px)] py-2">
+            <button type="button" data-handled-bring-all onClick={onBringBackAll} onKeyDown={stopKeys} className="dm-harbor-btn-secondary dm-harbor-btn-compact">
               Bring all back
             </button>
-            <button type="button" data-handled-reviewed onClick={onMarkReviewed} onKeyDown={stopKeys} className={BUTTON_CLASS}>
+            <button type="button" data-handled-reviewed onClick={onMarkReviewed} onKeyDown={stopKeys} className="dm-harbor-btn-secondary dm-harbor-btn-compact">
               Mark reviewed
             </button>
-            <span className="min-w-0 flex-1 truncate text-[calc(11px*var(--font-scale))] text-[var(--text-tertiary)]">
-              A sender you bring back twice stops being handled automatically.
+            <span className="min-w-0 flex-1 text-[calc(11.5px*var(--font-scale))] text-[var(--text-tertiary)]">
+              Open any conversation to inspect it first. Bringing a sender back twice turns off its rule.
             </span>
           </div>
         </div>
@@ -195,31 +288,34 @@ export function SenderRuleConsentDialog({
             onConfirm();
           }
         }}
-        className="dm-overlay flex w-[min(440px,92vw)] flex-col overflow-hidden rounded-xl border border-[var(--strong-border)] bg-[var(--panel-bg)] shadow-2xl select-none"
+        className="dm-overlay flex w-[min(450px,92vw)] flex-col overflow-hidden rounded-[var(--panel-radius)] border border-[var(--strong-border)] bg-[var(--panel-bg)] shadow-[var(--overlay-shadow)] select-none"
       >
-        <header className="flex items-start justify-between gap-3 border-b border-[var(--border)] px-4 py-3">
-          <h2 id={titleId} className="min-w-0 text-[calc(13px*var(--font-scale))] font-semibold text-[var(--text-primary)]">
-            {senderRuleOfferTitle(consent.senderName)}
-          </h2>
+        <header className="flex items-start justify-between gap-3 border-b border-[var(--border)] px-5 py-3.5">
+          <div className="flex min-w-0 items-center gap-2">
+            <ShieldCheck aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--accent-solid)]" />
+            <h2 id={titleId} className="min-w-0 text-[calc(14px*var(--font-scale))] font-semibold text-[var(--text-primary)]">
+              {senderRuleOfferTitle(consent.senderName)}
+            </h2>
+          </div>
           <button
             type="button"
             onClick={cancel}
             aria-label="Cancel"
-            className="rounded p-1 text-[var(--text-secondary)] hover:bg-[var(--hover-row)] hover:text-[var(--text-primary)]"
+            className="dm-harbor-icon-btn -mr-1 -mt-1 cursor-pointer"
           >
-            <X className="h-4 w-4" />
+            <X aria-hidden="true" className="h-4 w-4" />
           </button>
         </header>
-        <div id={descId} className="flex flex-col gap-2 px-4 py-3 text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">
-          <p className="text-[var(--text-primary)]">{consent.senderEmail}</p>
+        <div id={descId} className="flex flex-col gap-2 px-5 py-4 text-[calc(13px*var(--font-scale))] leading-relaxed text-[var(--text-secondary)]">
+          <p className="font-medium text-[var(--text-primary)]">{consent.senderEmail}</p>
           <p>{SENDER_RULE_OFFER_DESCRIPTION}</p>
           {consent.needsAutonomy ? <p>{senderRuleAutonomyConsent(consent.accountId)}</p> : null}
         </div>
-        <div className="flex items-center justify-end gap-2 border-t border-[var(--border)] px-4 py-3">
+        <div className="flex items-center justify-end gap-2 border-t border-[var(--border)] px-5 py-3">
           <button
             type="button"
             onClick={cancel}
-            className="rounded-md border border-[var(--border)] px-3 py-1.5 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] hover:bg-[var(--hover-row)]"
+            className="dm-harbor-btn-secondary"
           >
             Not now
           </button>
@@ -228,10 +324,10 @@ export function SenderRuleConsentDialog({
             type="button"
             onClick={onConfirm}
             aria-keyshortcuts="Meta+Enter"
-            className="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent-fill)] px-3 py-1.5 text-[calc(11px*var(--font-scale))] font-semibold text-[var(--on-accent)] hover:opacity-95"
+            className="dm-harbor-btn-primary"
           >
             Always archive
-            <kbd className="text-[calc(10px*var(--font-scale))] font-normal opacity-80">⌘↩</kbd>
+            <kbd className="rounded border border-current/35 px-1 font-mono text-[calc(10.5px*var(--font-scale))] font-normal opacity-85">⌘↩</kbd>
           </button>
         </div>
       </section>

@@ -4,6 +4,7 @@ import { sortingCacheKey, sortingCompletionCacheKey, sortingConfig } from '../sh
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAgentPrepService, type AgentPrepDeps, type TextCompletionRequest } from '../main/agentPrepCore';
 import { ModelRequestError } from '../main/modelErrors';
+import { isMailAccessError } from '../shared/aiAccess';
 import type { TextPrompt } from '../shared/agentPrompts';
 import type { AIProviderDescriptor, MailMessage, MailThread, ThreadDecisionRecord } from '../shared/types';
 
@@ -358,6 +359,97 @@ describe('agent prep: gates', () => {
     h.setMayReadMail(true);
     await prep.streamChat('chat-2', { accountId: ACCOUNT, threadId: 't03' }, request, 'openAI');
     expect(h.completions[1].prompt.user).toContain('Secret body text');
+  });
+
+  describe('chat that requires mail access', () => {
+    const scope = { accountId: ACCOUNT, threadId: 't03' };
+    const request = {
+      action: 'chat', context: 'Body: context secret', userInstruction: 'Rewrite: instruction secret',
+      conversationHistory: [{ id: 'h', role: 'assistant' as const, text: 'history secret' }],
+    };
+    /** A model that writes until it is cancelled; `write` sends one more piece. */
+    function writingModel(h: Harness) {
+      h.setCompletion((_prompt, options) => new Promise((_resolve, reject) => {
+        options.signal?.addEventListener('abort', () => reject(abortError()), { once: true });
+      }));
+      return { write: (delta: string) => h.completions[0].options.onDelta?.(delta) };
+    }
+    const deltas = (h: Harness) => h.published.map(({ payload }) => (payload as { delta?: string }).delta).filter(Boolean);
+
+    it('sends nothing at all when access is off, not even subjects', async () => {
+      const h = harness();
+      await expect(service(h).streamChat('chat', scope, request, 'openAI', undefined, { requireMailAccess: () => false }))
+        .rejects.toSatisfy(isMailAccessError);
+      expect(h.completions).toHaveLength(0);
+    });
+
+    it('stops the stream when the settings change and access is gone', async () => {
+      const h = harness();
+      const model = writingModel(h);
+      const prep = service(h);
+      let permitted = true;
+      const chat = prep.streamChat('chat', scope, request, 'openAI', undefined, { requireMailAccess: () => permitted });
+      await vi.waitFor(() => expect(h.completions).toHaveLength(1));
+      model.write('one');
+      prep.onConfigChanged();
+      expect(h.completions[0].options.signal?.aborted).toBe(false);
+
+      // Nothing the service compares has changed (settings it cannot read look the same): it still stops.
+      permitted = false;
+      prep.onConfigChanged();
+      expect(h.completions[0].options.signal?.aborted).toBe(true);
+      model.write('two');
+      await expect(chat).rejects.toSatisfy(isMailAccessError);
+      expect(deltas(h)).toEqual(['one']);
+      expect(h.published.filter(({ channel }) => channel === 'api:aiStream').at(-1)?.payload)
+        .toMatchObject({ requestId: 'chat', done: true, error: 'cancelled' });
+      expect(prep.getModelStatus()).not.toBe('unreachable');
+    });
+
+    it('does not return an answer finished after access ended', async () => {
+      const h = harness();
+      let permitted = true;
+      h.setCompletion(async () => {
+        permitted = false;
+        return { text: 'late answer', model: 'test-model', provider: 'openAI' };
+      });
+      await expect(service(h).streamChat('chat', scope, request, 'openAI', undefined, { requireMailAccess: () => permitted }))
+        .rejects.toSatisfy(isMailAccessError);
+    });
+
+    it('still reports a cancel by the person, or a removed account, as cancelled', async () => {
+      for (const stop of ['cancelRequest', 'cancelAccount'] as const) {
+        const h = harness();
+        writingModel(h);
+        const prep = service(h);
+        const chat = prep.streamChat('chat', scope, request, 'openAI', undefined, { requireMailAccess: () => true });
+        await vi.waitFor(() => expect(h.completions).toHaveLength(1));
+        prep[stop](stop === 'cancelRequest' ? 'chat' : ACCOUNT);
+        expect(await chat).toEqual({ text: '', cancelled: true });
+      }
+    });
+  });
+
+  it('stops a chat that carries mail, and keeps one built from metadata, when access is turned off', async () => {
+    const h = harness();
+    h.setCompletion((_prompt, options) => new Promise((_resolve, reject) => {
+      options.signal?.addEventListener('abort', () => reject(abortError()), { once: true });
+    }));
+    const prep = service(h);
+    const request = { action: 'chat', context: 'Body', conversationHistory: [], userInstruction: 'What is this?' };
+    const scope = { accountId: ACCOUNT, threadId: 't03' };
+    h.setMayReadMail(false);
+    const metadataChat = prep.streamChat('metadata', scope, request, 'openAI');
+    await vi.waitFor(() => expect(h.completions).toHaveLength(1));
+    h.setMayReadMail(true);
+    const mailChat = prep.streamChat('mail', scope, request, 'openAI');
+    await vi.waitFor(() => expect(h.completions).toHaveLength(2));
+    h.setMayReadMail(false);
+    prep.onConfigChanged();
+    await expect(mailChat).rejects.toSatisfy(isMailAccessError);
+    expect(h.completions[0].options.signal?.aborted).toBe(false);
+    prep.cancelRequest('metadata');
+    expect(await metadataChat).toEqual({ text: '', cancelled: true });
   });
 });
 

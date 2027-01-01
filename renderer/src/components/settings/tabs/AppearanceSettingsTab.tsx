@@ -13,7 +13,7 @@ import {
 } from './settingsCopy';
 import type { AppearanceSettings } from '../../../../../shared/types';
 
-const DEFAULT_ACCENT = '#668FEA';
+const DEFAULT_ACCENT = '#14887A';
 const APPEARANCE_TOGGLES = ['showAvatars', 'useTranslucentPanels', 'enablePreviewPane'] as const;
 
 export function AppearanceSettingsTab() {
@@ -43,7 +43,7 @@ export function AppearanceSettingsTab() {
                     type="button"
                     aria-pressed={selected}
                     onClick={() => store.updateSettings(settings => { settings.appearance.interfaceStyle = option.value; })}
-                    className={`min-w-[64px] rounded-[5px] px-3 h-[calc(var(--settings-control-h)-4px)] min-h-[24px] text-[calc(11px*var(--font-scale))] font-medium transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-1 ${
+                    className={`min-w-[64px] rounded-[5px] px-3 h-[calc(var(--settings-control-h)-4px)] min-h-[24px] text-[calc(12px*var(--font-scale))] font-medium transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)] focus-visible:outline-offset-1 ${
                       selected
                         ? 'bg-[var(--raised-surface)] text-[var(--text-primary)] shadow-sm'
                         : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -106,7 +106,7 @@ export function AppearanceSettingsTab() {
                   const value = event.target.value;
                   store.updateSettings(settings => { settings.appearance.accentColorHex = value; });
                 }}
-                className="h-[var(--settings-control-h)] min-h-[24px] w-8 shrink-0 cursor-pointer overflow-hidden rounded-[6px] border border-[var(--border)] bg-transparent p-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2"
+                className="h-[var(--settings-control-h)] min-h-[24px] w-8 shrink-0 cursor-pointer overflow-hidden rounded-[6px] border border-[var(--border)] bg-transparent p-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)] focus-visible:outline-offset-2"
               />
             </>
           )}

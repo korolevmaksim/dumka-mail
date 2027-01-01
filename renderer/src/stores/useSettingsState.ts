@@ -474,7 +474,7 @@ export function useSettingsState() {
   useEffect(() => {
     const hex = settings.appearance.accentColorHex;
     const valid = /^#[0-9a-fA-F]{6}$/.test(hex);
-    document.documentElement.style.setProperty('--accent', valid ? hex : '#668FEA');
+    document.documentElement.style.setProperty('--accent', valid ? hex : '#14887A');
   }, [settings.appearance.accentColorHex]);
 
   // Apply translucent panels

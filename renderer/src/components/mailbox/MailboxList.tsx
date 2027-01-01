@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { buildAccountTags, type AccountTag } from '../../../../shared/accountTags';
-import { BellOff, FileText, Inbox, OctagonAlert, Send, Clock, Hourglass, Archive, Trash2 } from 'lucide-react';
+import { MAILBOX_ICONS } from './mailboxIcons';
 import { useAppStore } from '../../stores/AppStore';
+import { SortingExplanation } from './SortingExplanation';
 import { useInviteRsvp } from '../../hooks/useInviteRsvp';
+import { useEscapeLayer } from '../../hooks/useEscapeLayer';
 import { threadNeedsInviteAnswer } from '../../../../shared/inviteRsvp';
 import { ThreadRow } from '../ThreadRow';
 import { MailboxEmptyState } from '../MailboxEmptyState';
-import { DraftRow } from './DraftRow';
+import { DraftList } from './DraftList';
 import { MailboxListSkeleton } from './MailboxListSkeleton';
 import { HandledForYouRow, SenderRuleOfferRow } from './SenderRuleRows';
 import {
@@ -26,8 +28,9 @@ import {
   scrollTopForItem,
 } from '../../lib/virtualList';
 import {
+  harborListItemHeight,
+  harborRowLayout,
   itemIndexForThread,
-  listItemHeight,
   listItemMetrics,
   resolveCurrentSection,
   sectionJumpDestination,
@@ -40,19 +43,8 @@ import { isCollapsibleSection, laterSectionActionLabel, planClearBatch } from '.
 import { mailboxEmptyCopy } from '../../../../shared/mailboxEmptyCopy';
 import { MAILBOX_VIEW_LABELS } from '../../../../shared/mailboxNavigation';
 import type { DecisionEntry } from '../../../../shared/decision';
-import type { Decision, Draft, MailboxView, MailThread } from '../../../../shared/types';
-
-export const MAILBOX_ICONS: Record<MailboxView, typeof Inbox> = {
-  inbox: Inbox,
-  later: Clock,
-  waiting: Hourglass,
-  drafts: FileText,
-  sent: Send,
-  allMail: Archive,
-  trash: Trash2,
-  spam: OctagonAlert,
-  muted: BellOff,
-};
+import type { Decision, MailThread, SenderRuleHandledItem } from '../../../../shared/types';
+import './harborMailbox.css';
 
 interface MailboxListProps {
   onThreadContextMenu: (event: React.MouseEvent, thread: MailThread) => void;
@@ -78,9 +70,16 @@ export function MailboxList({ onThreadContextMenu }: MailboxListProps) {
   const [viewport, setViewport] = useState({ scrollTop: 0, height: 0 });
   const [measuredFlatRowHeight, setMeasuredFlatRowHeight] = useState<number | null>(null);
   const [lastSelectedThreadId, setLastSelectedThreadId] = useState<string | null>(null);
+  const [whyOpen, setWhyOpen] = useState(false);
   const isDrafts = store.mailboxView === 'drafts';
   const items = store.mailboxListItems;
   const { density, fontScale = 1, showAvatars } = store.settings.appearance;
+
+  useEffect(() => {
+    setWhyOpen(false);
+  }, [store.activeAccount?.id, store.mailboxView, store.searchQuery]);
+
+  useEscapeLayer(whyOpen, () => setWhyOpen(false));
 
   const baseRowHeight = densityMetrics(density).threadRowHeight;
   const estimatedFlatRowHeight = Math.max(56, Math.round(baseRowHeight * fontScale));
@@ -88,9 +87,13 @@ export function MailboxList({ onThreadContextMenu }: MailboxListProps) {
     () => listItemMetrics(baseRowHeight, fontScale, measuredFlatRowHeight ?? estimatedFlatRowHeight),
     [baseRowHeight, estimatedFlatRowHeight, fontScale, measuredFlatRowHeight],
   );
-  const heights = useMemo(() => items.map(item => listItemHeight(item, metrics)), [items, metrics]);
+  const heights = useMemo(() => items.map(item => harborListItemHeight(item, metrics)), [items, metrics]);
   const offsets = useMemo(() => buildItemOffsets(heights), [heights]);
   const threadRowCount = useMemo(() => items.reduce((sum, item) => sum + (item.kind === 'thread' ? 1 : 0), 0), [items]);
+  const firstSectionHeaderIndex = useMemo(
+    () => items.findIndex(item => item.kind === 'sectionHeader'),
+    [items],
+  );
 
   const syncViewport = useCallback((element: HTMLDivElement) => {
     setViewport(prev => {
@@ -119,7 +122,7 @@ export function MailboxList({ onThreadContextMenu }: MailboxListProps) {
       setMeasuredFlatRowHeight(prev => (prev !== null && Math.abs(prev - height) < 1 ? prev : Math.round(height)));
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [isDrafts, items.length, density, fontScale, viewport.height]);
+  }, [isDrafts, items.length, density, fontScale, showAvatars, viewport.height]);
 
   // Keep the focused / opened row in view — only when that row changes.
   // Items, offsets and the viewport are read through refs so a list update
@@ -261,6 +264,27 @@ export function MailboxList({ onThreadContextMenu }: MailboxListProps) {
     void store.openThread(thread);
   }, [store]);
 
+  /** Direct inspection of a rule-archived conversation before bringing it back. */
+  const inspectHandledItem = useCallback((item: SenderRuleHandledItem) => {
+    const normalizedAccount = item.accountId.trim().toLowerCase();
+    const existing = store.threads.find(
+      candidate => candidate.id === item.threadId && candidate.accountId.trim().toLowerCase() === normalizedAccount,
+    );
+    const target: MailThread = existing || {
+      id: item.threadId,
+      accountId: item.accountId,
+      subject: item.subject,
+      snippet: '',
+      lastMessageAt: item.handledAt,
+      senderNames: [item.senderName || item.senderEmail],
+      senderEmail: item.senderEmail,
+      labelIds: [],
+      hasAttachments: false,
+      isUnread: false,
+    };
+    openThread(target);
+  }, [openThread, store.threads]);
+
   const handleSelectToggle = (event: React.MouseEvent, threadId: string) => {
     const order = store.listNavigationThreads;
     if (event.shiftKey && lastSelectedThreadId && store.selectedThreadIds.has(lastSelectedThreadId)) {
@@ -323,7 +347,8 @@ export function MailboxList({ onThreadContextMenu }: MailboxListProps) {
   };
 
   const renderItem = (item: MailboxListItem, index: number) => {
-    const height = heights[virtualWindow.startIndex + index];
+    const absoluteIndex = virtualWindow.startIndex + index;
+    const height = heights[absoluteIndex];
     switch (item.kind) {
       case 'searchHeader':
         return <SearchHeaderRow key={item.key} label={item.label} height={height} />;
@@ -339,6 +364,9 @@ export function MailboxList({ onThreadContextMenu }: MailboxListProps) {
             includedCount={item.decision === 'clear' ? store.clearBatchThreads.length : undefined}
             collapsible={isCollapsibleSection(item.decision)}
             onCollapse={() => store.toggleSectionGroup(item.decision, false)}
+            why={absoluteIndex === firstSectionHeaderIndex
+              ? { open: whyOpen, onToggle: () => setWhyOpen(open => !open) }
+              : undefined}
           />
         );
       case 'collapsedGroup':
@@ -374,7 +402,7 @@ export function MailboxList({ onThreadContextMenu }: MailboxListProps) {
                 isSelectionModeActive={store.selectedThreadIds.size > 0}
                 isSemanticMatch={store.semanticMatchThreadIds.has(thread.id)}
                 accountName={accountNames.get(thread.accountId)}
-            accountTag={accountTags.get(thread.accountId)}
+                accountTag={accountTags.get(thread.accountId)}
                 positionInSet={item.position}
                 setSize={threadRowCount}
                 onClick={() => openThread(thread)}
@@ -389,13 +417,14 @@ export function MailboxList({ onThreadContextMenu }: MailboxListProps) {
           );
         }
         const group = item.group;
+        const rowLayout = harborRowLayout(item);
         return (
           <SectionThreadRow
             key={item.key}
             thread={thread}
             section={item.section}
             decision={item.decision}
-            layout={item.layout}
+            layout={rowLayout === 'flat' ? 'oneLine' : rowLayout}
             height={height}
             isFocused={!store.handledRowFocused && store.focusedThreadId === thread.id}
             isOpened={store.openedThread?.id === thread.id}
@@ -425,21 +454,6 @@ export function MailboxList({ onThreadContextMenu }: MailboxListProps) {
         );
       }
     }
-  };
-
-  const openDraftFromList = async (draft: Draft) => {
-    const thread = draft.threadId
-      ? store.threads.find(candidate => candidate.id === draft.threadId && candidate.accountId === draft.accountId) || null
-      : null;
-    store.setWorkspaceView('mail');
-    if (thread) {
-      await store.openThread(thread);
-      store.setComposeLayout('inline');
-    } else {
-      await store.openThread(null);
-      store.setComposeLayout('floating');
-    }
-    store.setActiveDraft(draft);
   };
 
   const emptyCopy = mailboxEmptyCopy(
@@ -474,6 +488,8 @@ export function MailboxList({ onThreadContextMenu }: MailboxListProps) {
           expanded={store.handledExpanded}
           isFocused={store.handledRowFocused && !store.openedThread}
           onToggle={store.toggleHandledExpanded}
+          onInspect={inspectHandledItem}
+          inspectedThreadId={store.openedThread?.id ?? null}
           onBringBack={(item) => void store.bringBackHandled(item)}
           onBringBackAll={() => void store.bringBackAllHandled()}
           onMarkReviewed={() => void store.markHandledReviewed()}
@@ -483,67 +499,61 @@ export function MailboxList({ onThreadContextMenu }: MailboxListProps) {
   ) : null;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-    {!isDrafts && (
-      <SectionJumpBar
-        targets={jumpTargets}
-        current={current.decision}
-        onJump={decision => void jumpToSection(decision)}
-        keysLabel={hints.jumpSection.keys.join(' ') || undefined}
-      />
-    )}
-    {head}
-    <div
-      ref={listRef}
-      data-mailbox-list={store.mailboxView}
-      style={{ overflowAnchor: 'none' }}
-      className="flex flex-1 flex-col overflow-y-auto"
-      role={hasRows ? 'list' : undefined}
-      aria-label={hasRows ? listLabel : undefined}
-      onScroll={(event) => syncViewport(event.currentTarget)}
-    >
-      {isDrafts ? (
-        store.draftsList.length === 0 ? (
-          <MailboxEmptyState icon={EmptyIcon} copy={emptyCopy} onClearSearch={() => store.setSearchQuery('')} />
-        ) : (
-          store.draftsList.map(draft => (
-            <DraftRow
-              key={draft.id}
-              draft={draft}
-              onOpen={() => void openDraftFromList(draft)}
-              onDiscard={() => void store.discardDraft(draft.id)}
-            />
-          ))
-        )
-      ) : items.length === 0 ? (
-        // An empty list says "nothing here" only once its rows are known.
-        store.mailboxListStatus === 'loading' ? (
-          <MailboxListSkeleton
-            sectioned={store.sectioned}
-            metrics={metrics}
-            viewportHeight={viewport.height}
-            showAvatars={showAvatars}
-          />
-        ) : (
-          <MailboxEmptyState
-            icon={EmptyIcon}
-            copy={emptyCopy}
-            onClearSearch={() => store.setSearchQuery('')}
-            onRetryLoad={store.retryMailboxLoad}
-          />
-        )
-      ) : (
-        <div role="presentation" className="relative shrink-0" style={{ height: `${virtualWindow.totalHeight}px` }}>
-          <div
-            role="presentation"
-            className="absolute left-0 right-0 top-0 flex flex-col"
-            style={{ transform: `translateY(${virtualWindow.offsetTop}px)` }}
-          >
-            {windowItems.map(renderItem)}
-          </div>
-        </div>
+    <div className="flex min-h-0 flex-1 flex-col bg-[var(--panel-bg)]">
+      {!isDrafts && (
+        <SectionJumpBar
+          targets={jumpTargets}
+          current={current.decision}
+          onJump={decision => void jumpToSection(decision)}
+          keysLabel={hints.jumpSection.keys.join(' ') || undefined}
+        />
       )}
-    </div>
+      {whyOpen && store.sectioned && <SortingExplanation onClose={() => setWhyOpen(false)} />}
+      {head}
+      <div
+        ref={listRef}
+        data-mailbox-list={store.mailboxView}
+        style={{ overflowAnchor: 'none' }}
+        className="flex flex-1 flex-col overflow-y-auto"
+        role={hasRows ? 'list' : undefined}
+        aria-label={hasRows ? listLabel : undefined}
+        onScroll={(event) => syncViewport(event.currentTarget)}
+      >
+        {isDrafts ? (
+          store.draftsList.length === 0 ? (
+            <MailboxEmptyState icon={EmptyIcon} copy={emptyCopy} onClearSearch={() => store.setSearchQuery('')} />
+          ) : (
+            <DraftList />
+          )
+        ) : items.length === 0 ? (
+          // An empty list says "nothing here" only once its rows are known.
+          store.mailboxListStatus === 'loading' ? (
+            <MailboxListSkeleton
+              sectioned={store.sectioned}
+              metrics={metrics}
+              viewportHeight={viewport.height}
+              showAvatars={showAvatars}
+            />
+          ) : (
+            <MailboxEmptyState
+              icon={EmptyIcon}
+              copy={emptyCopy}
+              onClearSearch={() => store.setSearchQuery('')}
+              onRetryLoad={store.retryMailboxLoad}
+            />
+          )
+        ) : (
+          <div role="presentation" className="relative shrink-0" style={{ height: `${virtualWindow.totalHeight}px` }}>
+            <div
+              role="presentation"
+              className="absolute left-0 right-0 top-0 flex flex-col"
+              style={{ transform: `translateY(${virtualWindow.offsetTop}px)` }}
+            >
+              {windowItems.map(renderItem)}
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

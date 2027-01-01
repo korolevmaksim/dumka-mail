@@ -1,9 +1,8 @@
 import { memo, useState, useEffect, useMemo, useRef } from 'react';
-import { formatDateTime, formatFullDateTime } from '../../../shared/dateFormat';
+import { formatDateTime, formatFullDateTime, formatTime } from '../../../shared/dateFormat';
 import { nameInitials } from '../../../shared/threadCounterparty';
 import { AttachmentMetadata, MailMessage } from '../../../shared/types';
-import { Check, Copy, Paperclip, Download, ImageOff, X, RefreshCw, FileCode, ChevronUp, ChevronDown, ExternalLink } from 'lucide-react';
-import { colorFromString } from './AccountAvatar';
+import { Check, Copy, Paperclip, Download, ImageOff, X, RefreshCw, FileCode, ChevronUp, ChevronDown, ExternalLink, Reply } from 'lucide-react';
 import { hasRemoteImages, SafeHtmlRenderer } from './SafeHtmlRenderer';
 import { hasRenderableHtmlBody, resolveInlineCids } from '../../../shared/messageBody';
 import { isCalendarInviteAttachment } from '../../../shared/calendar';
@@ -11,8 +10,29 @@ import { canOpenExternally, formatByteSize } from '../../../shared/attachments';
 import { emitToast } from '../lib/toastBus';
 import { CalendarAwareMessageBody } from './CalendarAwareMessageBody';
 import { RecipientList } from './RecipientList';
+import { isQuoteMissing, MarkedText, QuoteMissing, QuoteOverlay } from './reader/source/QuoteMarks';
+import './reader/reader.css';
 
-export const MessageCard = memo(function MessageCard({ msg, defaultLoadImages }: { msg: MailMessage; defaultLoadImages: boolean }) {
+function isToday(iso: string): boolean {
+  return new Date(iso).toDateString() === new Date().toDateString();
+}
+
+const NO_QUOTES: readonly string[] = [];
+
+interface MessageCardProps {
+  msg: MailMessage;
+  defaultLoadImages: boolean;
+  /** Sentences marked in the text: the questions listed below the conversation. */
+  quotes?: readonly string[];
+  /** The sentence that was asked for last; it may also be one that is not in `quotes`. */
+  currentQuote?: string | null;
+  onQuote?: (quote: string) => void;
+  onReply?: (message: MailMessage) => void;
+}
+
+export const MessageCard = memo(function MessageCard({
+  msg, defaultLoadImages, quotes = NO_QUOTES, currentQuote = null, onQuote, onReply,
+}: MessageCardProps) {
   const [imagesAllowed, setImagesAllowed] = useState(defaultLoadImages);
   const [copied, setCopied] = useState(false);
   const [showRawModal, setShowRawModal] = useState(false);
@@ -94,89 +114,87 @@ export const MessageCard = memo(function MessageCard({ msg, defaultLoadImages }:
     setTimeout(() => setCopied(false), 1500);
   };
 
+  const plainBody = msg.bodyPlain || msg.snippet;
+
   return (
-    <div className="dm-message-card dm-panel relative bg-[var(--raised-surface)] border border-[var(--border)] rounded-[6px] shadow-[0_5px_12px_rgba(0,0,0,0.07)] overflow-hidden">
-      <div className="dm-message-accent absolute left-0 top-0 bottom-0 w-[3px]" style={{ backgroundColor: 'color-mix(in srgb, var(--accent) 70%, transparent)' }} />
-      <div className="pl-[20px] pr-[24px] py-[18px]">
-        {/* Header: sender identity */}
-        <div className="flex items-start justify-between gap-3 mb-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div
-              className="w-7 h-7 rounded-full flex items-center justify-center text-[calc(11px*var(--font-scale))] font-bold text-white shrink-0"
-              style={{ backgroundColor: colorFromString(msg.senderEmail || msg.senderName) }}
-            >
-              {initials}
+    <article className="dm-message-card reader-letter">
+      <div className="dm-message-accent" aria-hidden="true" />
+      <div className="reader-letter-inner">
+        <div className="reader-person">
+          <div className="reader-avatar" aria-hidden="true">{initials}</div>
+          <div className="reader-identity" data-email-search-skip="">
+            <div className="reader-sender">
+              <strong>{msg.senderName || msg.senderEmail}</strong>
+              {msg.senderName && msg.senderName !== msg.senderEmail && <span>{msg.senderEmail}</span>}
+              <button
+                type="button"
+                onClick={copyEmail}
+                title="Copy email address"
+                aria-label={copied ? 'Email address copied' : `Copy ${msg.senderEmail}`}
+                className="reader-icon reader-icon-small print-hidden"
+              >
+                {copied ? <Check aria-hidden="true" className="text-[var(--success-solid)]" /> : <Copy aria-hidden="true" />}
+              </button>
             </div>
-            <div className="flex flex-col min-w-0" data-email-search-skip="">
-              <span className="text-[calc(12px*var(--font-scale))] font-semibold text-[var(--text-primary)] truncate">
-                {msg.senderName || msg.senderEmail}
-              </span>
-              <div className="flex items-center gap-1 text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)] min-w-0">
-                <span className="truncate">{msg.senderEmail}</span>
-                <button
-                  onClick={copyEmail}
-                  title="Copy email address"
-                  className="p-0.5 rounded hover:bg-[var(--hover-row)] cursor-pointer text-[var(--text-tertiary)] hover:text-[var(--text-primary)] shrink-0"
-                >
-                  {copied ? <Check className="w-3 h-3 text-[var(--success-solid)]" /> : <Copy className="w-3 h-3" />}
-                </button>
-              </div>
-              <RecipientList label="To" recipients={msg.to || []} />
-              <RecipientList label="Cc" recipients={msg.cc || []} />
-            </div>
+            <RecipientList label="To" recipients={msg.to || []} />
+            <RecipientList label="Cc" recipients={msg.cc || []} />
           </div>
-          <div className="flex items-center gap-3 shrink-0">
-            <span className="text-[calc(11px*var(--font-scale))] text-[var(--text-tertiary)] whitespace-nowrap mt-0.5">
-              {formatDateTime(msg.receivedAt)}
-            </span>
+          <div className="reader-letter-tools">
+            <time dateTime={msg.receivedAt} title={formatFullDateTime(msg.receivedAt)}>{isToday(msg.receivedAt) ? formatTime(msg.receivedAt) : formatDateTime(msg.receivedAt)}</time>
             <button
+              type="button"
               onClick={() => setShowRawModal(true)}
-              title="Show Original (Raw Message Source)"
-              className="px-2 py-0.5 rounded hover:bg-[var(--hover-row)] text-[calc(11px*var(--font-scale))] text-[var(--text-tertiary)] hover:text-[var(--accent-ink)] font-medium cursor-pointer transition-colors"
+              title="Show original (raw message source)"
+              aria-label="Show original"
+              className="reader-icon print-hidden"
             >
-              Show original
+              <FileCode aria-hidden="true" />
             </button>
+            {onReply && (
+              <button
+                type="button"
+                onClick={() => onReply(msg)}
+                title={`Reply to ${msg.senderName || msg.senderEmail}`}
+                aria-label={`Reply to ${msg.senderName || msg.senderEmail}`}
+                className="reader-icon print-hidden"
+              >
+                <Reply aria-hidden="true" />
+              </button>
+            )}
           </div>
         </div>
 
         {/* Remote image gate banner */}
         {remoteImages && !imagesAllowed && (
-          <button
-            onClick={() => setImagesAllowed(true)}
-            className="w-full flex items-center gap-2 mb-3 px-3 py-1.5 bg-[var(--warning)]/10 border border-[var(--warning)]/25 rounded text-[calc(11px*var(--font-scale))] text-[var(--warning-solid)] hover:bg-[var(--warning)]/15 transition-colors cursor-pointer"
-          >
-            <ImageOff className="w-3.5 h-3.5 shrink-0" />
+          <button type="button" onClick={() => setImagesAllowed(true)} className="reader-images print-hidden">
+            <ImageOff aria-hidden="true" />
             <span>Remote images blocked for privacy.</span>
-            <span className="underline font-semibold ml-auto">Load images</span>
+            <strong>Load images</strong>
           </button>
         )}
 
         {/* Body */}
-        {hasCalendarInvite ? (
-          <CalendarAwareMessageBody
-            msg={msg}
-            html={renderedHtml}
-            loadRemoteImages={imagesAllowed}
-          />
-        ) : renderHtmlBody ? (
-          <SafeHtmlRenderer html={renderedHtml} loadRemoteImages={imagesAllowed} />
+        {hasCalendarInvite || renderHtmlBody ? (
+          <QuoteOverlay quotes={quotes} current={currentQuote}>
+            {hasCalendarInvite
+              ? <CalendarAwareMessageBody msg={msg} html={renderedHtml} loadRemoteImages={imagesAllowed} />
+              : <SafeHtmlRenderer html={renderedHtml} loadRemoteImages={imagesAllowed} />}
+          </QuoteOverlay>
         ) : (
-          <pre className="text-[calc(12px*var(--font-scale))] whitespace-pre-wrap font-sans text-[var(--text-primary)] select-text leading-relaxed">
-            {msg.bodyPlain || msg.snippet}
-          </pre>
+          <>
+            <pre className="reader-plain">
+              <MarkedText text={plainBody} quotes={quotes} current={currentQuote} onQuote={onQuote} />
+            </pre>
+            {isQuoteMissing(plainBody, currentQuote) && <QuoteMissing />}
+          </>
         )}
 
         {/* Attachments */}
         {visibleAttachments.length > 0 && (
-          <div className="mt-4 flex flex-col gap-1.5 border-t border-[var(--border)] pt-3">
-            <span className="text-[calc(11px*var(--font-scale))] font-semibold text-[var(--text-secondary)] uppercase tracking-wide">
-              {visibleAttachments.length} Attachment{visibleAttachments.length === 1 ? '' : 's'}
-            </span>
-            <div className="flex flex-wrap gap-2">
-              {visibleAttachments.map((att) => (
-                <AttachmentChip key={att.id} accountId={msg.accountId} messageId={msg.id} attachment={att} />
-              ))}
-            </div>
+          <div className="reader-attachments" role="group" aria-label={`${visibleAttachments.length} ${visibleAttachments.length === 1 ? 'attachment' : 'attachments'}`}>
+            {visibleAttachments.map((att) => (
+              <AttachmentChip key={att.id} accountId={msg.accountId} messageId={msg.id} attachment={att} />
+            ))}
           </div>
         )}
       </div>
@@ -188,7 +206,7 @@ export const MessageCard = memo(function MessageCard({ msg, defaultLoadImages }:
           onClose={() => setShowRawModal(false)}
         />
       )}
-    </div>
+    </article>
   );
 });
 
@@ -269,57 +287,34 @@ function AttachmentChip({
     }
   };
 
+  const openTitle = openable ? `Open ${attachment.filename}` : 'This type cannot be opened automatically. Use Download.';
+  const name = (
+    <>
+      <Paperclip aria-hidden="true" />
+      <span className="reader-file-name">{attachment.filename}</span>
+      <span className="reader-file-size">{sizeLabel}</span>
+    </>
+  );
+
   return (
-    <div
-      className={`flex items-center gap-1.5 px-2.5 py-1.5 bg-[var(--app-bg)] border border-[var(--border)] rounded-[6px] transition-colors ${
-        openable
-          ? 'hover:border-[var(--accent)] cursor-pointer'
-          : 'hover:border-[var(--strong-border)]'
-      } ${busy ? 'opacity-70' : ''}`}
-      title={openable ? 'Open with default app' : 'This type cannot be opened automatically — use Download'}
-      onClick={() => {
-        if (openable) void handleOpen();
-      }}
-      onKeyDown={(e) => {
-        if (!openable) return;
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          void handleOpen();
-        }
-      }}
-      role={openable ? 'button' : undefined}
-      tabIndex={openable ? 0 : undefined}
-    >
-      <Paperclip className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" />
-      <span className="text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] max-w-[180px] truncate">
-        {attachment.filename}
-      </span>
-      <span className="text-[calc(11px*var(--font-scale))] text-[var(--text-tertiary)]">{sizeLabel}</span>
-      {openable && (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            void handleOpen();
-          }}
-          disabled={busy !== null}
-          title="Open with default app"
-          className="ml-0.5 p-0.5 rounded hover:bg-[var(--hover-row)] cursor-pointer text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-50"
-        >
-          <ExternalLink className="w-3 h-3" />
+    <div className="reader-file" data-busy={busy ? '' : undefined} aria-busy={busy !== null}>
+      {openable ? (
+        <button type="button" onClick={() => void handleOpen()} disabled={busy !== null} title={openTitle} className="reader-file-open">
+          {name}
+          <ExternalLink aria-hidden="true" />
         </button>
+      ) : (
+        <span className="reader-file-open" title={openTitle}>{name}</span>
       )}
       <button
         type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          void handleDownload(e.shiftKey);
-        }}
+        onClick={(e) => void handleDownload(e.shiftKey)}
         disabled={busy !== null}
         title="Download attachment (Shift+click for Save As…)"
-        className="ml-0.5 p-0.5 rounded hover:bg-[var(--hover-row)] cursor-pointer text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-50"
+        aria-label={`Download ${attachment.filename}`}
+        className="reader-icon reader-icon-small print-hidden"
       >
-        <Download className="w-3 h-3" />
+        <Download aria-hidden="true" />
       </button>
     </div>
   );

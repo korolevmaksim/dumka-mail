@@ -95,3 +95,19 @@ export function heldScheduledSendMessage(subject: string, when: string): string 
 export function heldScheduledSendsToAnnounce(listed: readonly HeldScheduledSend[], announced: ReadonlySet<string>): HeldScheduledSend[] {
   return listed.filter(item => !announced.has(item.actionId));
 }
+
+/** What the person saw in Activity. Rechecked in the cancellation transaction. */
+export interface ScheduledSendTarget {
+  accountId: string;
+  draftId: string;
+  actionId: string;
+  sendAt: string;
+  rfcMessageId: string;
+  updatedAt: string;
+}
+
+export interface ScheduledSendEntry extends ScheduledSendTarget {
+  subject: string;
+}
+
+export const SCHEDULED_SEND_CANCELLED = 'Scheduled send canceled. The message is back in Drafts.';

@@ -1,10 +1,10 @@
-// Reading area for an open thread (extracted from App.tsx): header with the
-// four labelled actions and the More menu, the scrolling message list, and the
+// Reading area for an open thread: a flat toolbar, the title and messages in one
+// scrolling pane with the questions of the newest message under it, and the
 // reply dock pinned to the bottom.
-import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
-  ArchiveRestore, Bell, BellOff, CalendarCheck, CalendarClock, CalendarPlus, CalendarX, ChevronDown, ChevronUp,
-  FileCode, Forward, Inbox, MailMinus, MailOpen, OctagonAlert, Printer, ReplyAll, Tags, Trash2, X, Layers, Link2,
+  ArchiveRestore, Bell, BellOff, CalendarCheck, CalendarClock, CalendarPlus, CalendarX, ChevronDown, ChevronUp, Clock,
+  FileCode, Forward, Inbox, MailMinus, MailOpen, OctagonAlert, Printer, Reply, ReplyAll, Tags, Trash2, X, Layers, Link2,
 } from 'lucide-react';
 import { useAppStore } from '../../stores/AppStore';
 import { useInviteRsvp } from '../../hooks/useInviteRsvp';
@@ -14,17 +14,28 @@ import { ThreadLabelMoveMenu } from '../ThreadLabelMoveMenu';
 import { UnsubscribeConfirmSheet } from '../UnsubscribeConfirmSheet';
 import { RawMessageModal } from '../MessageCard';
 import { ThreadSummary } from './ThreadSummary';
-import { ThreadHeader } from './ThreadHeader';
+import { ThreadHeader, threadTitle } from './ThreadHeader';
+import { ReaderToolbar } from './ReaderToolbar';
 import { ReplyDock } from './ReplyDock';
+import { AssistPanel } from './AssistPanel';
+import { questionElementId } from './reply/QuestionsPanel';
+import { REVIEW_ID } from './reply/AnswerReview';
+import { useAnswerReply } from './reply/useAnswerReply';
+import type { MessageRequest } from './reply/requests';
+import { READER_PANE_ID, scrollPaneTo, type SourceFocus } from './source/sourceFocus';
 import type { ActionMenuItem } from './ActionMenu';
 import { hintLabel, actionKeyHints } from '../../lib/actionKeyHints';
 import { activeReplyDock } from '../../lib/replyDockBridge';
+import { useMessageJump } from '../../lib/messageJump';
+import { emitToast } from '../../lib/toastBus';
 import { buildLabelTree, flattenLabelTree, labelDefinitionsForAccount } from '../../../../shared/labels';
-import { messageCounterparty } from '../../../../shared/threadCounterparty';
 import { resolveInboxDecision } from '../../../../shared/inboxSections';
 import { threadNeedsInviteAnswer } from '../../../../shared/inviteRsvp';
 import { unsubscribeTargetFromCandidate, type UnsubscribeTarget } from '../../../../shared/unsubscribeConfirm';
-import type { MailThread } from '../../../../shared/types';
+import type { MailMessage, MailThread } from '../../../../shared/types';
+import './reader.css';
+
+const ASSIST_ID = 'reader-assist';
 
 /** Threads longer than this get the agent summary above the messages (SPEC §3). */
 const SUMMARY_MIN_MESSAGES = 6;
@@ -76,16 +87,56 @@ export function ThreadReader({ thread, readerReplacesList, find, onOpenReminder,
     [messagesReady, store.openedThreadMessages, thread.accountId, thread.id],
   );
   const lastMessage = messages.length > 0 ? messages[messages.length - 1] : null;
-  const counterparty = useMemo(
-    () => (messagesReady ? messageCounterparty(messages, thread.accountId) : null),
-    [messages, messagesReady, thread.accountId],
+  const resolved = resolveInboxDecision(
+    thread,
+    { accountEmail: thread.accountId, senderSections: store.senderSectionsFor(thread.accountId) },
+    store.threadDecisions[thread.accountId]?.[thread.id],
   );
-  const decision = store.sectionOfThread(thread)
-    ?? resolveInboxDecision(
-      thread,
-      { accountEmail: thread.accountId, senderSections: store.senderSectionsFor(thread.accountId) },
-      store.threadDecisions[thread.accountId]?.[thread.id],
-    ).decision;
+  const decision = store.sectionOfThread(thread) ?? resolved.decision;
+
+  const flow = useAnswerReply(thread, lastMessage, decision);
+  const [focus, setFocus] = useState<SourceFocus | null>(null);
+  const [currentQuestion, setCurrentQuestion] = useState<string | null>(null);
+  const [planning, setPlanning] = useState(false);
+  const [titleVisible, setTitleVisible] = useState(true);
+  const nonceRef = useRef(0);
+
+  const showSource = useCallback((messageId: string, quote: string | null) => {
+    nonceRef.current += 1;
+    setFocus({ messageId, quote, nonce: nonceRef.current });
+  }, []);
+  // Kept until the messages are loaded, then shown once.
+  useMessageJump(thread.accountId, thread.id, messageId => showSource(messageId, null));
+  const reportMissing = useCallback(() => {
+    emitToast({ type: 'info', message: 'That message is not in this conversation on this computer.' });
+  }, []);
+
+  const revealElement = useCallback((id: string) => {
+    requestAnimationFrame(() => {
+      const element = document.getElementById(id);
+      if (!element) return;
+      scrollPaneTo(element);
+      element.focus({ preventScroll: true });
+    });
+  }, []);
+  const showQuestion = useCallback((requestId: string) => {
+    setCurrentQuestion(requestId);
+    revealElement(questionElementId(requestId));
+  }, [revealElement]);
+  const showQuestionSource = useCallback((request: MessageRequest) => {
+    setCurrentQuestion(request.id);
+    showSource(request.messageId, request.quote);
+  }, [showSource]);
+  const marked = useMemo(
+    () => (flow.message && flow.requests.items.length > 0
+      ? { messageId: flow.message.id, quotes: flow.requests.items.map(request => request.quote) }
+      : null),
+    [flow.message, flow.requests],
+  );
+  const openQuestionOf = useCallback((quote: string) => {
+    const request = flow.requests.items.find(item => item.quote === quote);
+    if (request) showQuestion(request.id);
+  }, [flow.requests, showQuestion]);
 
   useEffect(() => {
     setLabelMenuOpen(false);
@@ -118,6 +169,18 @@ export function ThreadReader({ thread, readerReplacesList, find, onOpenReminder,
     store.startReply(lastMessage, replyAll);
   };
 
+  const replyRef = useRef(reply);
+  replyRef.current = reply;
+  const lastMessageRef = useRef(lastMessage);
+  lastMessageRef.current = lastMessage;
+  const startReplyRef = useRef(store.startReply);
+  startReplyRef.current = store.startReply;
+  /** The reply icon of a message. The newest one goes through the dock, like `R`. */
+  const replyTo = useCallback((message: MailMessage) => {
+    if (message.id === lastMessageRef.current?.id) replyRef.current(false);
+    else startReplyRef.current(message);
+  }, []);
+
   const runLabelAction = (kind: 'moveToLabel' | 'applyLabel' | 'removeLabel', labelId: string) => {
     setLabelMenuOpen(false);
     if (kind === 'removeLabel') {
@@ -128,7 +191,10 @@ export function ThreadReader({ thread, readerReplacesList, find, onOpenReminder,
   };
 
   const hints = useMemo(() => actionKeyHints(store.settings.shortcuts), [store.settings.shortcuts]);
+  const canMove = store.mailboxView === 'inbox' && inInbox;
+  const move = canMove ? () => onOpenMoveToSection(thread) : undefined;
   const moreItems: ActionMenuItem[] = [
+    { id: 'reply', label: 'Reply', shortcut: hintLabel(hints.reply), icon: Reply, disabled: !lastMessage, onSelect: () => reply(false) },
     { id: 'replyAll', label: 'Reply all', shortcut: hintLabel(hints.replyAll), icon: ReplyAll, disabled: !lastMessage, onSelect: () => reply(true) },
     { id: 'forward', label: 'Forward', shortcut: hintLabel(hints.forward), icon: Forward, disabled: !lastMessage, onSelect: () => { if (lastMessage) store.startForward(lastMessage); } },
     ...(needsAnswer
@@ -141,9 +207,19 @@ export function ThreadReader({ thread, readerReplacesList, find, onOpenReminder,
           ])
       : []),
     { id: 'calendarEvent', label: 'Create calendar event', icon: CalendarPlus, separatorBefore: true, onSelect: () => store.startCalendarEventFromThread(thread) },
+    {
+      id: 'planTime',
+      label: 'Plan time for this reply…',
+      icon: Clock,
+      disabled: !lastMessage,
+      onSelect: () => {
+        setPlanning(true);
+        revealElement(ASSIST_ID);
+      },
+    },
     { id: 'print', label: 'Print', icon: Printer, onSelect: () => window.print() },
     { id: 'label', label: 'Move or apply label…', icon: Tags, onSelect: () => setLabelMenuOpen(true) },
-    ...(store.mailboxView === 'inbox' && inInbox
+    ...(canMove
       ? [{ id: 'moveToSection', label: 'Move to another section…', shortcut: hintLabel(hints.moveToSection), icon: Layers, onSelect: () => onOpenMoveToSection(thread) }]
       : []),
     {
@@ -189,12 +265,12 @@ export function ThreadReader({ thread, readerReplacesList, find, onOpenReminder,
 
   return (
     <div
-      className="dm-thread-reader panel-surface relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--panel-bg)]"
+      className="dm-thread-reader reader-page panel-surface"
       data-thread-reader
       style={{ ['--reader-max-width' as string]: maxWidth }}
     >
       {find.open && (
-        <div className="dm-overlay print-hidden absolute right-6 top-4 z-20 flex items-center gap-2 rounded-lg border border-[var(--strong-border)] bg-[var(--panel-bg)] px-3 py-1.5 shadow-xl select-none animate-fade-in motion-reduce:animate-none">
+        <div className="dm-overlay print-hidden absolute right-6 top-14 z-20 flex items-center gap-2 rounded-lg border border-[var(--strong-border)] bg-[var(--panel-bg)] px-3 py-1.5 shadow-xl select-none animate-fade-in motion-reduce:animate-none">
           <input
             id="thread-search-input"
             type="text"
@@ -224,43 +300,37 @@ export function ThreadReader({ thread, readerReplacesList, find, onOpenReminder,
         </div>
       )}
 
-      <div className="shrink-0 px-6 pb-3 pt-5">
-        <div className="mx-auto w-full" style={{ maxWidth }}>
-          <ThreadHeader
-            subject={thread.subject}
-            counterparty={counterparty}
-            identityLoading={!messagesReady}
-            messageCount={messages.length}
-            showBack={readerReplacesList}
-            backLabel={store.returnWorkspaceView === 'today' ? 'Back to Today' : 'Back to List'}
-            onBack={() => void store.closeOpenedThread()}
-            onReply={() => reply(false)}
-            canReply={Boolean(lastMessage)}
-            onArchive={() => void store.executeMailAction('markDone', thread.id)}
-            canArchive={inInbox}
-            onLater={() => onOpenReminder(thread)}
-            reminderAt={thread.reminderAt}
-            hints={hints}
-            moreItems={moreItems}
-          >
-            {labelMenuOpen && (
-              <ThreadLabelMoveMenu
-                nodes={userLabelNodes}
-                onSyncLabels={() => void store.syncLabels(thread.accountId)}
-                onMove={(labelId) => runLabelAction('moveToLabel', labelId)}
-                onApply={(labelId) => runLabelAction('applyLabel', labelId)}
-                onRemove={(labelId) => runLabelAction('removeLabel', labelId)}
-                onClose={() => setLabelMenuOpen(false)}
-                currentLabelIds={thread.labelIds}
-                className="absolute right-0 top-9"
-              />
-            )}
-          </ThreadHeader>
-        </div>
-      </div>
+      <ReaderToolbar
+        title={titleVisible ? null : threadTitle(thread.subject)}
+        showBack={readerReplacesList}
+        backLabel={store.returnWorkspaceView === 'today' ? 'Back to Today' : 'Back to List'}
+        onClose={() => void store.closeOpenedThread()}
+        onArchive={() => void store.executeMailAction('markDone', thread.id)}
+        canArchive={inInbox}
+        onLater={() => onOpenReminder(thread)}
+        reminderAt={thread.reminderAt}
+        onCalendarEvent={() => store.startCalendarEventFromThread(thread)}
+        onTrash={store.mailboxView === 'trash' ? undefined : () => void store.executeMailAction('moveToTrash', thread.id)}
+        hints={hints}
+        moreItems={moreItems}
+      >
+        {labelMenuOpen && (
+          <ThreadLabelMoveMenu
+            nodes={userLabelNodes}
+            onSyncLabels={() => void store.syncLabels(thread.accountId)}
+            onMove={(labelId) => runLabelAction('moveToLabel', labelId)}
+            onApply={(labelId) => runLabelAction('applyLabel', labelId)}
+            onRemove={(labelId) => runLabelAction('removeLabel', labelId)}
+            onClose={() => setLabelMenuOpen(false)}
+            currentLabelIds={thread.labelIds}
+            className="absolute right-0 top-9"
+          />
+        )}
+      </ReaderToolbar>
 
-      <div id="thread-reader-pane" className="min-h-0 flex-1 overflow-y-auto px-6 pb-6 pt-4">
-        <div className="mx-auto flex w-full flex-col" style={{ maxWidth }}>
+      <div id={READER_PANE_ID} className="reader-pane">
+        <div className="reader-column">
+          <ThreadHeader subject={thread.subject} onVisibleChange={setTitleVisible} />
           {messagesReady && messages.length >= SUMMARY_MIN_MESSAGES && <ThreadSummary thread={thread} />}
           <AgenticThreadPanel />
           <ThreadMessageList
@@ -269,11 +339,40 @@ export function ThreadReader({ thread, readerReplacesList, find, onOpenReminder,
             status={store.openedThreadMessagesStatus}
             defaultLoadImages={store.settings.privacy.loadRemoteImages}
             collapseReadMessages={store.settings.inbox.collapseReadThreads}
+            focus={messagesReady ? focus : null}
+            onFocusMissing={reportMissing}
+            marked={marked}
+            onQuote={openQuestionOf}
+            onReply={replyTo}
           />
+          {lastMessage && (
+            <div id={ASSIST_ID} tabIndex={-1} className="outline-none">
+              <AssistPanel
+                thread={thread}
+                messages={messages}
+                flow={flow}
+                decision={resolved.decision === decision ? resolved : null}
+                currentQuestion={currentQuestion}
+                planning={planning}
+                onPlanningChange={setPlanning}
+                onQuestionSource={showQuestionSource}
+                onSource={showSource}
+                onMove={move}
+              />
+            </div>
+          )}
         </div>
       </div>
 
-      <ReplyDock thread={thread} messages={messages} decision={decision} />
+      <ReplyDock
+        thread={thread}
+        messages={messages}
+        decision={decision}
+        flow={flow}
+        onShowQuestion={showQuestion}
+        onShowReview={() => revealElement(REVIEW_ID)}
+        onMove={move}
+      />
 
       {rawMessage && (
         <RawMessageModal

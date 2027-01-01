@@ -1,18 +1,20 @@
 import { mailboxListScopeKey } from './lib/mailboxFocus';
-import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import { useAppStore, AppStoreProvider } from './stores/AppStore';
 import { useKeyboard } from './hooks/useKeyboard';
-import { useEscapeLayer } from './hooks/useEscapeLayer';
-import {
-  ArchiveRestore, Bell, Inbox, Clock, CheckCircle, X,
-  Mail, Sparkles, MailOpen, Trash2, OctagonAlert, BellOff, Tags,
-} from 'lucide-react';
+import { escapeLayerCount, useEscapeLayer } from './hooks/useEscapeLayer';
+import { Inbox, Mail } from 'lucide-react';
+import { HarborDialog, type HarborPanel } from './components/layout/HarborDialog';
+import { BatchActions } from './components/layout/BatchActions';
+import { ConversationMenu } from './components/layout/ConversationMenu';
+import { SearchFindings } from './components/layout/SearchFindings';
+import { AttachmentShelf } from './components/files/AttachmentShelf';
+import './harbor.css';
 import { SnoozeMenu } from './components/SnoozeMenu';
 import { ToastHost } from './components/Toast';
 import { GoogleAuthBanner } from './components/GoogleAuthBanner';
 import { MailboxSyncBanner } from './components/MailboxSyncBanner';
 import { ConnectGmailPanel } from './components/ConnectGmailPanel';
-import { ThreadLabelMoveMenu } from './components/ThreadLabelMoveMenu';
 import { SettingsPanel } from './components/settings/SettingsPanel';
 import { LeftRail } from './components/layout/LeftRail';
 import { AICopilotPanel } from './components/layout/AICopilotPanel';
@@ -43,10 +45,7 @@ import { resolveComposeAccountId } from './lib/composeAccount';
 import { shouldCloseReaderForSearchChange } from './lib/searchReaderBehavior';
 import { applyEmailSearchHighlights, clearEmailSearchHighlights, EMAIL_BODY_READY_EVENT } from './lib/emailSearchHighlights';
 import { isTextEditingElement } from './lib/undoRouting';
-import { buildLabelTree, flattenLabelTree, labelDefinitionsForAccount, labelPresenceInThreads } from '../../shared/labels';
-import { reverseMailActionKind } from '../../shared/mailActions';
-import { aggregateMailActionResults, isUndoableMailActionLog } from '../../shared/mailActionFeedback';
-import { presentMailActionFeedback, undoPayloadJson } from './lib/presentMailAction';
+import { isUndoableMailActionLog } from '../../shared/mailActionFeedback';
 import { threadNeedsInviteAnswer } from '../../shared/inviteRsvp';
 import type { MailThread } from '../../shared/types';
 
@@ -58,7 +57,9 @@ function AppContent() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [shortcutGuideOpen, setShortcutGuideOpen] = useState(false);
   const [reminderTargetThread, setReminderTargetThread] = useState<MailThread | null>(null);
-  const [batchLabelMenuOpen, setBatchLabelMenuOpen] = useState(false);
+  const [harborPanel, setHarborPanel] = useState<HarborPanel | null>(null);
+  const [collapsed, setCollapsed] = useState(false);
+  const mailVisible = store.workspaceView !== 'calendar' && !store.settingsOpen;
   const [moveToSectionThread, setMoveToSectionThread] = useState<MailThread | null>(null);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
@@ -77,30 +78,6 @@ function AppContent() {
   }, []);
   const previousSearchQueryRef = useRef(store.searchQuery);
   const startupBehaviorAppliedRef = useRef(false);
-  const selectedThreads = useMemo(
-    () => store.threads.filter(thread => store.selectedThreadIds.has(thread.id)),
-    [store.selectedThreadIds, store.threads],
-  );
-  const selectedThreadsAccountId = useMemo(() => {
-    const accountIds = Array.from(new Set(selectedThreads.map(thread => thread.accountId)));
-    return accountIds.length === 1 ? accountIds[0] : null;
-  }, [selectedThreads]);
-  const selectedUserLabelNodes = useMemo(
-    () => flattenLabelTree(buildLabelTree(
-      labelDefinitionsForAccount(store.labelDefinitions, selectedThreadsAccountId).filter(label => label.type !== 'system')
-    )),
-    [selectedThreadsAccountId, store.labelDefinitions],
-  );
-  const selectedLabelPresenceById = useMemo(() => {
-    const presenceById: Record<string, 'some' | 'all'> = {};
-    for (const node of selectedUserLabelNodes) {
-      if (!node.label) continue;
-      const presence = labelPresenceInThreads(node.label.id, selectedThreads);
-      if (presence !== 'none') presenceById[node.label.id] = presence;
-    }
-    return presenceById;
-  }, [selectedThreads, selectedUserLabelNodes]);
-  const isDraftsMailbox = store.mailboxView === 'drafts';
 
   // Set platform attribute for cross-platform layout padding overrides (macOS vs Windows/Linux titlebars)
   useEffect(() => {
@@ -125,6 +102,9 @@ function AppContent() {
   useEffect(() => {
     if (!window.electronAPI || !window.electronAPI.onExecuteCommand) return;
     const unsubscribe = window.electronAPI.onExecuteCommand((cmdId: string) => {
+      const editing = cmdId === 'edit.undo' && isTextEditingElement(document.activeElement);
+      if (!editing && (escapeLayerCount() || document.querySelector('[role="dialog"][aria-modal="true"]'))) return;
+      if (!editing && (store.settingsOpen || store.workspaceView === 'calendar') && cmdId === 'edit.undo') return;
       switch (cmdId) {
         case 'file.newDraft': {
           if (store.workspaceView === 'today') break;
@@ -273,116 +253,6 @@ function AppContent() {
   }, [reminderTargetThread]);
 
   useEffect(() => {
-    if (!batchLabelMenuOpen) return;
-    const close = () => setBatchLabelMenuOpen(false);
-    window.addEventListener('click', close);
-    return () => window.removeEventListener('click', close);
-  }, [batchLabelMenuOpen]);
-
-  useEffect(() => {
-    if (store.selectedThreadIds.size === 0) setBatchLabelMenuOpen(false);
-  }, [store.selectedThreadIds.size]);
-
-  const runSelectedLabelAction = (kind: 'moveToLabel' | 'applyLabel' | 'removeLabel', labelId: string) => {
-    const threadIds = Array.from(store.selectedThreadIds);
-    if (threadIds.length === 0) return;
-    setBatchLabelMenuOpen(false);
-    store.clearThreadSelection();
-    const batchId = crypto.randomUUID();
-    void (async () => {
-      const results = await Promise.all(threadIds.map(threadId =>
-        store.executeMailAction(kind, threadId, null, undefined, JSON.stringify({ labelId, silent: true, batchId }))
-      ));
-      const aggregated = aggregateMailActionResults(results);
-      const reverseKind = reverseMailActionKind(kind);
-      presentMailActionFeedback({
-        result: aggregated,
-        kind,
-        count: results.length,
-        succeeded: aggregated.succeeded,
-        failed: aggregated.failed,
-      }, {
-        onUndo: reverseKind
-          ? () => {
-              const redoBatchId = crypto.randomUUID();
-              void Promise.all(threadIds.map(threadId =>
-                store.executeMailAction(
-                  reverseKind,
-                  threadId,
-                  null,
-                  undefined,
-                  undoPayloadJson(JSON.stringify({ labelId }), {
-                    silent: threadIds.length > 1,
-                    batchId: redoBatchId,
-                  }),
-                )
-              )).then(undoResults => {
-                const undoAggregated = aggregateMailActionResults(undoResults);
-                presentMailActionFeedback({
-                  result: undoAggregated,
-                  kind: reverseKind,
-                  count: undoResults.length,
-                  succeeded: undoAggregated.succeeded,
-                  failed: undoAggregated.failed,
-                }, {
-                  onUndo: () => runSelectedLabelAction(kind, labelId),
-                  onRetry: () => runSelectedLabelAction(kind, labelId),
-                });
-              }).catch(error => {
-                console.error('Failed to undo label action:', error);
-                emitToast({ type: 'error', message: 'Could not undo.' });
-              });
-            }
-          : undefined,
-        onRetry: () => runSelectedLabelAction(kind, labelId),
-      });
-    })();
-  };
-
-  const unmuteSelectedThreads = () => {
-    const threadIds = Array.from(store.selectedThreadIds);
-    if (threadIds.length === 0) return;
-    store.clearThreadSelection();
-    const batchId = crypto.randomUUID();
-    void (async () => {
-      const results = await Promise.all(threadIds.map(threadId =>
-        store.unmuteThread(threadId, { silent: true, batchId })
-      ));
-      const aggregated = aggregateMailActionResults(results);
-      presentMailActionFeedback({
-        result: aggregated,
-        kind: 'unmuteThread',
-        count: results.length,
-        succeeded: aggregated.succeeded,
-        failed: aggregated.failed,
-      }, {
-        onUndo: () => {
-          const redoBatchId = crypto.randomUUID();
-          void Promise.all(threadIds.map(threadId =>
-            store.muteThread(threadId, { silent: threadIds.length > 1, batchId: redoBatchId })
-          )).then(muteResults => {
-            const muteAggregated = aggregateMailActionResults(muteResults);
-            presentMailActionFeedback({
-              result: muteAggregated,
-              kind: 'muteThread',
-              count: muteResults.length,
-              succeeded: muteAggregated.succeeded,
-              failed: muteAggregated.failed,
-            });
-          }).catch(error => {
-            console.error('Failed to remute threads:', error);
-            emitToast({ type: 'error', message: 'Could not undo.' });
-          });
-        },
-        onRetry: () => unmuteSelectedThreads(),
-      });
-    })().catch(error => {
-      console.error('Failed to unmute selected threads:', error);
-      emitToast({ type: 'error', message: 'Could not unmute the selected threads.' });
-    });
-  };
-
-  useEffect(() => {
     const handleGlobalClick = () => {
       if (contextMenu) setContextMenu(null);
     };
@@ -438,14 +308,11 @@ function AppContent() {
     setMoveToSectionThread(target);
   };
 
+  const focusSearch = () => window.requestAnimationFrame(() => searchInputRef.current?.focus());
   useKeyboard({
     isComposeActive: !!store.activeDraft,
     isSearchActive: !!store.searchQuery,
-    onSearchFocus: () => {
-      if (searchInputRef.current) {
-        searchInputRef.current.focus();
-      }
-    },
+    onSearchFocus: focusSearch,
     commandPaletteOpen,
     setCommandPaletteOpen,
     onOpenShortcutGuide: () => {
@@ -515,7 +382,8 @@ function AppContent() {
   const inboxHome = store.mailboxView === 'inbox' && !store.searchQuery.trim() && store.accounts.length > 0;
   // While the list is not known yet, the reading area must not call the inbox
   // clear; it stays blank until the list says what is there.
-  const idleReadingPane = !inboxHome || store.mailboxListStatus === 'failed' ? null
+  const idleReadingPane = store.searchQuery.trim() && store.mailboxView !== 'drafts' ? <SearchFindings />
+    : !inboxHome || store.mailboxListStatus === 'failed' ? null
     : store.mailboxListStatus === 'loading' ? <div data-reading-pane-pending aria-hidden="true" className="flex-1 bg-[var(--panel-bg)]" />
     : store.groupViewStates.clear?.expanded ? <ClearGroupPane />
     : store.fetchingInbox ? <FetchingInboxPane />
@@ -523,11 +391,12 @@ function AppContent() {
     : <DoneSummaryPane />;
 
   return (
-    <div className="dm-app-shell flex flex-col h-screen w-full overflow-hidden select-none text-[calc(12px*var(--font-scale))] leading-tight">
-      {/* Main columns container */}
+    <div data-compact-nav={collapsed} className="dm-app-shell flex flex-col h-screen w-full overflow-hidden select-none text-[calc(12px*var(--font-scale))] leading-tight">
+      <SearchCockpitBar ref={searchInputRef} collapsed={collapsed} toggleRail={() => setCollapsed(!collapsed)}
+        openCommands={() => setCommandPaletteOpen(true)} openPanel={setHarborPanel} />
       <div className="dm-app-layout flex flex-row flex-1 overflow-hidden relative">
-        {/* 1. LEFT RAIL (Account Tabs switcher) */}
-        <LeftRail />
+        {mailVisible && <LeftRail openPanel={setHarborPanel} openCommands={() => setCommandPaletteOpen(true)}
+          openShortcuts={() => setShortcutGuideOpen(true)} />}
 
         {/* MAIN LAYOUT SPLIT: Left Workspace | Right Context panels */}
         <div className="dm-workspace-frame flex flex-1 flex-col overflow-hidden bg-[var(--app-bg)]">
@@ -542,9 +411,6 @@ function AppContent() {
               <div className="absolute inset-0 z-30">
                 <CalendarWorkspace />
               </div>
-            )}
-            {store.workspaceView !== 'calendar' && (
-              <SearchCockpitBar ref={searchInputRef} />
             )}
 
             <div className="flex flex-1 overflow-hidden">
@@ -561,6 +427,7 @@ function AppContent() {
                     data-list-width={hasOpenThread ? 'reading' : 'home'}
                     style={{
                       width: listWidth,
+                      maxWidth: showReadingArea ? 'calc(100% - 420px)' : undefined,
                       display: readerReplacesList ? 'none' : 'flex',
                     }}
                   >
@@ -568,136 +435,13 @@ function AppContent() {
                       <ListResizeHandle mode={listWidthMode} listRef={listColumnRef} onPreview={setListWidthPreview} />
                     )}
                     <MailboxListHeader onOpenCommandPalette={() => setCommandPaletteOpen(true)} />
+                    {mailVisible && !readerReplacesList && <AttachmentShelf />}
                     <MailboxList
                       key={mailboxListScopeKey(store.activeAccount?.id, store.mailboxView)}
                       onThreadContextMenu={(event, thread) => setContextMenu({ x: event.clientX, y: event.clientY, thread })}
                     />
 
-                    {/* FLOATING BATCH ACTIONS BAR */}
-                    {!isDraftsMailbox && store.selectedThreadIds.size > 0 && (
-                      <div className="dm-overlay absolute bottom-4 left-4 right-4 z-10 bg-[var(--panel-bg)]/90 backdrop-blur-md border border-[var(--strong-border)] shadow-xl rounded-xl px-3 py-2.5 flex items-center justify-between animate-fade-in gap-3">
-                        <span className="text-[calc(11px*var(--font-scale))] font-semibold text-[var(--text-primary)]">
-                          {store.selectedThreadIds.size} selected
-                        </span>
-                        
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => store.executeBatchMailAction('markRead', Array.from(store.selectedThreadIds))}
-                            title="Mark as Read"
-                            className="p-1.5 hover:bg-[var(--border)] rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
-                          >
-                            <MailOpen className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => store.executeBatchMailAction('markUnread', Array.from(store.selectedThreadIds))}
-                            title="Mark as Unread"
-                            className="p-1.5 hover:bg-[var(--border)] rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
-                          >
-                            <Mail className="w-3.5 h-3.5" />
-                          </button>
-                          {store.mailboxView === 'inbox' && (
-                            <button
-                              type="button"
-                              onClick={() => store.executeBatchMailAction('markDone', Array.from(store.selectedThreadIds))}
-                              title="Archive / Done"
-                              className="p-1.5 hover:bg-[var(--border)] rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
-                            >
-                              <CheckCircle className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                          <div className="relative">
-                            <button
-                              type="button"
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                if (!selectedThreadsAccountId) {
-                                  emitToast({ type: 'warning', message: 'Select threads from one account to apply Gmail labels.' });
-                                  return;
-                                }
-                                setBatchLabelMenuOpen(value => !value);
-                              }}
-                              title="Label selected threads"
-                              className="p-1.5 hover:bg-[var(--border)] rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
-                            >
-                              <Tags className="w-3.5 h-3.5" />
-                            </button>
-                            {batchLabelMenuOpen && (
-                              <ThreadLabelMoveMenu
-                                nodes={selectedUserLabelNodes}
-                                onSyncLabels={() => {
-                                  if (selectedThreadsAccountId) void store.syncLabels(selectedThreadsAccountId);
-                                }}
-                                onMove={(labelId) => runSelectedLabelAction('moveToLabel', labelId)}
-                                onApply={(labelId) => runSelectedLabelAction('applyLabel', labelId)}
-                                onRemove={(labelId) => runSelectedLabelAction('removeLabel', labelId)}
-                                onClose={() => setBatchLabelMenuOpen(false)}
-                                labelPresenceById={selectedLabelPresenceById}
-                                className="absolute bottom-8 right-0"
-                              />
-                            )}
-                          </div>
-                          {store.mailboxView === 'spam' ? (
-                            <button
-                              type="button"
-                              onClick={() => store.executeBatchMailAction('restoreFromSpam', Array.from(store.selectedThreadIds))}
-                              title="Not Spam"
-                              className="p-1.5 hover:bg-[var(--border)] rounded text-[var(--text-secondary)] hover:text-[var(--success-solid)] cursor-pointer transition-colors"
-                            >
-                              <Inbox className="w-3.5 h-3.5" />
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => store.executeBatchMailAction('reportSpam', Array.from(store.selectedThreadIds))}
-                              title="Move to Spam"
-                              className="p-1.5 hover:bg-[var(--border)] rounded text-[var(--text-secondary)] hover:text-[var(--warning-solid)] cursor-pointer transition-colors"
-                            >
-                              <OctagonAlert className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                          {store.mailboxView === 'trash' ? (
-                            <button
-                              type="button"
-                              onClick={() => store.executeBatchMailAction('restoreFromTrash', Array.from(store.selectedThreadIds))}
-                              title="Restore from Trash"
-                              className="p-1.5 hover:bg-[var(--border)] rounded text-[var(--text-secondary)] hover:text-[var(--success-solid)] cursor-pointer transition-colors"
-                            >
-                              <ArchiveRestore className="w-3.5 h-3.5" />
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => store.executeBatchMailAction('moveToTrash', Array.from(store.selectedThreadIds))}
-                              title="Move to Trash"
-                              className="p-1.5 hover:bg-[var(--border)] rounded text-[var(--text-secondary)] hover:text-[var(--danger-solid)] cursor-pointer transition-colors"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                          {store.mailboxView === 'muted' && (
-                            <button
-                              type="button"
-                              onClick={unmuteSelectedThreads}
-                              title="Unmute selected"
-                              className="p-1.5 hover:bg-[var(--border)] rounded text-[var(--text-secondary)] hover:text-[var(--success-solid)] cursor-pointer transition-colors"
-                            >
-                              <Bell className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                          <div className="w-px h-3.5 bg-[var(--border)] mx-1" />
-                          <button
-                            type="button"
-                            onClick={() => store.clearThreadSelection()}
-                            title="Cancel Selection (Esc)"
-                            className="p-1.5 hover:bg-[var(--border)] rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    )}
+                    {store.mailboxView !== 'drafts' && store.selectedThreadIds.size > 0 && <BatchActions />}
                   </div>
 
                   {/* READING AREA */}
@@ -751,6 +495,23 @@ function AppContent() {
       {/* 5. COMMAND PALETTE OVERLAY */}
       <CommandPalette
         isOpen={commandPaletteOpen}
+        onSearchFocus={focusSearch}
+        onOpenShortcutGuide={() => setShortcutGuideOpen(true)}
+        extraCommands={[
+          { id: 'open-accounts', group: 'settings', title: 'Switch account or theme', action: () => setHarborPanel('accounts') },
+          ...(mailVisible ? [
+            { id: 'open-activity', group: 'navigation', title: 'Activity and permissions', action: () => setHarborPanel('activity') },
+            { id: 'toggle-sidebar', group: 'navigation', title: collapsed ? 'Show sidebar' : 'Collapse sidebar', action: () => setCollapsed(!collapsed) },
+          ] : []),
+          ...(mailVisible && !readerReplacesList && store.mailboxView !== 'drafts' ? [{
+            id: 'toggle-files', group: 'navigation', title: 'Toggle recent attachments', keywords: ['files'],
+            action: () => {
+              const toggle = document.querySelector<HTMLButtonElement>('.dm-files-toggle');
+              if (!toggle || toggle.disabled) emitToast({ type: 'info', message: toggle?.title || 'Files unavailable' });
+              else toggle.click();
+            },
+          }] : []),
+        ]}
         onClose={() => setCommandPaletteOpen(false)}
         onOpenReminder={openReminderForCurrentTarget}
         onOpenMoveToSection={openMoveToSectionForCurrentTarget}
@@ -808,182 +569,8 @@ function AppContent() {
         />
       )}
 
-      {contextMenu && (
-        <div
-          className="dm-overlay fixed z-50 w-[180px] bg-[var(--panel-bg)]/85 backdrop-blur-md border border-[var(--border)] rounded-xl shadow-2xl py-1.5 flex flex-col select-none scale-in"
-          style={{
-            left: `${Math.min(contextMenu.x, window.innerWidth - 190)}px`,
-            top: `${Math.min(contextMenu.y, window.innerHeight - 250)}px`,
-          }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <button
-            onClick={() => {
-              store.setWorkspaceView('mail');
-              store.openThread(contextMenu.thread);
-              setContextMenu(null);
-            }}
-            className="flex items-center gap-2 px-2.5 py-1.5 mx-1.5 rounded-md text-left text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] hover:bg-[var(--accent-fill)] hover:text-[var(--on-accent)] transition-colors cursor-pointer"
-          >
-            <MailOpenIcon className="w-3.5 h-3.5 opacity-80" />
-            <span>Open Email</span>
-          </button>
-          
-          <button
-            onClick={() => {
-              store.executeMailAction(contextMenu.thread.isUnread ? 'markRead' : 'markUnread', contextMenu.thread.id);
-              setContextMenu(null);
-            }}
-            className="flex items-center gap-2 px-2.5 py-1.5 mx-1.5 rounded-md text-left text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] hover:bg-[var(--accent-fill)] hover:text-[var(--on-accent)] transition-colors cursor-pointer"
-          >
-            <Mail className="w-3.5 h-3.5 opacity-80" />
-            <span>Mark {contextMenu.thread.isUnread ? 'Read' : 'Unread'}</span>
-          </button>
-          
-          {store.mailboxView === 'inbox' && (
-            <button
-              onClick={() => {
-                store.executeMailAction('markDone', contextMenu.thread.id);
-                setContextMenu(null);
-              }}
-              className="flex items-center gap-2 px-2.5 py-1.5 mx-1.5 rounded-md text-left text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] hover:bg-[var(--accent-fill)] hover:text-[var(--on-accent)] transition-colors cursor-pointer"
-            >
-              <CheckCircle className="w-3.5 h-3.5 opacity-80" />
-              <span>Archive / Done</span>
-            </button>
-          )}
-
-          {store.mailboxView === 'muted' ? (
-            <button
-              onClick={() => {
-                store.unmuteThread(contextMenu.thread.id);
-                setContextMenu(null);
-              }}
-              className="flex items-center gap-2 px-2.5 py-1.5 mx-1.5 rounded-md text-left text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] hover:bg-[var(--accent-fill)] hover:text-[var(--on-accent)] transition-colors cursor-pointer"
-            >
-              <Bell className="w-3.5 h-3.5 opacity-80" />
-              <span>Unmute Thread</span>
-            </button>
-          ) : (
-            <button
-              onClick={() => {
-                store.muteThread(contextMenu.thread.id);
-                setContextMenu(null);
-              }}
-              className="flex items-center gap-2 px-2.5 py-1.5 mx-1.5 rounded-md text-left text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] hover:bg-[var(--accent-fill)] hover:text-[var(--on-accent)] transition-colors cursor-pointer"
-            >
-              <BellOff className="w-3.5 h-3.5 opacity-80" />
-              <span>Ignore</span>
-            </button>
-          )}
-
-          {store.mailboxView === 'spam' ? (
-            <button
-              onClick={() => {
-                store.executeMailAction('restoreFromSpam', contextMenu.thread.id);
-                setContextMenu(null);
-              }}
-              className="flex items-center gap-2 px-2.5 py-1.5 mx-1.5 rounded-md text-left text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] hover:bg-[var(--accent-fill)] hover:text-[var(--on-accent)] transition-colors cursor-pointer"
-            >
-              <Inbox className="w-3.5 h-3.5 opacity-80" />
-              <span>Not Spam</span>
-            </button>
-          ) : (
-            <button
-              onClick={() => {
-                store.executeMailAction('reportSpam', contextMenu.thread.id);
-                setContextMenu(null);
-              }}
-              className="flex items-center gap-2 px-2.5 py-1.5 mx-1.5 rounded-md text-left text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] hover:bg-[var(--accent-fill)] hover:text-[var(--on-accent)] transition-colors cursor-pointer"
-            >
-              <OctagonAlert className="w-3.5 h-3.5 opacity-80" />
-              <span>Move to Spam</span>
-            </button>
-          )}
-
-          {store.mailboxView === 'trash' ? (
-            <button
-              onClick={() => {
-                store.executeMailAction('restoreFromTrash', contextMenu.thread.id);
-                setContextMenu(null);
-              }}
-              className="flex items-center gap-2 px-2.5 py-1.5 mx-1.5 rounded-md text-left text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] hover:bg-[var(--accent-fill)] hover:text-[var(--on-accent)] transition-colors cursor-pointer"
-            >
-              <ArchiveRestore className="w-3.5 h-3.5 opacity-80" />
-              <span>Restore from Trash</span>
-            </button>
-          ) : (
-            <button
-              onClick={() => {
-                store.executeMailAction('moveToTrash', contextMenu.thread.id);
-                setContextMenu(null);
-              }}
-              className="flex items-center gap-2 px-2.5 py-1.5 mx-1.5 rounded-md text-left text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] hover:bg-[var(--accent-fill)] hover:text-[var(--on-accent)] transition-colors cursor-pointer"
-            >
-              <Trash2 className="w-3.5 h-3.5 opacity-80" />
-              <span>Move to Trash</span>
-            </button>
-          )}
-          
-          <button
-            onClick={() => {
-              const tomorrow = new Date();
-              tomorrow.setDate(tomorrow.getDate() + 1);
-              tomorrow.setHours(9, 0, 0, 0);
-              store.snoozeThread(contextMenu.thread, tomorrow);
-              setContextMenu(null);
-            }}
-            className="flex items-center gap-2 px-2.5 py-1.5 mx-1.5 rounded-md text-left text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] hover:bg-[var(--accent-fill)] hover:text-[var(--on-accent)] transition-colors cursor-pointer"
-          >
-            <Clock className="w-3.5 h-3.5 opacity-80" />
-            <span>Later: tomorrow</span>
-          </button>
-
-          {store.mailboxView === 'inbox' && (
-            <button
-              onClick={() => {
-                setMoveToSectionThread(contextMenu.thread);
-                setContextMenu(null);
-              }}
-              className="flex items-center gap-2 px-2.5 py-1.5 mx-1.5 rounded-md text-left text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] hover:bg-[var(--accent-fill)] hover:text-[var(--on-accent)] transition-colors cursor-pointer"
-            >
-              <Tags className="w-3.5 h-3.5 opacity-80" />
-              <span>Move to Section…</span>
-            </button>
-          )}
-
-          <div className="h-[1px] bg-[var(--border)] my-1 mx-2" />
-
-          <button
-            onClick={() => {
-              store.setWorkspaceView('mail');
-              store.openThread(contextMenu.thread).then(() => {
-                store.saveDraftLocally('', contextMenu.thread.senderEmail, '', contextMenu.thread);
-              });
-              setContextMenu(null);
-            }}
-            className="flex items-center gap-2 px-2.5 py-1.5 mx-1.5 rounded-md text-left text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] hover:bg-[var(--accent-fill)] hover:text-[var(--on-accent)] transition-colors cursor-pointer"
-          >
-            <CornerUpLeftIcon className="w-3.5 h-3.5 opacity-80" />
-            <span>Reply</span>
-          </button>
-
-          {store.senderRuleMenuState(contextMenu.thread) === 'available' && (
-            <button
-              data-context-sender-rule
-              onClick={() => {
-                store.requestSenderRule(contextMenu.thread);
-                setContextMenu(null);
-              }}
-              className="flex items-center gap-2 px-2.5 py-1.5 mx-1.5 rounded-md text-left text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] hover:bg-[var(--accent-fill)] hover:text-[var(--on-accent)] transition-colors cursor-pointer"
-            >
-              <Sparkles className="w-3.5 h-3.5 opacity-80 text-[var(--ai-solid)] hover:text-white" />
-              <span>Always archive from this sender…</span>
-            </button>
-          )}
-        </div>
-      )}
-
+      {contextMenu && <ConversationMenu target={contextMenu} close={() => setContextMenu(null)} move={setMoveToSectionThread} />}
+      {harborPanel && <HarborDialog panel={harborPanel} onClose={() => setHarborPanel(null)} />}
       {store.senderRuleConsent && (
         <SenderRuleConsentDialog
           consent={store.senderRuleConsent}
@@ -992,23 +579,6 @@ function AppContent() {
         />
       )}
     </div>
-  );
-}
-
-// Fallback subicons since they were renamed/resolved from old definitions
-function MailOpenIcon({ className }: { className?: string }) {
-  return (
-    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className={className}>
-      <path strokeLinecap="round" strokeLinejoin="round" d="M21.75 9v.906a2.25 2.25 0 0 1-1.183 1.981l-6.478 3.488M2.25 9v.906a2.25 2.25 0 0 0 1.183 1.981l6.478 3.488m8.839 2.51-4.66-2.51m0 0-1.023-.55a2.25 2.25 0 0 0-2.134 0l-1.022.55m0 0-4.661 2.51m16.5-16.5L12 12.75 2.25 4.5" />
-    </svg>
-  );
-}
-
-function CornerUpLeftIcon({ className }: { className?: string }) {
-  return (
-    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className={className}>
-      <path strokeLinecap="round" strokeLinejoin="round" d="M9 15 3 9m0 0 6-6M3 9h12a6 6 0 0 1 0 12h-3" />
-    </svg>
   );
 }
 

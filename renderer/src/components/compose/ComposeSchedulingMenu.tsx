@@ -3,6 +3,7 @@ import { SendLaterMenu } from './SendLaterMenu';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
 
 interface ComposeSchedulingMenuProps {
+  showSendLater?: boolean;
   onScheduleSend: (date: Date) => void;
   onInsertGoogleMeet: () => void;
   onInsertAvailability: () => void;
@@ -13,6 +14,7 @@ interface ComposeSchedulingMenuProps {
 }
 
 export function ComposeSchedulingMenu({
+  showSendLater = true,
   onScheduleSend,
   onInsertGoogleMeet,
   onInsertAvailability,
@@ -22,21 +24,26 @@ export function ComposeSchedulingMenu({
 }: ComposeSchedulingMenuProps) {
   useEscapeLayer(true, onClose);
   return (
-    <div className="dm-overlay absolute bottom-10 right-16 z-50 w-[270px] rounded-lg border border-[var(--border)] bg-[var(--panel-bg)] p-1.5 shadow-xl">
-      <SendLaterMenu onSchedule={onScheduleSend} floating={false} />
-      <div className="my-1 ml-1 h-[1px] bg-[var(--border)]" />
+    <div className="dm-overlay compose-menu p-1.5" role="group" aria-label="Scheduling links">
+      {showSendLater && <SendLaterMenu onSchedule={onScheduleSend} onClose={onClose} floating={false} />}
+      <h3 className={showSendLater ? 'border-t border-[var(--border)]' : undefined}>Meeting and availability</h3>
       <button
         type="button"
         onClick={onInsertGoogleMeet}
-        className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] hover:bg-[var(--hover-row)]"
+        className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] hover:bg-[var(--hover-row)]"
       >
         <CalendarPlus className="h-3.5 w-3.5" />
-        Create Google Meet link
+        <span>
+          Create Google Meet link
+          <span className="block text-[var(--text-secondary)] text-[calc(12px*var(--font-scale))]">
+            Adds a calendar event without sending invites
+          </span>
+        </span>
       </button>
       <button
         type="button"
         onClick={onInsertAvailability}
-        className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] hover:bg-[var(--hover-row)]"
+        className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] hover:bg-[var(--hover-row)]"
       >
         <CalendarPlus className="h-3.5 w-3.5" />
         Propose available times
@@ -44,7 +51,7 @@ export function ComposeSchedulingMenu({
       <button
         type="button"
         onClick={onInsertCalendly}
-        className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] hover:bg-[var(--hover-row)]"
+        className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] hover:bg-[var(--hover-row)]"
       >
         <Link2 className="h-3.5 w-3.5" />
         Insert Calendly link
@@ -52,7 +59,7 @@ export function ComposeSchedulingMenu({
       <button
         type="button"
         onClick={onInsertCalCom}
-        className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] hover:bg-[var(--hover-row)]"
+        className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] hover:bg-[var(--hover-row)]"
       >
         <Link2 className="h-3.5 w-3.5" />
         Insert Cal.com link

@@ -348,20 +348,29 @@ export interface CalendarMutationRecord {
   lastError?: string | null;
 }
 
+function mapMutation(row: Record<string, unknown>): CalendarMutationRecord {
+  return {
+    id: String(row.id),
+    accountId: String(row.account_id),
+    kind: row.kind as CalendarMutationRecord['kind'],
+    calendarId: String(row.calendar_id),
+    eventId: row.event_id as string | null,
+    payloadJson: row.payload_json as string | null,
+    createdAt: String(row.created_at),
+    attemptCount: Number(row.attempt_count),
+    lastError: row.last_error as string | null,
+  };
+}
+
 export const CalendarMutationsRepo = {
   list(): CalendarMutationRecord[] {
     const rows = getDatabase().prepare('SELECT * FROM calendar_mutations ORDER BY created_at ASC').all() as Array<Record<string, unknown>>;
-    return rows.map(row => ({
-      id: String(row.id),
-      accountId: String(row.account_id),
-      kind: row.kind as CalendarMutationRecord['kind'],
-      calendarId: String(row.calendar_id),
-      eventId: row.event_id as string | null,
-      payloadJson: row.payload_json as string | null,
-      createdAt: String(row.created_at),
-      attemptCount: Number(row.attempt_count),
-      lastError: row.last_error as string | null,
-    }));
+    return rows.map(mapMutation);
+  },
+
+  get(id: string): CalendarMutationRecord | null {
+    const row = getDatabase().prepare<[string], Record<string, unknown>>('SELECT * FROM calendar_mutations WHERE id = ?').get(id);
+    return row ? mapMutation(row) : null;
   },
 
   save(record: CalendarMutationRecord): void {
@@ -369,7 +378,7 @@ export const CalendarMutationsRepo = {
       INSERT INTO calendar_mutations (id, account_id, kind, calendar_id, event_id, payload_json, created_at, attempt_count, last_error)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET attempt_count=excluded.attempt_count, last_error=excluded.last_error,
-        event_id=excluded.event_id, payload_json=excluded.payload_json
+        calendar_id=excluded.calendar_id, event_id=excluded.event_id, payload_json=excluded.payload_json
     `).run(record.id, record.accountId, record.kind, record.calendarId, record.eventId || null, record.payloadJson || null, record.createdAt, record.attemptCount, record.lastError || null);
   },
 

@@ -68,7 +68,7 @@ export const RecipientList = memo(function RecipientList({
       observer.disconnect();
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [expanded, measure]);
+  }, [expanded, measure, signature]);
 
   useEffect(() => {
     setExpanded(false);
@@ -78,12 +78,12 @@ export const RecipientList = memo(function RecipientList({
 
   return (
     <div
-      className="flex items-baseline gap-1 min-w-0 text-[calc(11px*var(--font-scale))] text-[var(--text-tertiary)]"
+      className="flex items-baseline gap-1 min-w-0 text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]"
       data-email-search-skip=""
     >
       <span className="shrink-0">{label}:</span>
       {expanded ? (
-        <span className="min-w-0 flex-1 leading-snug select-text">
+        <span className="min-w-0 flex-1 leading-snug select-text [overflow-wrap:anywhere]">
           {recipients.map((recipient, index) => (
             <span key={`${recipient.email}-${index}`} title={recipient.email}>
               {recipientFullIdentity(recipient)}
@@ -111,7 +111,7 @@ export const RecipientList = memo(function RecipientList({
           onClick={() => setExpanded(value => !value)}
           aria-expanded={expanded}
           title={expanded ? 'Show fewer recipients' : `Show all ${recipients.length} recipients`}
-          className="flex items-center gap-0.5 shrink-0 px-1 -mx-1 rounded hover:bg-[var(--hover-row)] hover:text-[var(--accent-ink)] cursor-pointer transition-colors"
+          className="flex items-center gap-0.5 shrink-0 px-1 -mx-1 rounded-[var(--control-radius)] font-medium text-[var(--accent-solid)] hover:bg-[var(--hover-row)] focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)] cursor-pointer transition-colors"
         >
           {expanded ? (
             <>

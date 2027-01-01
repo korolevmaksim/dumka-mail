@@ -6,10 +6,9 @@ import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
 import { formatWeekdayDay } from '../../../shared/dateFormat';
 import { addCalendarDays, calendarMonthDays } from '../../../shared/calendarWorkspace';
 import { localDateInputValue } from '../../../shared/calendarCreate';
-import { SETTINGS_INPUT_CLASS } from '../components/settings/SettingsControls';
 import { parseClockInput, quarterHourTimes } from '../lib/calendarEventFormHelpers';
 import { monthYearLabel, spokenDayLabel, weekdayInitials } from './calendarDateLabels';
-import { CAL_FIELD_LABEL, CAL_FOCUS, CAL_SMALL_ICON_BUTTON } from './calendarUi';
+import { CAL_FIELD_LABEL, CAL_FOCUS, CAL_INPUT, CAL_SMALL_ICON_BUTTON } from './calendarUi';
 
 function dateFromInput(value: string): Date | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
@@ -22,11 +21,12 @@ interface CalendarDateFieldProps {
   /** `YYYY-MM-DD` */
   value: string;
   min?: string;
+  align?: 'left' | 'right';
   weekStartsOn: 0 | 1;
   onChange: (value: string) => void;
 }
 
-export function CalendarDateField({ label, value, min, weekStartsOn, onChange }: CalendarDateFieldProps) {
+export function CalendarDateField({ label, value, min, align = 'left', weekStartsOn, onChange }: CalendarDateFieldProps) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const selected = dateFromInput(value) || new Date();
@@ -91,7 +91,7 @@ export function CalendarDateField({ label, value, min, weekStartsOn, onChange }:
   }
 
   return (
-    <div ref={rootRef} className="relative flex min-w-0 flex-col gap-1">
+    <div ref={rootRef} className="relative flex min-w-0 flex-col gap-1.5">
       <span id={`${id}-label`} className={CAL_FIELD_LABEL}>{label}</span>
       <button
         ref={triggerRef}
@@ -101,27 +101,37 @@ export function CalendarDateField({ label, value, min, weekStartsOn, onChange }:
         aria-labelledby={`${id}-label ${id}-value`}
         onClick={() => (open ? setOpen(false) : openPicker())}
         onKeyDown={event => { if (event.key === 'ArrowDown') { event.preventDefault(); openPicker(); } }}
-        className={`${SETTINGS_INPUT_CLASS} flex items-center gap-2 text-left`}
+        className={`${CAL_INPUT} flex cursor-pointer items-center gap-2 text-left`}
       >
-        <CalendarDays aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)]" />
-        <span id={`${id}-value`} className="min-w-0 truncate">{formatWeekdayDay(selected)}</span>
+        <CalendarDays aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} />
+        <span id={`${id}-value`} className="min-w-0 truncate tabular-nums">{formatWeekdayDay(selected)}</span>
       </button>
       {open && (
         <div
           role="dialog"
           aria-label={`Choose ${label.toLowerCase()}`}
-          className="dm-overlay absolute left-0 top-[calc(100%+4px)] z-50 w-[248px] rounded-md border border-[var(--strong-border)] bg-[var(--panel-bg)] p-2 shadow-lg"
+          className={`dm-calendar-popover dm-overlay absolute ${align === 'right' ? 'right-0' : 'left-0'} top-[calc(100%+6px)] z-50 w-[264px] p-3`}
           onKeyDown={onGridKeyDown}
         >
-          <div className="mb-1 flex items-center justify-between gap-2">
-            <span className="pl-1 text-[calc(12px*var(--font-scale))] font-semibold text-[var(--text-primary)]" aria-live="polite">{monthYearLabel(focused)}</span>
-            <span className="flex">
-              <button type="button" aria-label="Previous month" title="Previous month" onClick={() => setFocused(current => new Date(current.getFullYear(), current.getMonth() - 1, 1, 12))} className={CAL_SMALL_ICON_BUTTON}><ChevronLeft aria-hidden="true" className="h-4 w-4" /></button>
-              <button type="button" aria-label="Next month" title="Next month" onClick={() => setFocused(current => new Date(current.getFullYear(), current.getMonth() + 1, 1, 12))} className={CAL_SMALL_ICON_BUTTON}><ChevronRight aria-hidden="true" className="h-4 w-4" /></button>
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <span className="dm-calendar-section-title pl-1 text-[calc(13px*var(--font-scale))] font-semibold text-[var(--text-primary)]" aria-live="polite">
+              {monthYearLabel(focused)}
+            </span>
+            <span className="flex gap-0.5">
+              <button type="button" aria-label="Previous month" title="Previous month" onClick={() => setFocused(current => new Date(current.getFullYear(), current.getMonth() - 1, 1, 12))} className={CAL_SMALL_ICON_BUTTON}>
+                <ChevronLeft aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
+              </button>
+              <button type="button" aria-label="Next month" title="Next month" onClick={() => setFocused(current => new Date(current.getFullYear(), current.getMonth() + 1, 1, 12))} className={CAL_SMALL_ICON_BUTTON}>
+                <ChevronRight aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
+              </button>
             </span>
           </div>
           <div className="grid grid-cols-7 text-center" aria-hidden="true">
-            {weekdayInitials(weekStartsOn).map((initial, index) => <span key={`${initial}-${index}`} className="py-1 text-[calc(11px*var(--font-scale))] text-[var(--text-tertiary)]">{initial}</span>)}
+            {weekdayInitials(weekStartsOn).map((initial, index) => (
+              <span key={`${initial}-${index}`} className="py-1 text-[calc(12px*var(--font-scale))] font-medium text-[var(--text-tertiary)]">
+                {initial}
+              </span>
+            ))}
           </div>
           <div ref={gridRef} className="grid grid-cols-7 gap-y-0.5">
             {days.map(day => {
@@ -138,12 +148,12 @@ export function CalendarDateField({ label, value, min, weekStartsOn, onChange }:
                   aria-pressed={isSelected}
                   aria-label={`${spokenDayLabel(day.date)}${day.isToday ? ', today' : ''}`}
                   onClick={() => choose(day.date)}
-                  className={`mx-auto flex h-8 w-8 items-center justify-center rounded-full text-[calc(12px*var(--font-scale))] tabular-nums disabled:cursor-default disabled:opacity-40 ${CAL_FOCUS} ${
+                  className={`mx-auto flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[calc(12px*var(--font-scale))] tabular-nums transition-colors disabled:cursor-default disabled:opacity-35 ${CAL_FOCUS} ${
                     isSelected
                       ? 'bg-[var(--accent-fill)] font-semibold text-[var(--on-accent)]'
                       : day.isToday
-                        ? 'font-semibold text-[var(--accent-ink)] shadow-[inset_0_0_0_1.5px_var(--accent)] hover:bg-[var(--hover-row)]'
-                        : day.inMonth ? 'text-[var(--text-primary)] hover:bg-[var(--hover-row)]' : 'text-[var(--text-tertiary)] hover:bg-[var(--hover-row)]'
+                        ? 'bg-[var(--cal-accent-tint)] font-semibold text-[var(--cal-accent-text)] shadow-[inset_0_0_0_1.5px_var(--cal-accent-ring)] hover:opacity-90'
+                        : day.inMonth ? 'font-medium text-[var(--text-primary)] hover:bg-[var(--hover-row)]' : 'text-[var(--text-tertiary)] hover:bg-[var(--hover-row)]'
                   }`}
                 >
                   {day.date.getDate()}
@@ -193,7 +203,7 @@ export function CalendarTimeField({ label, value, onChange, onValidityChange }: 
   }
 
   return (
-    <label className="flex min-w-0 flex-col gap-1" htmlFor={`${id}-input`}>
+    <label className="flex min-w-0 flex-col gap-1.5" htmlFor={`${id}-input`}>
       <span className={CAL_FIELD_LABEL}>{label}</span>
       <input
         id={`${id}-input`}
@@ -212,12 +222,12 @@ export function CalendarTimeField({ label, value, onChange, onValidityChange }: 
         }}
         onBlur={commit}
         onKeyDown={event => { if (event.key === 'Enter') commit(); }}
-        className={`${SETTINGS_INPUT_CLASS} tabular-nums ${invalid ? 'border-[var(--danger-solid)]' : ''}`}
+        className={`${CAL_INPUT} tabular-nums`}
       />
       <datalist id={`${id}-times`}>
         {TIME_SUGGESTIONS.map(time => <option key={time} value={time} />)}
       </datalist>
-      {invalid && <span id={`${id}-error`} className="text-[calc(11px*var(--font-scale))] text-[var(--danger-solid)]">Use 24-hour time, like 14:30.</span>}
+      {invalid && <span id={`${id}-error`} className="text-[calc(12px*var(--font-scale))] text-[var(--danger-solid)]">Use 24-hour time, like 14:30.</span>}
     </label>
   );
 }

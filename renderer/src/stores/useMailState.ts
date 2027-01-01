@@ -77,6 +77,20 @@ interface UseMailStateProps {
   prepareNotificationThreadNavigation: () => void;
 }
 
+// The filters and message hits must travel with the rows through React's
+// transition. The text field and account picker can already be one step ahead.
+export interface VisibleMailResult {
+  threads: MailThread[];
+  matchLists: RankedSourceList[];
+  query: string;
+  mailboxView: MailboxView;
+  scopeKey: string | null;
+}
+
+function mailboxResult(threads: MailThread[], mailboxView: MailboxView, scopeKey: string | null): VisibleMailResult {
+  return { threads, mailboxView, scopeKey, query: '', matchLists: [] };
+}
+
 interface CachedMailboxSnapshot {
   accountIds: string[];
   threads: MailThread[];
@@ -161,7 +175,8 @@ export function useMailState({
   const loadedThreadScopeKeyRef = useRef<string | null>(loadedThreadScopeKey);
   loadedThreadScopeKeyRef.current = loadedThreadScopeKey;
   const [navigationActivity, setNavigationActivity] = useState<NavigationActivity>(IDLE_NAVIGATION_ACTIVITY);
-  const [visibleThreads, setVisibleThreads] = useState<MailThread[]>([]);
+  const [published, setPublished] = useState(() => mailboxResult([], 'inbox', null));
+  const visibleThreads = published.threads;
   const [focusedThreadId, setFocusedThreadId] = useState<string | null>(null);
   const [openedThread, setOpenedThread] = useState<MailThread | null>(null);
   const [openedThreadMessages, setOpenedThreadMessagesState] = useState<MailMessage[]>([]);
@@ -209,6 +224,8 @@ export function useMailState({
   mailboxViewRef.current = mailboxView;
   const sentSyncAtRef = useRef<Map<string, number>>(new Map());
   const activeScopeKey = accountScopeKey(activeAccount, accounts);
+  const visibleMailResult = published.scopeKey === activeScopeKey && loadedThreadScopeKey === activeScopeKey
+    && published.mailboxView === mailboxView && published.query === searchQuery.trim() ? published : null;
   const mailboxIndexConfigKey = JSON.stringify({
     categorySettings,
     tabCategories,
@@ -341,7 +358,7 @@ export function useMailState({
     setMailboxViewState('inbox');
     setActiveSplitState(split);
     if (mailboxIndex && !searchQuery.trim()) {
-      setVisibleThreads(threadsForMailboxIndex(mailboxIndex, 'inbox', null));
+      setPublished(mailboxResult(threadsForMailboxIndex(mailboxIndex, 'inbox', null), 'inbox', activeScopeKey));
       setNavigationActivity(IDLE_NAVIGATION_ACTIVITY);
     }
     setOpenedThread(null);
@@ -353,14 +370,15 @@ export function useMailState({
   const setMailboxView = useCallback((view: MailboxView) => {
     setMailboxViewState(view);
     if (mailboxIndex && !searchQuery.trim()) {
-      setVisibleThreads(view === 'waiting' ? waitingThreadsRef.current : threadsForMailboxIndex(mailboxIndex, view, null));
+      const rows = view === 'waiting' ? waitingThreadsRef.current : threadsForMailboxIndex(mailboxIndex, view, null);
+      setPublished(mailboxResult(rows, view, activeScopeKey));
       setNavigationActivity(IDLE_NAVIGATION_ACTIVITY);
     }
     setOpenedThread(null);
     resetOpenedThreadMessages();
     setFocusedThreadId(null);
     setSelectedThreadIds(new Set());
-  }, [mailboxIndex, searchQuery]);
+  }, [mailboxIndex, searchQuery, activeScopeKey]);
 
 
   const getThreadCategory = useCallback((t: MailThread): string => (
@@ -451,7 +469,7 @@ export function useMailState({
       setFailedThreadScopeKey(null);
       // A cached scope shows its rows in the same render; otherwise the list
       // would be empty until the filtering effect publishes them.
-      setVisibleThreads(cached ? threadsForMailboxIndex(cached.index, view, null) : []);
+      setPublished(mailboxResult(cached ? threadsForMailboxIndex(cached.index, view, null) : [], view, nextScopeKey));
       if (cached) {
         setSplitCounts(cached.index.splitCounts);
         setSplitUnreadCounts(cached.index.splitUnreadCounts);
@@ -993,12 +1011,12 @@ export function useMailState({
       : mailboxIndex ? threadsForMailboxIndex(mailboxIndex, mailboxView, null).length : 0,
   });
 
-  const publishVisibleThreads = useCallback((filtered: MailThread[]) => {
+  const publishVisibleThreads = useCallback((filtered: MailThread[], matchLists: RankedSourceList[] = []) => {
     startTransition(() => {
-      setVisibleThreads(filtered);
+      setPublished({ threads: filtered, mailboxView, query: searchQuery.trim(), scopeKey: activeScopeKey, matchLists });
       setFocusedThreadId(prev => mailboxFocusAfterListUpdate(prev, filtered, mailboxView, searchQuery));
     });
-  }, [mailboxView, searchQuery]);
+  }, [activeScopeKey, mailboxView, searchQuery]);
 
   // Visible Threads filtering based on Search Query and Split Tabs
   useEffect(() => {
@@ -1067,7 +1085,7 @@ export function useMailState({
         if (textQuery) {
           const fusion = fuseSearchMatches(matchLists);
           const ordered = orderSearchResults(nextFiltered, fusion);
-          publishVisibleThreads(ordered.threads);
+          publishVisibleThreads(ordered.threads, matchLists);
           setSearchTopCount(ordered.topCount);
           setSemanticMatchThreadIds(ordered.semanticOnlyThreadIds);
         } else {
@@ -1948,6 +1966,7 @@ export function useMailState({
     activeAccount,
     threads,
     visibleThreads,
+    visibleMailResult,
     focusedThreadId,
     openedThread,
     openedThreadMessages,
@@ -1983,7 +2002,6 @@ export function useMailState({
     executeBatchMailAction,
 
     setThreads,
-    setVisibleThreads,
     setFocusedThreadId,
     setOpenedThread,
     setOpenedThreadMessages,

@@ -1,3 +1,4 @@
+import type { ShelfFileKey, ShelfRequest } from '../shared/attachmentShelf';
 import { ProductivityRepo } from './productivityRepository';
 import { app, BrowserWindow, Menu, ipcMain, dialog, Notification, powerMonitor, screen, shell, type NotificationAction } from 'electron';
 import { execFileSync } from 'child_process';
@@ -56,10 +57,12 @@ import { truncateProviderText } from '../shared/aiErrors';
 import { localSaveFailedErrorMessage } from '../shared/mailActionErrors';
 import { googleAuthState } from './googleAuthState';
 import { GoogleCalendarSyncTokenExpiredError, GoogleWorkspaceService } from './googleWorkspace';
-import { optimisticCalendarEvent, queueCalendarMutation, startCalendarMutationWorker } from './calendarMutationWorker';
+import { cancelCalendarCreation, optimisticCalendarEvent, queueCalendarMutation, startCalendarMutationWorker } from './calendarMutationWorker';
 import { startCalendarNotificationWorker } from './calendarNotifications';
 import { deleteRefreshToken, getRefreshToken, saveRefreshToken } from './keychain';
 import { getAIProviderDescriptor, completeAI, saveAIConfigAsync, listProviderModels, loadAIConfigForRenderer } from './ai';
+import { requireScopedAIRequest } from './aiAccountScope';
+import { aiAccountAccess, isMailAccessPermitted } from './aiAccountAccess';
 import { AgentPrepService } from './agentPrepService';
 import { SenderRulesRepo } from './senderRulesRepository';
 import { SenderRulesService } from './senderRulesService';
@@ -80,6 +83,8 @@ import { executeCalendarAssistantTool } from './calendarAssistantTools';
 import { prepareAppSettingsForStorage, resolveAppSettingsSecrets, resolveMCPServerConfigSecrets } from './mcpSettings';
 import { parseStoredAppSettings, settingsAffectMCPRuntime, settingsAffectSearchBodyIndexing } from './settingsSideEffects';
 import { createUnreadBadgeService, type UnreadBadgeService } from './unreadBadge';
+import { cancelScheduledSend, claimScheduledSend, listScheduledSends, scheduledDraftEdit } from './scheduledSendCancellation';
+import type { ScheduledSendTarget } from '../shared/scheduledSend';
 import { acknowledgeHeldScheduledSends, heldNoticeFor, readHeldScheduledSends, storeScheduledSendHold } from './heldScheduledSends';
 import { readLoginItemState, setLaunchAtLogin } from './loginItem';
 import { heldScheduledSendMessage, heldScheduledSendTitle, holdsLateScheduledSends } from '../shared/scheduledSend';
@@ -1003,6 +1008,7 @@ app.whenReady().then(async () => {
     // Send later (`shared/scheduledSend.ts`): a message whose time was missed
     // by more than the grace period goes back to Drafts instead of out.
     holdLateScheduledSends: () => holdsLateScheduledSends(parseStoredAppSettings(SettingsRepo.get('appSettings'))),
+    claimScheduledSend: (action, hold) => claimScheduledSend(getDatabase(), action, hold),
     holdScheduledSend: storeScheduledSendHold,
     onScheduledSendHeld: announceScheduledSendHeld,
     logger: SystemLogger.console('Action Sync'),
@@ -1401,8 +1407,10 @@ registerSecureHandler('db:listDrafts', (_, accountId) => DraftsRepo.list(account
 registerSecureHandler('db:getDraft', (_, id) => DraftsRepo.get(id));
 // Drafts and reminders are written as part of an action (send, snooze): like
 // the action journal they wait for a held database lock instead of failing.
-registerSecureHandler('db:saveDraft', async (_, draft) => {
-  await queuedLocalWrite('db:saveDraft', () => DraftsRepo.save(draft));
+registerSecureHandler('db:saveDraft', async (_, draft, mode?: 'editScheduled') => {
+  await queuedLocalWrite('db:saveDraft', () => {
+    DraftsRepo.save(mode === 'editScheduled' ? scheduledDraftEdit(getDatabase(), draft) : draft);
+  });
   if (typeof draft?.accountId === 'string' && typeof draft?.id === 'string') {
     const state = ReplyPipelineService.refreshDraftPlaceholdersBestEffort(
       draft.accountId,
@@ -1435,6 +1443,25 @@ registerSecureHandler('db:deleteReminder', (_, accountId, threadId) => (
 registerSecureHandler('db:getSyncState', (_, accountId) => SyncStateRepo.get(accountId));
 registerSecureHandler('db:saveSyncState', (_, state) => SyncStateRepo.save(state));
 
+function notifyScheduledSendChange() {
+  // A window can disappear while the queued write waits. A committed
+  // cancellation must still be reported as successful to the caller.
+  try {
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+      mainWindow.webContents.send('api:actionLogChanged');
+    }
+  } catch (error) {
+    SystemLogger.error('Scheduled Send', 'Could not refresh Activity after a schedule change.', error);
+  }
+}
+
+registerSecureHandler('db:listScheduledSends', (_, accountId: string) => listScheduledSends(getDatabase(), accountId));
+registerSecureHandler('db:cancelScheduledSend', async (_, target: ScheduledSendTarget) => {
+  const cancelled = await queuedLocalWrite('db:cancelScheduledSend', () => cancelScheduledSend(getDatabase(), target));
+  if (cancelled) notifyScheduledSendChange();
+  return cancelled;
+});
+
 registerSecureHandler('db:listActionLog', (_, accountId) => ActionLogRepo.list(accountId));
 // The action journal is written before the remote call of every mail action,
 // so a held database lock must delay it, not fail it: the write waits in the
@@ -1445,6 +1472,10 @@ registerSecureHandler('db:saveActionLog', async (_, log) => {
     actionKind: typeof log?.kind === 'string' ? log.kind : null,
     actionStatus: typeof log?.status === 'string' ? log.status : null,
   });
+  if (log.kind === 'send' && log.status === 'pending_sync' && log.scheduledAt) {
+    const payload = parseMailActionPayload(log.payloadJson);
+    if (payload.sendAt === log.scheduledAt && payload.undoSend !== true) notifyScheduledSendChange();
+  }
   // The window settled the action (completed, or cancelled before it synced):
   // its rollback plan is done with.
   if (typeof log?.id === 'string' && (log.status === 'completed' || log.status === 'failed')) {
@@ -1465,6 +1496,9 @@ registerSecureHandler('db:getConversationMessages', (_, id) => AIConversationsRe
 registerSecureHandler('db:saveConversation', (_, conv, messages) => AIConversationsRepo.saveConversation(conv, messages));
 registerSecureHandler('db:deleteConversation', (_, id) => AIConversationsRepo.deleteConversation(id));
 
+registerSecureHandler('db:searchExcerpts', (_, request: ShelfRequest) => databaseWorkerClient.searchExcerpts(request));
+registerSecureHandler('db:listShelfFiles', (_, request: ShelfRequest) => databaseWorkerClient.listShelfFiles(request));
+registerSecureHandler('db:readShelfFile', (_, key: ShelfFileKey) => databaseWorkerClient.readShelfFile(key));
 registerSecureHandler('db:searchFTS', (_, accountId, query) => databaseWorkerClient.searchMail(accountId, query));
 registerSecureHandler('api:getSearchIndexStatus', () => searchBodyIndexJob.status());
 
@@ -2032,17 +2066,10 @@ registerSecureHandler('api:updateCalendarEvent', async (_, email, input: Calenda
 
 registerSecureHandler('api:deleteCalendarEvent', async (_, email, calendarId: string, eventId: string, actionId?: string, options: CalendarEventDeleteOptions = {}) => {
   const normalizedCalendarId = calendarId || 'primary';
-  const deletedEvent = CalendarEventsRepo.get(email, normalizedCalendarId, eventId);
   if (eventId.startsWith('local-')) {
-    const createMutation = CalendarMutationsRepo.list().find(record => record.accountId === email && record.kind === 'create' && record.eventId === eventId);
-    if (createMutation) {
-      CalendarMutationsRepo.delete(createMutation.id);
-      const originalAction = ActionLogRepo.get(createMutation.id);
-      if (originalAction) ActionLogRepo.save({ ...originalAction, status: 'completed', completedAt: new Date().toISOString(), failureMessage: null });
-      CalendarEventsRepo.delete(email, normalizedCalendarId, eventId);
-      return;
-    }
+    return cancelCalendarCreation(email, normalizedCalendarId, eventId, options.localUpdatedAt);
   }
+  const deletedEvent = CalendarEventsRepo.get(email, normalizedCalendarId, eventId);
   try {
     await GoogleWorkspaceService.deleteCalendarEvent(email, eventId, normalizedCalendarId, options);
     CalendarEventsRepo.delete(email, normalizedCalendarId, eventId);
@@ -2775,7 +2802,7 @@ registerSecureHandler('api:sendDraft', async (_, email, draft, actionId?: string
 registerSecureHandler('api:getAIProviderDescriptor', (_, preference, overrideModel) => getAIProviderDescriptor(preference, overrideModel));
 registerSecureHandler('api:completeAI', async (_, request, preference, overrideModel) => {
   try {
-    return await completeAI(request, preference, overrideModel);
+    return await completeAI(requireScopedAIRequest(request), preference, overrideModel, { accountAccess: aiAccountAccess });
   } catch (error) {
     // The renderer shows only "Couldn't reach the model"; the provider detail
     // (status, the start of the response body; never the request) is logged bounded.
@@ -2910,10 +2937,9 @@ registerSecureHandler('api:streamAIChat', (_, requestId: unknown, request: unkno
   if (!request || typeof request !== 'object' || Array.isArray(request)) throw new Error('Invalid AI request.');
   const raw = request as Record<string, unknown>;
   // The account is required: the main process decides from its own settings
-  // whether message text may reach the model (subjects and senders otherwise).
+  // whether anything may be sent, and refuses an unknown or blocked account.
   const scope = raw.mailScope && typeof raw.mailScope === 'object' ? raw.mailScope as Record<string, unknown> : null;
   const accountId = normalizeOAuthEmail(requireAgentPrepId(scope?.accountId, 'account'));
-  if (!AccountsRepo.list().some(account => normalizeOAuthEmail(account.email) === accountId)) throw new Error('Unknown account.');
   const threadId = typeof scope?.threadId === 'string' && scope.threadId ? requireAgentPrepId(scope.threadId, 'thread') : null;
   const history = Array.isArray(raw.conversationHistory) ? raw.conversationHistory.slice(-40) : [];
   return AgentPrepService.streamChat(id, { accountId, threadId }, {
@@ -2923,7 +2949,8 @@ registerSecureHandler('api:streamAIChat', (_, requestId: unknown, request: unkno
       && typeof (message as AIChatMessage).text === 'string' && typeof (message as AIChatMessage).role === 'string'),
     userInstruction: typeof raw.userInstruction === 'string' ? raw.userInstruction : '',
   }, typeof preference === 'string' && isAIProviderPreference(preference) ? preference : 'automatic',
-  typeof overrideModel === 'string' && overrideModel.trim() ? overrideModel : undefined);
+  typeof overrideModel === 'string' && overrideModel.trim() ? overrideModel : undefined,
+  { requireMailAccess: () => isMailAccessPermitted(accountId) });
 });
 registerSecureHandler('api:listProviderModels', (_, provider, apiKey, baseUrl) => listProviderModels(provider, apiKey, baseUrl));
 registerSecureHandler('api:setMenuCommandState', (_, state) => updateApplicationMenuCommandState(state));

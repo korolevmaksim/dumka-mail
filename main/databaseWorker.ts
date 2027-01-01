@@ -1,3 +1,5 @@
+import { searchExcerpts } from './searchExcerpts';
+import { listShelfFiles, readShelfFile } from './attachmentShelf';
 import { parentPort, workerData } from 'worker_threads';
 import { attachWritePrioritySignal } from './sqliteWriteGuard';
 import { ActionLogRepo, getDatabase, initializeDatabase, MessagesRepo, SearchRepo, ThreadDecisionsRepo, ThreadsRepo } from './database';
@@ -202,6 +204,21 @@ parentPort?.on('message', (request: DatabaseWorkerRequest) => {
 
     if (request.type === 'runThreadMaintenance') {
       send({ id: request.id, ok: true, result: ThreadsRepo.runMaintenanceChunk(request.chunkSize) });
+      return;
+    }
+
+    if (request.type === 'searchExcerpts') {
+      send({ id: request.id, ok: true, result: searchExcerpts(getDatabase(), request.request) });
+      return;
+    }
+
+    if (request.type === 'listShelfFiles') {
+      send({ id: request.id, ok: true, result: listShelfFiles(getDatabase(), request.request) });
+      return;
+    }
+
+    if (request.type === 'readShelfFile') {
+      send({ id: request.id, ok: true, result: readShelfFile(getDatabase(), request.key) });
       return;
     }
 

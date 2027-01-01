@@ -1,0 +1,81 @@
+.compose-popover[popover] {
+  --compose-text: calc(13px * var(--font-scale));
+  --compose-small: calc(12px * var(--font-scale));
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: fit-content;
+  max-width: calc(100vw - 20px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--strong-border);
+  border-radius: var(--panel-radius);
+  background: var(--raised-surface);
+  color: var(--text-primary);
+  font-size: var(--compose-text);
+  padding: 0;
+  box-shadow: var(--overlay-shadow), 0 12px 42px #082c301c;
+}
+.compose-popover[popover] > .dm-overlay {
+  position: static;
+  margin: 0;
+  width: min(320px, 100vw - 24px);
+  max-width: 100%;
+  border: 0;
+  background: inherit;
+  color: inherit;
+  box-shadow: none;
+  border-radius: 0;
+  animation: none;
+}
+.compose-popover[popover] > :is([role="dialog"], .compose-options) { width: min(380px, 100vw - 24px); }
+.compose-popover .compose-options { padding: 5px; max-height: 270px; overflow-y: auto; }
+.compose-options [role="option"] { border-radius: var(--row-radius); font-size: var(--compose-text); }
+.compose-options [role="option"][aria-selected="true"] { background: var(--accent-surface); }
+.compose-options [role="option"] > span:last-child { color: var(--text-tertiary); font-size: var(--compose-small); }
+.compose-popover .compose-menu button {
+  font-size: var(--compose-text);
+  border-radius: var(--control-radius);
+  gap: 10px;
+}
+.compose-popover .compose-menu button > svg { width: 16px; height: 16px; flex: none; }
+.compose-menu button:not(.compose-schedule-send) > svg { color: var(--accent-solid); }
+.compose-popover .compose-menu button:not(.compose-schedule-send):hover { background: var(--hover-row); }
+.compose-popover .compose-menu .compose-schedule-send:hover { filter: brightness(1.09); }
+.compose-menu h3 {
+  color: var(--text-secondary);
+  padding: 6px 10px;
+  font-size: var(--compose-small);
+  font-weight: 600;
+}
+.compose-popover .compose-menu input, .compose-assist textarea {
+  border-radius: var(--control-radius);
+  border: 1px solid var(--control-border);
+  background: var(--panel-bg);
+  padding: 7px 10px;
+  min-width: 0;
+  font-size: var(--compose-text);
+  color: var(--text-primary);
+}
+.compose-popover :is(input, button):focus-visible, .compose-assist textarea:focus-visible {
+  outline: 2px solid var(--accent-solid);
+  outline-offset: -2px;
+}
+.compose-popover [aria-label="Later"] button > span > span,
+.compose-popover [aria-label="Later"] input { font-size: var(--compose-text); }
+.compose-popover [aria-label="Later"] button > span:last-child { font-size: var(--compose-small); }
+.compose-assist {
+  padding: 8px var(--compose-pad) 10px;
+  border-top: var(--compose-rule);
+  background: color-mix(in srgb, var(--ai-solid) 4%, var(--panel-bg));
+  flex: none;
+  max-height: 33%;
+  overflow-y: auto;
+}
+.compose-assist > div { display: flex; align-items: center; gap: 8px; }
+.compose-assist > div:first-child { color: var(--ai-solid); }
+.compose-assist > div:first-child > :not(span) { flex-shrink: 0; }
+.compose-assist > div:first-child span { color: var(--text-secondary); font-size: var(--compose-small); }
+.compose-assist .compose-tool { margin-left: auto; }
+.compose-assist > div:last-child { justify-content: flex-end; flex-wrap: wrap; }
+.compose-assist textarea { display: block; width: 100%; margin: 5px 0 8px; resize: none; }

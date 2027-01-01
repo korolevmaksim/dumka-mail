@@ -1,0 +1,63 @@
+/* Harbor scoped styles for Settings and Automation surfaces.
+   Imported by SettingsPanel.tsx. Selectors are scoped under .dm-settings so
+   the rest of the app is untouched. Color, radii, density and type scale come
+   from the theme variables in index.css (--accent-fill, --accent-solid,
+   --panel-bg, --rail-bg, --border, --control-border, --text-*,
+   --control-radius, --row-radius, --panel-radius, --font-scale,
+   --settings-*). This file only adds what Tailwind utilities cannot express:
+   the Harbor sidebar active marker, focus-ring normalization, and the
+   responsive shell. */
+
+/* ----- Sidebar navigation: Harbor active marker --------------------------- */
+
+.dm-settings-sidebar .dm-settings-nav-row[aria-current="page"] {
+  box-shadow: inset 2px 0 0 var(--accent-solid);
+}
+
+.dm-settings-sidebar .dm-settings-nav-row:focus-visible,
+.dm-settings-sidebar .dm-settings-nav-section-toggle:focus-visible {
+  outline: 2px solid var(--accent-solid);
+  outline-offset: -2px;
+}
+
+/* ----- Focus ring normalization inside settings --------------------------- */
+
+.dm-settings :is(button, input, select, textarea, [role="switch"]):focus-visible {
+  outline-color: var(--accent-solid);
+}
+
+/* ----- Responsive shell ---------------------------------------------------- */
+
+@media (max-width: 720px) {
+  .dm-settings {
+    flex-direction: column;
+  }
+  .dm-settings-sidebar {
+    width: 100%;
+    max-height: 220px;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+}
+
+.dm-settings .dm-settings-content :is(input:not([type="checkbox"], [type="radio"], [type="color"], [type="file"]), select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+  border-radius: var(--control-radius);
+  border: 1px solid var(--control-border);
+  background-color: var(--panel-bg);
+  color: var(--text-primary);
+  font-size: calc(13px * var(--font-scale));
+}
+.dm-settings .dm-settings-content :is(select, input:not([type="checkbox"], [type="radio"], [type="color"])) {
+  min-height: max(30px, var(--settings-control-h));
+}
+.dm-settings .dm-settings-content :is(input, select, textarea):focus-visible {
+  outline: 2px solid var(--accent-solid);
+  outline-offset: 1px;
+}
+.dm-settings .dm-settings-content :is(input, select, textarea):disabled {
+  color: var(--text-secondary);
+  background-color: var(--rail-bg);
+  opacity: 1;
+}

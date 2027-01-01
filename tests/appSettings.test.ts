@@ -312,3 +312,12 @@ it('migrates missing and partial summary settings without changing the main mode
   expect(configured.ai.globalDefaultModel).toBe('main-model');
   expect(mergeSettings({ ai: { summary: null } }).ai.summary).toEqual(old.ai.summary);
 });
+
+it('updates the old stock swatch once and preserves user accents', () => {
+  const migrate = (accentColorHex: string, version: number) => mergeSettings({
+    appearance: { accentColorHex }, settingsSchemaVersion: version,
+  }).appearance.accentColorHex;
+  expect(migrate('#668FEA', 22)).toBe('#14887A');
+  expect(migrate('#bb6622', 22)).toBe('#bb6622');
+  expect(migrate('#668FEA', 23)).toBe('#668FEA');
+});

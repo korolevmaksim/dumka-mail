@@ -129,24 +129,27 @@ export function MailRulesSettingsSection({ selectedScope }: MailRulesSettingsSec
   };
 
   return (
-    <div className="border border-[var(--border)] rounded-lg p-4 bg-[var(--rail-bg)] flex flex-col gap-3">
+    <div className="border border-[var(--border)] rounded-[var(--panel-radius)] p-4 bg-[var(--rail-bg)] flex flex-col gap-3">
       <div className="flex items-center justify-between gap-3">
         <div className="flex flex-col gap-0.5">
-          <span className="text-[calc(11px*var(--font-scale))] font-semibold text-[var(--text-primary)]">Automatic Mail Actions</span>
-          <span className="text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">Observe new rules in shadow mode, then promote them when the evidence looks right.</span>
+          <span id="mail-rules-master-toggle-label" className="text-[calc(12px*var(--font-scale))] font-semibold text-[var(--text-primary)]">Automatic Mail Actions</span>
+          <span id="mail-rules-master-toggle-desc" className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">Observe new rules in shadow mode, then promote them when the evidence looks right.</span>
         </div>
         <Toggle
           checked={store.settings.mailRules.enabled}
           onChange={(enabled) => store.updateSettings(settings => { settings.mailRules.enabled = enabled; })}
+          ariaLabelledBy="mail-rules-master-toggle-label"
+          ariaDescribedBy="mail-rules-master-toggle-desc"
         />
       </div>
 
       <div className="grid grid-cols-1 gap-2">
         <div className="grid grid-cols-[1fr_1fr] gap-2">
           <select
+            aria-label="Condition field"
             value={conditionField}
             onChange={(event) => setConditionField(event.target.value as MailCategoryRule['field'])}
-            className="bg-[var(--app-bg)] border border-[var(--border)] rounded px-2.5 py-1 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)]"
+            className="bg-[var(--panel-bg)] border border-[var(--control-border)] rounded-[var(--control-radius)] px-2.5 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)]"
           >
             <option value="from">From</option>
             <option value="senderDomain">Sender domain</option>
@@ -156,9 +159,10 @@ export function MailRulesSettingsSection({ selectedScope }: MailRulesSettingsSec
             <option value="systemSignal">System signal</option>
           </select>
           <select
+            aria-label="Condition operation"
             value={conditionOperation}
             onChange={(event) => setConditionOperation(event.target.value as MailCategoryRule['operation'])}
-            className="bg-[var(--app-bg)] border border-[var(--border)] rounded px-2.5 py-1 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)]"
+            className="bg-[var(--panel-bg)] border border-[var(--control-border)] rounded-[var(--control-radius)] px-2.5 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)]"
           >
             <option value="contains">Contains</option>
             <option value="equals">Equals</option>
@@ -168,16 +172,18 @@ export function MailRulesSettingsSection({ selectedScope }: MailRulesSettingsSec
         </div>
         <input
           type="text"
+          aria-label="Condition value"
           value={conditionValue}
           onChange={(event) => setConditionValue(event.target.value)}
           placeholder={conditionField === 'systemSignal' ? 'purchase, automation, unread, attachment' : 'Value to match'}
-          className="bg-[var(--app-bg)] border border-[var(--border)] rounded px-2.5 py-1 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none"
+          className="bg-[var(--panel-bg)] border border-[var(--control-border)] rounded-[var(--control-radius)] px-2.5 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none"
         />
         <div className="grid grid-cols-[1fr_1fr_auto] gap-2">
           <select
+            aria-label="Action type"
             value={actionType}
             onChange={(event) => setActionType(event.target.value as MailRuleActionType)}
-            className="bg-[var(--app-bg)] border border-[var(--border)] rounded px-2.5 py-1 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)]"
+            className="bg-[var(--panel-bg)] border border-[var(--control-border)] rounded-[var(--control-radius)] px-2.5 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)]"
           >
             <option value="archive">Archive</option>
             {labelOptions.length > 0 && <option value="applyLabel">Apply label</option>}
@@ -187,9 +193,10 @@ export function MailRulesSettingsSection({ selectedScope }: MailRulesSettingsSec
           </select>
           {actionType === 'applyLabel' || actionType === 'moveToLabel' ? (
             <select
+              aria-label="Target label"
               value={labelId}
               onChange={(event) => setLabelId(event.target.value)}
-              className="bg-[var(--app-bg)] border border-[var(--border)] rounded px-2.5 py-1 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)]"
+              className="bg-[var(--panel-bg)] border border-[var(--control-border)] rounded-[var(--control-radius)] px-2.5 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)]"
             >
               <option value="">Choose label</option>
               {labelOptions.map(label => (
@@ -199,41 +206,44 @@ export function MailRulesSettingsSection({ selectedScope }: MailRulesSettingsSec
           ) : actionType === 'autoReply' ? (
             <input
               type="text"
+              aria-label="Auto-reply type"
               value="Threaded reply"
               disabled
-              className="bg-[var(--app-bg)] border border-[var(--control-border)] rounded px-2.5 py-1 text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)] outline-none disabled:opacity-70"
+              className="bg-[var(--panel-bg)] border border-[var(--control-border)] rounded-[var(--control-radius)] px-2.5 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)] outline-none disabled:opacity-70"
             />
           ) : (
             <input
               type="email"
+              aria-label="Forward to address"
               value={forwardTo}
               onChange={(event) => setForwardTo(event.target.value)}
               disabled={actionType !== 'forward'}
               placeholder={actionType === 'forward' ? 'forward@example.com' : scopeLabel}
-              className="bg-[var(--app-bg)] border border-[var(--border)] rounded px-2.5 py-1 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none disabled:opacity-50"
+              className="bg-[var(--panel-bg)] border border-[var(--control-border)] rounded-[var(--control-radius)] px-2.5 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none disabled:opacity-50"
             />
           )}
           <button
             type="button"
             onClick={addRule}
-            className="px-4 py-1 bg-[var(--accent-fill)] text-[var(--on-accent)] rounded font-medium text-[calc(11px*var(--font-scale))] hover:bg-[var(--accent)]/90"
+            className="px-4 py-1 bg-[var(--accent-fill)] text-[var(--on-accent)] rounded font-medium text-[calc(12px*var(--font-scale))] hover:bg-[var(--accent)]/90"
           >
             Add
           </button>
         </div>
         {actionType === 'autoReply' && (
           <textarea
+            aria-label="Auto-reply body"
             value={replyBody}
             onChange={(event) => setReplyBody(event.target.value)}
             placeholder="Reply body"
             rows={3}
-            className="bg-[var(--app-bg)] border border-[var(--border)] rounded px-2.5 py-1 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none resize-none"
+            className="bg-[var(--panel-bg)] border border-[var(--control-border)] rounded-[var(--control-radius)] px-2.5 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none resize-none"
           />
         )}
       </div>
 
       {scopedRules.length === 0 ? (
-        <div className="bg-[var(--panel-bg)] border border-dashed border-[var(--border)] rounded-md px-3 py-2 text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">
+        <div className="bg-[var(--panel-bg)] border border-dashed border-[var(--border)] rounded-[var(--row-radius)] px-3 py-2 text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">
           No automatic action rules for {scopeLabel}.
         </div>
       ) : (
@@ -242,14 +252,14 @@ export function MailRulesSettingsSection({ selectedScope }: MailRulesSettingsSec
             const mode = mailRuleMode(rule);
             const sendLike = hasSendLikeAction(rule);
             return (
-              <div key={rule.id} className="flex items-center justify-between gap-3 rounded-md border border-[var(--border)] bg-[var(--panel-bg)] px-3 py-2">
-                <div className="min-w-0 flex flex-col gap-0.5 text-[calc(11px*var(--font-scale))]">
+              <div key={rule.id} className="flex items-center justify-between gap-3 rounded-[var(--row-radius)] border border-[var(--border)] bg-[var(--panel-bg)] px-3 py-2">
+                <div className="min-w-0 flex flex-col gap-0.5 text-[calc(12px*var(--font-scale))]">
                   <span className="truncate text-[var(--text-primary)]">{rule.title}</span>
-                  <span className="truncate text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">
+                  <span className="truncate text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">
                     {rule.actions.map(actionLabel).join(', ')} · {scopeLabel}
                   </span>
                   {sendLike && mode === 'active' && (
-                    <span className="text-[calc(11px*var(--font-scale))] text-[var(--warning-solid)]">
+                    <span className="text-[calc(12px*var(--font-scale))] text-[var(--warning-solid)]">
                       Active mode can send mail automatically.
                     </span>
                   )}
@@ -268,7 +278,7 @@ export function MailRulesSettingsSection({ selectedScope }: MailRulesSettingsSec
                       }));
                     }}
                     title={sendLike ? 'Active mode can send mail automatically' : 'Choose whether this rule observes or applies matches'}
-                    className={`rounded border bg-[var(--app-bg)] px-2 py-1 text-[calc(11px*var(--font-scale))] ${
+                    className={`rounded border bg-[var(--app-bg)] px-2 py-1 text-[calc(12px*var(--font-scale))] ${
                       sendLike && mode === 'active'
                         ? 'border-[var(--warning)] text-[var(--warning-solid)]'
                         : 'border-[var(--border)] text-[var(--text-primary)]'

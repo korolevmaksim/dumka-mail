@@ -1,8 +1,7 @@
 import { useId, useState, type ReactNode } from 'react';
-import { CalendarClock, Download, ExternalLink, MailPlus, MapPin, Repeat, Route, Video, X } from 'lucide-react';
+import { CalendarClock, Clock, Download, ExternalLink, MailPlus, MapPin, Repeat, Route, Users, Video, X } from 'lucide-react';
 import type { CalendarAttendeeResponse, CalendarEvent, CalendarEventCreateInput, CalendarEventUpdateInput, CalendarInvite, CalendarListEntry, CalendarMutationScope, CalendarSettings, MailThread } from '../../../shared/types';
 import { CALENDAR_DELETE_SCOPE_OPTIONS, calendarDeleteButtonLabel } from '../../../shared/calendarDeleteCopy';
-import { SETTINGS_SELECT_CLASS } from '../components/settings/SettingsControls';
 import { useAppStore } from '../stores/AppStore';
 import { CalendarEventParticipants } from './CalendarEventParticipants';
 import { CalendarRsvpActions } from './CalendarRsvpActions';
@@ -10,20 +9,33 @@ import { CalendarRelatedMail } from './CalendarRelatedMail';
 import { CalendarEventEditor } from './CalendarEventEditor';
 import { calendarEventTimeZoneNote, calendarEventWhenLabel } from './calendarDateLabels';
 import { calendarEventColor } from './calendarEventColors';
-import { CAL_BUTTON, CAL_DANGER_BUTTON, CAL_DANGER_FILL_BUTTON, CAL_FIELD_LABEL, CAL_LINK, CAL_PRIMARY_BUTTON, CAL_SMALL_ICON_BUTTON } from './calendarUi';
+import {
+  CAL_ACCENT_BUTTON,
+  CAL_BUTTON,
+  CAL_DANGER_BUTTON,
+  CAL_DANGER_FILL_BUTTON,
+  CAL_FIELD_LABEL,
+  CAL_FOCUS,
+  CAL_LINK,
+  CAL_PRIMARY_BUTTON,
+  CAL_SELECT,
+  CAL_SMALL_ICON_BUTTON,
+} from './calendarUi';
 
-const BODY = 'text-[calc(12px*var(--font-scale))]';
-const SMALL = 'text-[calc(11px*var(--font-scale))]';
+const UI_TEXT = 'text-[calc(13px*var(--font-scale))]';
+const READING_TEXT = 'text-[calc(14px*var(--font-scale))] leading-[1.55]';
+const META_TEXT = 'text-[calc(12px*var(--font-scale))]';
+const ACTION_ROW = `flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-[var(--row-radius)] px-2 py-1.5 text-left ${UI_TEXT} font-medium text-[var(--cal-accent-text)] transition-colors hover:bg-[var(--hover-row)] ${CAL_FOCUS}`;
 
 function PanelHeader({ id, title, onClose, children }: { id: string; title: string; onClose: () => void; children?: ReactNode }) {
   return (
-    <div className="flex shrink-0 items-start justify-between gap-2 border-b border-[var(--border)] px-4 py-2.5">
+    <div className="flex shrink-0 items-start justify-between gap-2.5 border-b border-[var(--border)] bg-[var(--panel-bg)] px-4 py-3.5">
       <div className="min-w-0 flex-1">
-        <h2 id={id} className="break-words text-[calc(15px*var(--font-scale))] font-semibold leading-snug text-[var(--text-primary)]">{title}</h2>
+        <h2 id={id} className="dm-calendar-title break-words text-[calc(19px*var(--font-scale))] font-semibold leading-[1.22] text-[var(--text-primary)]">{title}</h2>
         {children}
       </div>
       <button type="button" onClick={onClose} title="Close" aria-label="Close" className={`${CAL_SMALL_ICON_BUTTON} -mr-1 mt-0.5`}>
-        <X aria-hidden="true" className="h-4 w-4" />
+        <X aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
       </button>
     </div>
   );
@@ -31,8 +43,8 @@ function PanelHeader({ id, title, onClose, children }: { id: string; title: stri
 
 function DetailRow({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   return (
-    <div className={`flex min-w-0 items-start gap-2 ${BODY} text-[var(--text-primary)]`}>
-      <span aria-hidden="true" className="mt-[1px] flex h-4 w-4 shrink-0 items-center justify-center text-[var(--text-secondary)]">{icon}</span>
+    <div className={`flex min-w-0 items-start gap-2.5 ${UI_TEXT} text-[var(--text-primary)]`}>
+      <span aria-hidden="true" className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center text-[var(--text-secondary)]">{icon}</span>
       <div className="min-w-0 flex-1">{children}</div>
     </div>
   );
@@ -57,24 +69,39 @@ export function CalendarImportPreview({ preview, calendarId, calendars, isSaving
   const writable = calendars.filter(calendar => calendar.accessRole === 'owner' || calendar.accessRole === 'writer');
   const guests = preview.invite.attendees.length;
   return (
-    <section className="flex h-full min-h-0 flex-col" aria-labelledby={`${id}-title`}>
+    <section className="flex h-full min-h-0 flex-col bg-[var(--panel-bg)]" aria-labelledby={`${id}-title`}>
       <PanelHeader id={`${id}-title`} title={preview.invite.summary || '(no title)'} onClose={onClose}>
-        <p className={`${SMALL} mt-0.5 text-[var(--text-secondary)]`}>Import from {preview.filename}</p>
+        <p className={`${META_TEXT} mt-1 text-[var(--text-secondary)]`}>Import from {preview.filename}</p>
       </PanelHeader>
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3">
-        <DetailRow icon={<CalendarClock className="h-4 w-4" />}>{calendarEventWhenLabel(preview.invite)}</DetailRow>
-        {preview.invite.location && <DetailRow icon={<MapPin className="h-4 w-4" />}><span className="break-words">{preview.invite.location}</span></DetailRow>}
-        {guests > 0 && <p className={`${BODY} text-[var(--text-secondary)]`}>{guests} {guests === 1 ? 'guest' : 'guests'}</p>}
-        {preview.invite.description && <p className={`${BODY} max-h-40 overflow-y-auto whitespace-pre-wrap text-[var(--text-primary)]`}>{preview.invite.description}</p>}
-        <label className="flex flex-col gap-1">
+      <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-4 py-4">
+        <DetailRow icon={<CalendarClock className="h-4 w-4" strokeWidth={1.75} />}>
+          <span className="font-medium tabular-nums">{calendarEventWhenLabel(preview.invite)}</span>
+        </DetailRow>
+        {preview.invite.location && (
+          <DetailRow icon={<MapPin className="h-4 w-4" strokeWidth={1.75} />}>
+            <span className="break-words">{preview.invite.location}</span>
+          </DetailRow>
+        )}
+        {guests > 0 && (
+          <DetailRow icon={<Users className="h-4 w-4" strokeWidth={1.75} />}>
+            <span className="text-[var(--text-secondary)]">{guests} {guests === 1 ? 'guest' : 'guests'}</span>
+          </DetailRow>
+        )}
+        {preview.invite.description && (
+          <div className="border-t border-[var(--border)] pt-3">
+            <h3 className={`${UI_TEXT} mb-1.5 font-semibold text-[var(--text-primary)]`}>Notes</h3>
+            <p className={`${READING_TEXT} max-h-44 overflow-y-auto whitespace-pre-wrap break-words select-text text-[var(--text-primary)]`}>{preview.invite.description}</p>
+          </div>
+        )}
+        <label className="flex flex-col gap-1.5 border-t border-[var(--border)] pt-3">
           <span className={CAL_FIELD_LABEL}>Add to calendar</span>
-          <select value={calendarId} onChange={event => onChangeCalendar(event.target.value)} className={`${SETTINGS_SELECT_CLASS} w-full`}>
+          <select value={calendarId} onChange={event => onChangeCalendar(event.target.value)} className={`${CAL_SELECT} w-full`}>
             {writable.map(calendar => <option key={calendar.id} value={calendar.id}>{calendar.summary}</option>)}
           </select>
         </label>
-        <p className={`${SMALL} text-[var(--text-secondary)]`}>Nothing is added until you press Import. Guests are not emailed.</p>
+        <p className={`${META_TEXT} text-[var(--text-secondary)]`}>Nothing is added until you press Import. Guests are not emailed.</p>
       </div>
-      <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--border)] px-4 py-2.5">
+      <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--border)] bg-[var(--panel-bg)] px-4 py-3">
         <button type="button" onClick={onClose} className={CAL_BUTTON}>Cancel</button>
         <button type="button" disabled={isSaving || writable.length === 0} onClick={onConfirm} className={CAL_PRIMARY_BUTTON}>{isSaving ? 'Importing…' : 'Import'}</button>
       </div>
@@ -127,77 +154,104 @@ export function CalendarEventDetails({
   const location = event.location?.trim() || '';
 
   return (
-    <section className="flex h-full min-h-0 flex-col" aria-labelledby={`${id}-title`}>
+    <section className="flex h-full min-h-0 flex-col bg-[var(--panel-bg)]" aria-labelledby={`${id}-title`}>
       <PanelHeader id={`${id}-title`} title={event.summary || '(no title)'} onClose={onClose}>
-        <p className={`${SMALL} mt-1 flex min-w-0 items-center gap-1.5 text-[var(--text-secondary)]`}>
+        <p className={`${META_TEXT} mt-1.5 flex min-w-0 items-center gap-1.5 text-[var(--text-secondary)]`}>
           <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ backgroundColor: color }} />
           <span className="min-w-0 truncate" title={`${calendar?.summary || 'Calendar'} · ${event.accountId}`}>
             {calendar?.summary ? `${calendar.summary} · ` : ''}{event.accountId}
           </span>
-          {!writable && <span className="shrink-0">· View only</span>}
+          {!writable && (
+            <span className="shrink-0 rounded-[4px] border border-[var(--border)] bg-[var(--rail-bg)] px-1.5 py-0.5 text-[calc(11px*var(--font-scale))] font-medium text-[var(--text-secondary)]">
+              View only
+            </span>
+          )}
         </p>
       </PanelHeader>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3">
-        <DetailRow icon={<CalendarClock className="h-4 w-4" />}>
-          <div>{calendarEventWhenLabel(event)}</div>
-          {timeZoneNote && <div className={`${SMALL} text-[var(--text-secondary)]`}>{timeZoneNote}</div>}
+      <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-4 py-4">
+        <DetailRow icon={<CalendarClock className="h-4 w-4" strokeWidth={1.75} />}>
+          <div className="font-medium tabular-nums">{calendarEventWhenLabel(event)}</div>
+          {timeZoneNote && <div className={`${META_TEXT} mt-0.5 tabular-nums text-[var(--text-secondary)]`}>{timeZoneNote}</div>}
         </DetailRow>
-        {recurring && <DetailRow icon={<Repeat className="h-4 w-4" />}>Repeats</DetailRow>}
+        {recurring && (
+          <DetailRow icon={<Repeat className="h-4 w-4" strokeWidth={1.75} />}>
+            <span>Repeats</span>
+          </DetailRow>
+        )}
         {location && (
-          <DetailRow icon={<MapPin className="h-4 w-4" />}>
+          <DetailRow icon={<MapPin className="h-4 w-4" strokeWidth={1.75} />}>
             {isWebLink(location)
-              ? <a href={location} target="_blank" rel="noreferrer" className={`${CAL_LINK} break-all`}>{location}</a>
-              : <span className="break-words">{location}</span>}
+              ? <a href={location} target="_blank" rel="noreferrer" className={`${CAL_LINK} min-h-0 break-all`}>{location}</a>
+              : <span className="break-words select-text">{location}</span>}
           </DetailRow>
         )}
         {event.conferenceUrl && (
-          <a href={event.conferenceUrl} target="_blank" rel="noreferrer" className={`${CAL_BUTTON} self-start`}>
-            <Video aria-hidden="true" className="h-3.5 w-3.5" />
+          <a href={event.conferenceUrl} target="_blank" rel="noreferrer" className={`${CAL_ACCENT_BUTTON} self-start`}>
+            <Video aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
             Join video call
           </a>
         )}
         {event.status === 'pending' && (
-          <p className={`${SMALL} text-[var(--text-secondary)]`}>Saved here; waiting to reach Google Calendar.</p>
+          <p className={`dm-calendar-callout-warn flex items-center gap-2 px-2.5 py-2 ${META_TEXT} text-[var(--warning-solid)]`}>
+            <Clock aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+            Saved here; waiting to reach Google Calendar.
+          </p>
         )}
 
         {event.selfResponseStatus && (
-          <CalendarRsvpActions currentStatus={event.selfResponseStatus} disabled={isResponding} onRespond={onRespond} />
+          <div className="border-t border-[var(--border)] pt-3">
+            <CalendarRsvpActions currentStatus={event.selfResponseStatus} disabled={isResponding} onRespond={onRespond} />
+          </div>
         )}
 
-        <CalendarEventParticipants event={event} />
+        <div className="border-t border-[var(--border)] pt-3">
+          <CalendarEventParticipants event={event} />
+        </div>
 
         {event.description?.trim() && (
-          <section aria-labelledby={`${id}-notes`}>
-            <h3 id={`${id}-notes`} className={`${BODY} mb-1 font-semibold text-[var(--text-primary)]`}>Notes</h3>
-            <p className={`${BODY} whitespace-pre-wrap break-words text-[var(--text-primary)]`}>{event.description}</p>
+          <section aria-labelledby={`${id}-notes`} className="border-t border-[var(--border)] pt-3">
+            <h3 id={`${id}-notes`} className={`${UI_TEXT} mb-1.5 font-semibold text-[var(--text-primary)]`}>Notes</h3>
+            <p className={`${READING_TEXT} whitespace-pre-wrap break-words select-text text-[var(--text-primary)]`}>{event.description}</p>
           </section>
         )}
 
         <CalendarRelatedMail event={event} threads={threads} onOpen={onOpenThread} />
 
-        <div className="flex flex-col items-start gap-1 border-t border-[var(--border)] pt-2">
+        <div className="flex flex-col gap-0.5 border-t border-[var(--border)] pt-2.5">
           {event.attendees.length > 0 && (
-            <button type="button" onClick={onDraftFollowUp} className={CAL_LINK}><MailPlus aria-hidden="true" className="h-3.5 w-3.5" />Write a follow-up</button>
+            <button type="button" onClick={onDraftFollowUp} className={ACTION_ROW}>
+              <MailPlus aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+              Write a follow-up
+            </button>
           )}
           {writable && !event.isAllDay && travelTimeMinutes > 0 && (
-            <button type="button" onClick={onAddTravel} className={CAL_LINK}><Route aria-hidden="true" className="h-3.5 w-3.5" />Block {travelTimeMinutes} min of travel before</button>
+            <button type="button" onClick={onAddTravel} className={ACTION_ROW}>
+              <Route aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+              Block {travelTimeMinutes} min of travel before
+            </button>
           )}
-          <button type="button" onClick={() => void window.electronAPI.exportCalendarEventIcs(event)} className={CAL_LINK}><Download aria-hidden="true" className="h-3.5 w-3.5" />Save as .ics file</button>
+          <button type="button" onClick={() => void window.electronAPI.exportCalendarEventIcs(event)} className={ACTION_ROW}>
+            <Download aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+            Save as .ics file
+          </button>
           {event.htmlLink && (
-            <a href={event.htmlLink} target="_blank" rel="noreferrer" className={CAL_LINK}><ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />Open in Google Calendar</a>
+            <a href={event.htmlLink} target="_blank" rel="noreferrer" className={ACTION_ROW}>
+              <ExternalLink aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+              Open in Google Calendar
+            </a>
           )}
         </div>
       </div>
 
-      <div className="shrink-0 border-t border-[var(--border)] bg-[var(--panel-bg)] px-4 py-2.5">
+      <div className="shrink-0 border-t border-[var(--border)] bg-[var(--panel-bg)] px-4 py-3">
         {confirmDelete ? (
-          <div className="flex flex-col gap-2" role="group" aria-label="Delete event">
-            <p className={`${BODY} font-medium text-[var(--text-primary)]`}>
+          <div className="dm-calendar-callout-danger flex flex-col gap-2.5 p-3" role="group" aria-label="Delete event">
+            <p className={`${UI_TEXT} font-medium text-[var(--text-primary)]`}>
               Delete this event?{event.attendees.length > 0 ? ' Guests will be told.' : ''}
             </p>
             {recurring && (
-              <select value={deleteScope} onChange={change => setDeleteScope(change.target.value as CalendarMutationScope)} aria-label="Which events to delete" className={`${SETTINGS_SELECT_CLASS} w-full`}>
+              <select value={deleteScope} onChange={change => setDeleteScope(change.target.value as CalendarMutationScope)} aria-label="Which events to delete" className={`${CAL_SELECT} w-full`}>
                 {CALENDAR_DELETE_SCOPE_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
               </select>
             )}

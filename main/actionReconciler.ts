@@ -6,6 +6,7 @@ import type { ActionKind, MailActionLog, MailRuleAction, MailThread } from '../s
 import { createRfcMessageId, resolveActionRfcMessageId } from '../shared/rfcMessageId';
 import { replyDraftPlaceholderValidationMessage } from '../shared/replyPipeline';
 import { isGoogleReauthorizationRequiredError } from './googleAuthState';
+import { parseMailActionPayload } from '../shared/mailActionFeedback';
 import { heldScheduledSendFailure, lateScheduledSendAt } from '../shared/scheduledSend';
 
 export interface ReconcilerDeps {
@@ -70,6 +71,8 @@ export interface ReconcilerDeps {
    * message without its notice. Absent: only the action is saved.
    */
   holdScheduledSend?: (action: MailActionLog, held: { sendAt: string; draft: unknown }) => void;
+  /** Atomically take this Send Later action, or skip a canceled or changed snapshot. */
+  claimScheduledSend?: (action: MailActionLog, hold: boolean) => MailActionLog | null;
   /** After a hold was stored: tell the person now (notification, window). Must not write the hold itself. */
   onScheduledSendHeld?: (action: MailActionLog, held: { sendAt: string; draft: unknown }) => void;
   shouldDeferAccount?: (accountId: string) => boolean;
@@ -211,7 +214,12 @@ export async function reconcilePendingActions(deps: ReconcilerDeps): Promise<voi
     // next start instead of being failed by the stale-`running` recovery
     // without a word to the person. Nothing is sent on this path.
     const lateSince = lateSendCandidate(action, deps, now());
-    if (!lateSince) {
+    const schedule = action.kind === 'send' && action.draftId ? parseMailActionPayload(action.payloadJson) : null;
+    if (deps.claimScheduledSend && typeof schedule?.sendAt === 'string' && schedule.undoSend !== true) {
+      const claimed = deps.claimScheduledSend(action, Boolean(lateSince));
+      if (!claimed) continue;
+      Object.assign(action, claimed);
+    } else if (!lateSince) {
       action.status = 'running';
       deps.actionLog.save(action);
     }

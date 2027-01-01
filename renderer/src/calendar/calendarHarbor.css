@@ -1,0 +1,265 @@
+/* Scoped Harbor visual layer for Calendar surfaces.
+ * Built solely on theme variables from renderer/src/index.css so light/dark,
+ * classic/soft, custom accents, density, and --font-scale remain intact. */
+
+.dm-calendar-workspace,
+.dm-calendar-invite,
+.dm-calendar-form,
+.dm-calendar-popover {
+  --cal-accent-tint: var(--accent-surface, color-mix(in srgb, var(--accent) 13%, transparent));
+  --cal-accent-ring: color-mix(in srgb, var(--accent) 38%, var(--border));
+  --cal-accent-text: var(--accent-solid, var(--accent-ink));
+  --cal-subtle-surface: color-mix(in srgb, var(--rail-bg) 56%, var(--panel-bg));
+  --cal-half-hour-line: color-mix(in srgb, var(--border) 48%, transparent);
+  --cal-warn-bg: color-mix(in srgb, var(--warning) 11%, var(--panel-bg));
+  --cal-warn-border: color-mix(in srgb, var(--warning) 36%, var(--border));
+  --cal-danger-bg: color-mix(in srgb, var(--danger) 10%, var(--panel-bg));
+  --cal-danger-border: color-mix(in srgb, var(--danger) 36%, var(--border));
+  --cal-success-bg: color-mix(in srgb, var(--success) 12%, var(--panel-bg));
+  --cal-success-border: color-mix(in srgb, var(--success) 32%, var(--border));
+  letter-spacing: -0.011em;
+}
+
+[data-theme="dark"] .dm-calendar-workspace,
+[data-theme="dark"] .dm-calendar-invite,
+[data-theme="dark"] .dm-calendar-form,
+[data-theme="dark"] .dm-calendar-popover {
+  --cal-accent-tint: color-mix(in srgb, var(--accent) 22%, var(--panel-bg));
+  --cal-accent-ring: color-mix(in srgb, var(--accent) 46%, var(--border));
+  --cal-subtle-surface: color-mix(in srgb, var(--rail-bg) 70%, var(--panel-bg));
+  --cal-warn-bg: color-mix(in srgb, var(--warning) 16%, var(--panel-bg));
+  --cal-danger-bg: color-mix(in srgb, var(--danger) 16%, var(--panel-bg));
+  --cal-success-bg: color-mix(in srgb, var(--success) 16%, var(--panel-bg));
+}
+
+[data-interface-style="soft"][data-theme="dark"] .dm-calendar-workspace,
+[data-interface-style="soft"][data-theme="dark"] .dm-calendar-invite,
+[data-interface-style="soft"][data-theme="dark"] .dm-calendar-form,
+[data-interface-style="soft"][data-theme="dark"] .dm-calendar-popover {
+  --cal-accent-text: var(--accent-ink, var(--accent-solid));
+}
+
+@layer components {
+  /* Inputs and selects inside calendar editors, inspector, and sidebar.
+     Layered in `components` so Tailwind utilities (`w-auto`, `pl-9`, etc.) win cleanly. */
+  .dm-cal-input,
+  .dm-cal-select,
+  .dm-cal-textarea {
+    width: 100%;
+    min-width: 0;
+    border-radius: var(--control-radius);
+    border: 1px solid var(--control-border);
+    background-color: var(--app-bg);
+    color: var(--text-primary);
+    font-size: calc(13px * var(--font-scale));
+    line-height: 1.35;
+    outline: none;
+    transition: border-color 120ms ease, background-color 120ms ease, box-shadow 120ms ease;
+  }
+
+  .dm-cal-input,
+  .dm-cal-select {
+    min-height: max(34px, calc(var(--settings-control-h) + 4px));
+    padding: 5px 10px;
+  }
+
+  .dm-cal-search-input {
+    padding-left: 34px;
+    padding-right: 32px;
+  }
+
+  .dm-cal-select-inline {
+    width: auto;
+  }
+
+  .dm-cal-textarea {
+    min-height: 76px;
+    padding: 8px 10px;
+    resize: vertical;
+  }
+
+  .dm-cal-input::placeholder,
+  .dm-cal-textarea::placeholder {
+    color: var(--text-tertiary);
+  }
+
+  .dm-cal-input:hover:not(:disabled),
+  .dm-cal-select:hover:not(:disabled),
+  .dm-cal-textarea:hover:not(:disabled) {
+    border-color: var(--strong-border);
+  }
+
+  .dm-cal-input:focus,
+  .dm-cal-input:focus-visible,
+  .dm-cal-select:focus,
+  .dm-cal-select:focus-visible,
+  .dm-cal-textarea:focus,
+  .dm-cal-textarea:focus-visible {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 20%, transparent);
+  }
+
+  .dm-cal-input[aria-invalid="true"],
+  .dm-cal-select[aria-invalid="true"],
+  .dm-cal-textarea[aria-invalid="true"] {
+    border-color: var(--danger-solid);
+  }
+
+  .dm-cal-input:disabled,
+  .dm-cal-select:disabled,
+  .dm-cal-textarea:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  [data-interface-style="soft"] .dm-cal-input,
+  [data-interface-style="soft"] .dm-cal-select,
+  [data-interface-style="soft"] .dm-cal-textarea {
+    background-color: var(--control-bg);
+  }
+
+  /* Segmented switches (6-view switcher and RSVP) */
+  .dm-calendar-segmented {
+    background-color: var(--rail-bg);
+    border-color: var(--border);
+    border-radius: var(--control-radius);
+  }
+
+  /* Calendar header grouped nav cluster */
+  .dm-calendar-nav-group {
+    border: 1px solid var(--border);
+    border-radius: var(--control-radius);
+    background-color: var(--raised-surface);
+  }
+
+  /* Popovers (search results, date picker) */
+  .dm-calendar-popover {
+    border-radius: var(--panel-radius);
+    border: 1px solid var(--strong-border);
+    background-color: var(--panel-bg);
+    box-shadow: var(--overlay-shadow);
+  }
+
+  /* Harbor status/warning/danger strips */
+  .dm-calendar-callout-warn {
+    border-radius: var(--row-radius);
+    border: 1px solid var(--cal-warn-border);
+    background-color: var(--cal-warn-bg);
+  }
+
+  .dm-calendar-callout-danger {
+    border-radius: var(--row-radius);
+    border: 1px solid var(--cal-danger-border);
+    background-color: var(--cal-danger-bg);
+  }
+
+  .dm-calendar-callout-success {
+    border-radius: var(--row-radius);
+    border: 1px solid var(--cal-success-border);
+    background-color: var(--cal-success-bg);
+  }
+
+  /* Invite card inside mail reader */
+  .dm-calendar-invite {
+    border-radius: var(--panel-radius);
+    border: 1px solid var(--border);
+    background-color: var(--raised-surface);
+    box-shadow: inset 3px 0 0 var(--accent-fill);
+  }
+
+  /* Harbor calendar buttons: active/pressed RSVP state */
+  .dm-calendar-btn-pressed {
+    background-color: var(--cal-accent-tint);
+    border-color: var(--cal-accent-ring);
+    color: var(--cal-accent-text);
+  }
+
+  .dm-calendar-btn-pressed:hover:not(:disabled) {
+    background-color: color-mix(in srgb, var(--cal-accent-tint) 82%, var(--hover-row));
+  }
+
+  /* Heading typography */
+  .dm-calendar-title {
+    letter-spacing: -0.025em;
+  }
+
+  .dm-calendar-section-title {
+    letter-spacing: -0.015em;
+  }
+}
+
+/* State-driven selectors */
+.dm-calendar-view-button[aria-pressed="true"] {
+  background-color: var(--cal-accent-tint);
+  color: var(--cal-accent-text);
+  box-shadow: inset 0 0 0 1px var(--cal-accent-ring);
+}
+
+/* Selected sidebar rows (Up next) — Harbor left accent rail */
+.dm-calendar-sidebar-row[aria-current="true"] {
+  background-color: var(--selected-row);
+  box-shadow: inset 3px 0 0 var(--accent-fill);
+}
+
+/* Event chips and blocks across Month, Day, Week, Agenda */
+.dm-calendar-event {
+  transition: filter 120ms ease, box-shadow 120ms ease;
+}
+
+.dm-calendar-event:hover {
+  filter: saturate(1.06);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 16%, transparent);
+}
+
+.dm-calendar-event[aria-current="true"]:hover {
+  filter: saturate(1.08);
+}
+
+.dm-calendar-event[data-declined="true"] {
+  opacity: 0.72;
+}
+
+/* Month drag target */
+.dm-calendar-month-cell[data-drag-over="true"] {
+  background-color: var(--cal-accent-tint);
+  box-shadow: inset 0 0 0 1.5px var(--cal-accent-ring);
+}
+
+/* Scoped Harbor alignment for RecipientField inside CalendarParticipantPicker */
+.dm-calendar-participant-picker > div {
+  border-radius: var(--control-radius);
+  border-color: var(--control-border);
+  background-color: var(--app-bg);
+  padding: 6px 10px;
+  font-size: calc(13px * var(--font-scale));
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.dm-calendar-participant-picker > div:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+.dm-calendar-participant-picker > div > span:first-child {
+  font-size: calc(12px * var(--font-scale));
+  font-weight: 500;
+  color: var(--text-secondary);
+  margin-bottom: 4px;
+}
+
+.dm-calendar-participant-picker input[role="combobox"] {
+  font-size: calc(13px * var(--font-scale));
+}
+
+.dm-calendar-participant-picker .min-w-\[220px\] {
+  min-width: 130px;
+}
+
+.dm-calendar-participant-picker [role="listbox"] {
+  border-radius: var(--panel-radius);
+  box-shadow: var(--overlay-shadow);
+}
+
+[data-interface-style="soft"] .dm-calendar-participant-picker > div {
+  background-color: var(--control-bg);
+}

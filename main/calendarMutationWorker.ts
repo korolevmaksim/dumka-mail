@@ -1,7 +1,8 @@
 import crypto from 'crypto';
 import type { BrowserWindow } from 'electron';
 import type { CalendarEvent, CalendarEventCreateInput, CalendarEventDeleteOptions, CalendarEventUpdateInput, MailActionLog } from '../shared/types';
-import { ActionLogRepo, CalendarEventsRepo, CalendarMutationsRepo, type CalendarMutationRecord } from './database';
+import { ActionLogRepo, CalendarEventsRepo, CalendarMutationsRepo, getDatabase, type CalendarMutationRecord } from './database';
+import { runWriteTransaction } from './sqliteWriteGuard';
 import { isRetryableRemoteError } from './actionReconciler';
 import { googleAuthState } from './googleAuthState';
 import { GoogleWorkspaceService } from './googleWorkspace';
@@ -123,14 +124,36 @@ function rollbackMutation(mutation: CalendarMutationRecord) {
 }
 
 let running = false;
+let replayingId: string | null = null;
+
+// Local IDs never reach Google. Reject a stale renderer snapshot or an upload
+// already in progress instead of reporting a successful delete for a 404.
+export function cancelCalendarCreation(accountId: string, calendarId: string, eventId: string, expectedUpdatedAt?: string) {
+  runWriteTransaction(getDatabase(), () => {
+    const creation = CalendarMutationsRepo.list().find(row => row.accountId === accountId
+      && row.calendarId === calendarId && row.kind === 'create' && row.eventId === eventId);
+    const event = CalendarEventsRepo.get(accountId, calendarId, eventId);
+    if (!creation || !event || creation.id === replayingId
+      || (expectedUpdatedAt !== undefined && expectedUpdatedAt !== event.updatedAt)) {
+      throw new Error('The calendar event changed or is syncing. Refresh Calendar and try again.');
+    }
+    CalendarMutationsRepo.delete(creation.id);
+    finishAction(creation.id, 'completed');
+    CalendarEventsRepo.delete(accountId, calendarId, eventId);
+  });
+}
 
 export async function reconcileCalendarMutations(getWindow: () => BrowserWindow | null): Promise<void> {
   if (running) return;
   running = true;
   try {
-    for (const mutation of CalendarMutationsRepo.list()) {
+    for (const { id } of CalendarMutationsRepo.list()) {
+      // Another creation can be cancelled while the previous call is awaiting Google.
+      const mutation = CalendarMutationsRepo.get(id);
+      if (!mutation) continue;
       if (googleAuthState.requiresReauthorization(mutation.accountId)) continue;
       try {
+        replayingId = mutation.id;
         await replayMutation(mutation);
         CalendarMutationsRepo.delete(mutation.id);
         finishAction(mutation.id, 'completed');
@@ -148,6 +171,8 @@ export async function reconcileCalendarMutations(getWindow: () => BrowserWindow 
         CalendarMutationsRepo.delete(mutation.id);
         finishAction(mutation.id, 'failed', error instanceof Error ? error.message : String(error));
         getWindow()?.webContents.send('api:calendarChanged', { accountId: mutation.accountId });
+      } finally {
+        replayingId = null;
       }
     }
   } finally {

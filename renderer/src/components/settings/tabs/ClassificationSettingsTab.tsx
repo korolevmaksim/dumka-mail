@@ -6,6 +6,7 @@ import type { MailTextRuleField, TabCategory } from '../../../../../shared/types
 import { ruleValues } from '../../../../../shared/classificationRules';
 import { MailRulesSettingsSection } from './MailRulesSettingsSection';
 import { ClassificationRuleEditor } from './ClassificationRuleEditor';
+import { SettingsPage } from './SettingsPageParts';
 import {
   GLOBAL_CLASSIFICATION_SCOPE,
   accountDetail,
@@ -167,7 +168,7 @@ export function ClassificationSettingsTab() {
   };
 
   return (
-    <div className="flex flex-col gap-5 max-w-[600px] select-text">
+    <>
       {/* Delete Confirmation Modal */}
       {categoryToDelete && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-[999] fade-in select-none">
@@ -177,11 +178,11 @@ export function ClassificationSettingsTab() {
             aria-modal="true"
             aria-labelledby="delete-category-title"
             aria-describedby="delete-category-description"
-            className="dm-overlay bg-[var(--panel-bg)] border border-[var(--border)] rounded-xl shadow-2xl p-5 max-w-[340px] w-full flex flex-col gap-4 scale-up-in select-text"
+            className="dm-overlay bg-[var(--panel-bg)] border border-[var(--border)] rounded-[var(--panel-radius)] shadow-2xl p-5 max-w-[340px] w-full flex flex-col gap-4 scale-up-in select-text"
           >
             <div className="flex flex-col gap-1.5">
               <span id="delete-category-title" className="text-[calc(13px*var(--font-scale))] font-semibold text-[var(--text-primary)]">Delete Custom Tab?</span>
-              <p id="delete-category-description" className="text-[calc(10.5px*var(--font-scale))] text-[var(--text-secondary)] leading-relaxed">
+              <p id="delete-category-description" className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)] leading-relaxed">
                 Are you sure you want to delete the tab <strong className="text-[var(--text-primary)]">“{categoryToDelete.displayName}”</strong>?
                 Any classification rules targeting this tab will be automatically routed to <strong className="text-[var(--text-primary)]">Other</strong>.
               </p>
@@ -191,7 +192,7 @@ export function ClassificationSettingsTab() {
                 ref={deleteCancelRef}
                 type="button"
                 onClick={() => setCategoryToDelete(null)}
-                className="px-3 py-1.5 border border-[var(--border)] hover:bg-[var(--border)]/20 text-[var(--text-secondary)] rounded-lg font-medium text-[calc(11px*var(--font-scale))] cursor-pointer transition-colors"
+                className="px-3 py-1.5 border border-[var(--border)] hover:bg-[var(--hover-row)] text-[var(--text-secondary)] rounded-[var(--control-radius)] font-medium text-[calc(12px*var(--font-scale))] cursor-pointer transition-colors"
               >
                 Cancel
               </button>
@@ -202,7 +203,7 @@ export function ClassificationSettingsTab() {
                   setCategoryToDelete(null);
                   emitToast({ type: 'success', message: `Deleted tab “${categoryToDelete.displayName}”` });
                 }}
-                className="px-3 py-1.5 bg-[var(--danger-fill)] text-[var(--on-accent)] hover:bg-[var(--danger)]/90 rounded-lg font-semibold text-[calc(11px*var(--font-scale))] cursor-pointer transition-colors"
+                className="px-3 py-1.5 bg-[var(--danger-fill)] text-[var(--on-accent)] hover:opacity-90 rounded-[var(--control-radius)] font-semibold text-[calc(12px*var(--font-scale))] cursor-pointer transition-colors"
               >
                 Delete
               </button>
@@ -220,16 +221,16 @@ export function ClassificationSettingsTab() {
             aria-modal="true"
             aria-labelledby="edit-category-title"
             aria-describedby="edit-category-description"
-            className="dm-overlay bg-[var(--panel-bg)] border border-[var(--border)] rounded-xl shadow-2xl p-5 max-w-[360px] w-full flex flex-col gap-4 scale-up-in select-text"
+            className="dm-overlay bg-[var(--panel-bg)] border border-[var(--border)] rounded-[var(--panel-radius)] shadow-2xl p-5 max-w-[360px] w-full flex flex-col gap-4 scale-up-in select-text"
           >
             <div className="flex flex-col gap-1">
               <span id="edit-category-title" className="text-[calc(13px*var(--font-scale))] font-semibold text-[var(--text-primary)]">Edit Tab Category</span>
-              <p id="edit-category-description" className="text-[calc(10.5px*var(--font-scale))] text-[var(--text-secondary)]">Modify settings for the selected tab category.</p>
+              <p id="edit-category-description" className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">Modify settings for the selected tab category.</p>
             </div>
 
             <div className="flex flex-col gap-3">
               <div className="flex flex-col gap-1">
-                <label htmlFor="edit-category-name" className="text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">Tab Name:</label>
+                <label htmlFor="edit-category-name" className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">Tab Name:</label>
                 <input
                   ref={editNameInputRef}
                   id="edit-category-name"
@@ -237,17 +238,17 @@ export function ClassificationSettingsTab() {
                   value={categoryToEdit.displayName}
                   onChange={(e) => setCategoryToEdit({ ...categoryToEdit, displayName: e.target.value })}
                   placeholder="e.g. Work, Github, Family"
-                  className="bg-[var(--app-bg)] border border-[var(--border)] rounded px-2.5 py-1 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none w-full h-[26px]"
+                  className="bg-[var(--panel-bg)] border border-[var(--control-border)] rounded-[var(--control-radius)] px-2.5 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none w-full h-[26px]"
                 />
               </div>
 
               <div className="flex flex-col gap-1">
-                <label htmlFor="edit-category-color" className="text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">Color:</label>
+                <label htmlFor="edit-category-color" className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">Color:</label>
                 <select
                   id="edit-category-color"
                   value={categoryToEdit.colorHex || '#8b5cf6'}
                   onChange={(e) => setCategoryToEdit({ ...categoryToEdit, colorHex: e.target.value })}
-                  className="bg-[var(--app-bg)] border border-[var(--border)] rounded px-2 py-1 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none cursor-pointer w-full h-[26px]"
+                  className="bg-[var(--panel-bg)] border border-[var(--control-border)] rounded-[var(--control-radius)] px-2 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none cursor-pointer w-full h-[26px]"
                 >
                   <option value="#8b5cf6">Purple</option>
                   <option value="#10b981">Green</option>
@@ -261,12 +262,12 @@ export function ClassificationSettingsTab() {
 
               {!categoryToEdit.isSystem && (
                 <div className="flex flex-col gap-1">
-                  <label htmlFor="edit-category-account" className="text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">Scope:</label>
+                  <label htmlFor="edit-category-account" className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">Scope:</label>
                   <select
                     id="edit-category-account"
                     value={normalizeClassificationScope(categoryToEdit.accountId)}
                     onChange={(e) => setCategoryToEdit({ ...categoryToEdit, accountId: normalizeClassificationScope(e.target.value) })}
-                    className="bg-[var(--app-bg)] border border-[var(--border)] rounded px-2 py-1 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none cursor-pointer w-full h-[26px]"
+                    className="bg-[var(--panel-bg)] border border-[var(--control-border)] rounded-[var(--control-radius)] px-2 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none cursor-pointer w-full h-[26px]"
                   >
                     <option value={GLOBAL_CLASSIFICATION_SCOPE}>Global</option>
                     {store.accounts.map(acc => (
@@ -281,7 +282,7 @@ export function ClassificationSettingsTab() {
               <button
                 type="button"
                 onClick={() => setCategoryToEdit(null)}
-                className="px-3 py-1.5 border border-[var(--border)] hover:bg-[var(--border)]/20 text-[var(--text-secondary)] rounded-lg font-medium text-[calc(11px*var(--font-scale))] cursor-pointer transition-colors"
+                className="px-3 py-1.5 border border-[var(--border)] hover:bg-[var(--hover-row)] text-[var(--text-secondary)] rounded-[var(--control-radius)] font-medium text-[calc(12px*var(--font-scale))] cursor-pointer transition-colors"
               >
                 Cancel
               </button>
@@ -298,7 +299,7 @@ export function ClassificationSettingsTab() {
                   setCategoryToEdit(null);
                   emitToast({ type: 'success', message: `Saved changes to “${categoryToEdit.displayName}”` });
                 }}
-                className="px-3 py-1.5 bg-[var(--accent-fill)] text-[var(--on-accent)] hover:bg-[var(--accent)]/90 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg font-semibold text-[calc(11px*var(--font-scale))] cursor-pointer transition-colors"
+                className="px-3 py-1.5 bg-[var(--accent-fill)] text-[var(--on-accent)] hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed rounded-[var(--control-radius)] font-semibold text-[calc(12px*var(--font-scale))] cursor-pointer transition-colors"
               >
                 Save
               </button>
@@ -307,14 +308,14 @@ export function ClassificationSettingsTab() {
         </div>
       )}
 
-      <div>
-        <h2 className="text-[calc(14px*var(--font-scale))] font-semibold text-[var(--text-primary)] mb-1">Classification Rules</h2>
-        <p className="text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">Create custom routing rules to sort mail based on headers or domains.</p>
-      </div>
-
+      <SettingsPage
+        pageKey="classification"
+        title="Classification Rules"
+        description="Create custom routing rules to sort mail based on headers or domains."
+      >
       <div className="flex flex-col gap-1.5">
-        <span className="text-[calc(11px*var(--font-scale))] font-semibold uppercase tracking-[0.08em] text-[var(--text-secondary)]">Scope</span>
-        <div className="flex gap-1.5 overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--rail-bg)] p-1">
+        <span className="text-[calc(12px*var(--font-scale))] font-semibold uppercase tracking-[0.08em] text-[var(--text-secondary)]">Scope</span>
+        <div className="flex gap-1.5 overflow-x-auto rounded-[var(--panel-radius)] border border-[var(--border)] bg-[var(--rail-bg)] p-1">
           {scopeOptions.map(option => {
             const active = option.id === normalizedSelectedScope;
             return (
@@ -327,7 +328,7 @@ export function ClassificationSettingsTab() {
                   setSelectedScope(option.id);
                 }}
                 title={option.detail ? `${option.label} · ${option.detail}` : option.label}
-                className={`min-w-[116px] max-w-[190px] h-[34px] px-2.5 rounded-md flex items-center gap-2 text-left shrink-0 transition-colors ${
+                className={`min-w-[116px] max-w-[190px] h-[34px] px-2.5 rounded-[var(--row-radius)] flex items-center gap-2 text-left shrink-0 transition-colors ${
                   active
                     ? 'bg-[var(--accent-fill)] text-[var(--on-accent)] shadow-sm'
                     : 'bg-[var(--panel-bg)] text-[var(--text-primary)] hover:bg-[var(--border)]/20'
@@ -338,9 +339,9 @@ export function ClassificationSettingsTab() {
                   style={option.colorHex ? { backgroundColor: option.colorHex } : undefined}
                 />
                 <span className="min-w-0 flex flex-col leading-tight">
-                  <span className="truncate text-[calc(11px*var(--font-scale))] font-semibold">{option.label}</span>
+                  <span className="truncate text-[calc(12px*var(--font-scale))] font-semibold">{option.label}</span>
                   {option.detail && (
-                    <span className={`truncate text-[calc(8px*var(--font-scale))] ${active ? 'text-white/75' : 'text-[var(--text-secondary)]'}`}>{option.detail}</span>
+                    <span className={`truncate text-[calc(12px*var(--font-scale))] ${active ? 'text-[var(--on-accent)]/75' : 'text-[var(--text-secondary)]'}`}>{option.detail}</span>
                   )}
                 </span>
               </button>
@@ -350,28 +351,28 @@ export function ClassificationSettingsTab() {
       </div>
 
       {/* Manage Inbox Tabs */}
-      <div className="border border-[var(--border)] rounded-lg p-4 bg-[var(--rail-bg)] flex flex-col gap-3">
-        <span className="text-[calc(11px*var(--font-scale))] font-semibold text-[var(--text-primary)]">Manage Inbox Tabs</span>
-        <div className="flex flex-col gap-2 p-3 bg-[var(--panel-bg)] border border-[var(--border)] rounded-md">
+      <div className="border border-[var(--border)] rounded-[var(--panel-radius)] p-4 bg-[var(--rail-bg)] flex flex-col gap-3">
+        <span className="text-[calc(12px*var(--font-scale))] font-semibold text-[var(--text-primary)]">Manage Inbox Tabs</span>
+        <div className="flex flex-col gap-2 p-3 bg-[var(--panel-bg)] border border-[var(--border)] rounded-[var(--row-radius)]">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[calc(11px*var(--font-scale))] font-semibold text-[var(--text-primary)]">Create Custom Tab</span>
-            <span className="text-[calc(8px*var(--font-scale))] text-[var(--text-secondary)] truncate max-w-[260px]">{selectedScopeLabel}</span>
+            <span className="text-[calc(12px*var(--font-scale))] font-semibold text-[var(--text-primary)]">Create Custom Tab</span>
+            <span className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)] truncate max-w-[260px]">{selectedScopeLabel}</span>
           </div>
           <div className="flex gap-2.5 items-end flex-wrap sm:flex-nowrap w-full">
             <div className="flex-1 min-w-[140px] flex flex-col gap-1">
-              <span className="text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">Tab Name:</span>
+              <label htmlFor="new-tab-name-pref" className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">Tab Name:</label>
               <input
                 id="new-tab-name-pref"
                 type="text"
                 placeholder="e.g. Work, Github, Family"
-                className="bg-[var(--app-bg)] border border-[var(--control-border)] rounded px-2.5 py-1 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none w-full h-[26px]"
+                className="bg-[var(--panel-bg)] border border-[var(--control-border)] rounded-[var(--control-radius)] px-2.5 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none w-full h-[26px]"
               />
             </div>
             <div className="w-[100px] flex flex-col gap-1 shrink-0">
-              <span className="text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">Color:</span>
+              <label htmlFor="new-tab-color-pref" className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">Color:</label>
               <select
                 id="new-tab-color-pref"
-                className="bg-[var(--app-bg)] border border-[var(--control-border)] rounded px-2 py-1 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none cursor-pointer w-full h-[26px]"
+                className="bg-[var(--panel-bg)] border border-[var(--control-border)] rounded-[var(--control-radius)] px-2 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none cursor-pointer w-full h-[26px]"
               >
                 <option value="#8b5cf6">Purple</option>
                 <option value="#10b981">Green</option>
@@ -391,7 +392,7 @@ export function ClassificationSettingsTab() {
                 store.addTabCategory(nameEl.value.trim(), colorEl.value, normalizedSelectedScope);
                 nameEl.value = '';
               }}
-              className="px-3.5 py-1 bg-[var(--accent-fill)] text-[var(--on-accent)] rounded font-medium text-[calc(11px*var(--font-scale))] cursor-pointer hover:bg-[var(--accent)]/90 transition-colors h-[26px] shrink-0"
+              className="px-3.5 py-1 bg-[var(--accent-fill)] text-[var(--on-accent)] rounded font-medium text-[calc(12px*var(--font-scale))] cursor-pointer hover:bg-[var(--accent)]/90 transition-colors h-[26px] shrink-0"
             >
               Add
             </button>
@@ -401,7 +402,7 @@ export function ClassificationSettingsTab() {
         {/* Draggable tab list */}
         <div className="flex flex-col gap-1.5 mt-1.5">
           {visibleCategories.length === 0 ? (
-            <div className="bg-[var(--panel-bg)] border border-dashed border-[var(--border)] rounded px-3 py-2 text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">
+            <div className="bg-[var(--panel-bg)] border border-dashed border-[var(--border)] rounded px-3 py-2 text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">
               No custom tabs for {selectedScopeLabel}.
             </div>
           ) : visibleCategories.map((category) => (
@@ -428,12 +429,12 @@ export function ClassificationSettingsTab() {
                 ) : (
                   <span className="w-2 h-2 rounded-full border border-[var(--border)] bg-[var(--app-bg)]" />
                 )}
-                <span className="text-[calc(11px*var(--font-scale))] font-medium text-[var(--text-primary)] flex items-center gap-1.5 flex-wrap">
+                <span className="text-[calc(12px*var(--font-scale))] font-medium text-[var(--text-primary)] flex items-center gap-1.5 flex-wrap">
                   <span>{category.displayName}</span>
                   {category.isSystem ? (
-                    <span className="text-[calc(8px*var(--font-scale))] opacity-40 uppercase">(System)</span>
+                    <span className="text-[calc(12px*var(--font-scale))] opacity-40 uppercase">(System)</span>
                   ) : (
-                    <span className="text-[calc(8px*var(--font-scale))] text-[var(--text-secondary)] opacity-80">
+                    <span className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)] opacity-80">
                       • <strong>{scopeDisplayLabel(categoryScope(category), store.accounts, { compactGlobal: true })}</strong>
                     </span>
                   )}
@@ -442,20 +443,20 @@ export function ClassificationSettingsTab() {
 
               <div className="flex items-center gap-3">
                 <label className="flex items-center gap-1.5 cursor-pointer">
-                  <span className="text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">{category.active ? 'Visible' : 'Hidden'}</span>
+                  <span className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">{category.active ? 'Visible' : 'Hidden'}</span>
                   <input
                     type="checkbox"
                     checked={category.active}
                     disabled={category.id === 'other'}
                     onChange={(e) => store.toggleTabCategory(category.id, e.target.checked)}
-                    className="w-3.5 h-3.5 text-[var(--accent-ink)] bg-[var(--app-bg)] border border-[var(--border)] rounded cursor-pointer accent-[var(--accent)]"
+                    className="w-3.5 h-3.5 text-[var(--accent-solid)] bg-[var(--app-bg)] border border-[var(--border)] rounded cursor-pointer accent-[var(--accent-solid)]"
                   />
                 </label>
                 <button
                   type="button"
                   onClick={() => setCategoryToEdit(category)}
                   aria-label={`Edit ${category.displayName} tab category`}
-                  className="p-1 rounded text-[var(--text-secondary)] hover:text-[var(--accent-ink)] cursor-pointer"
+                  className="p-1 rounded text-[var(--text-secondary)] hover:text-[var(--accent-solid)] cursor-pointer"
                 >
                   <Pencil className="w-3.5 h-3.5" />
                 </button>
@@ -490,9 +491,9 @@ export function ClassificationSettingsTab() {
 
       {/* Custom Rules list */}
       <div className="flex flex-col gap-2">
-        <span className="text-[calc(11px*var(--font-scale))] font-semibold text-[var(--text-primary)]">Configured Rules ({visibleRules.length})</span>
+        <span className="text-[calc(12px*var(--font-scale))] font-semibold text-[var(--text-primary)]">Configured Rules ({visibleRules.length})</span>
         {visibleRules.length === 0 ? (
-          <div className="bg-[var(--rail-bg)] border border-dashed border-[var(--border)] rounded-md px-3 py-2 text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">
+          <div className="bg-[var(--rail-bg)] border border-dashed border-[var(--border)] rounded-[var(--row-radius)] px-3 py-2 text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">
             No rules for {selectedScopeLabel}.
           </div>
         ) : visibleRules.map(rule => {
@@ -501,7 +502,7 @@ export function ClassificationSettingsTab() {
           return (
             <div
               key={rule.id}
-              className={`flex justify-between items-start gap-3 border rounded-md px-3 py-2 ${
+              className={`flex justify-between items-start gap-3 border rounded-[var(--row-radius)] px-3 py-2 ${
                 isEditing
                   ? 'border-[var(--accent)] bg-[var(--accent)]/[0.04]'
                   : 'border-[var(--border)] bg-[var(--rail-bg)]'
@@ -513,9 +514,9 @@ export function ClassificationSettingsTab() {
                   checked={rule.active}
                   aria-label={`${rule.active ? 'Disable' : 'Enable'} classification rule`}
                   onChange={(e) => store.updateCustomClassifierRule(rule.id, { active: e.target.checked })}
-                  className="mt-0.5 w-3.5 h-3.5 shrink-0 text-[var(--accent-ink)] bg-[var(--app-bg)] border border-[var(--border)] rounded cursor-pointer accent-[var(--accent)]"
+                  className="mt-0.5 w-3.5 h-3.5 shrink-0 text-[var(--accent-solid)] bg-[var(--app-bg)] border border-[var(--border)] rounded cursor-pointer accent-[var(--accent-solid)]"
                 />
-                <div className="flex min-w-0 flex-col gap-1 text-[calc(11px*var(--font-scale))]">
+                <div className="flex min-w-0 flex-col gap-1 text-[calc(12px*var(--font-scale))]">
                   <span>
                     If <strong>{CLASSIFICATION_FIELD_LABELS[rule.field]}</strong> {rule.condition}{values.length > 1 ? ' any of' : ''}
                   </span>
@@ -523,14 +524,14 @@ export function ClassificationSettingsTab() {
                     {values.map(value => (
                       <span
                         key={value.toLowerCase()}
-                        className="max-w-full truncate rounded border border-[var(--border)] bg-[var(--app-bg)] px-1.5 py-0.5 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)]"
+                        className="max-w-full truncate rounded border border-[var(--border)] bg-[var(--app-bg)] px-1.5 py-0.5 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)]"
                         title={value}
                       >
                         {value}
                       </span>
                     ))}
                   </div>
-                  <span className="text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)] flex items-center gap-1.5">
+                  <span className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)] flex items-center gap-1.5">
                     <span>Route: <strong>{categoryRouteLabel(rule.targetCategory, store.tabCategories, store.accounts)}</strong></span>
                     <span>•</span>
                     <span>Scope: <strong>{scopeDisplayLabel(normalizeClassificationScope(rule.accountId), store.accounts, { compactGlobal: true })}</strong></span>
@@ -542,7 +543,7 @@ export function ClassificationSettingsTab() {
                   type="button"
                   onClick={() => setEditingRuleId(rule.id)}
                   aria-label={`Edit classification rule for ${values.join(', ')}`}
-                  className="p-1 rounded hover:bg-[var(--hover-row)] text-[var(--text-secondary)] hover:text-[var(--accent-ink)] cursor-pointer"
+                  className="p-1 rounded hover:bg-[var(--hover-row)] text-[var(--text-secondary)] hover:text-[var(--accent-solid)] cursor-pointer"
                 >
                   <Pencil className="w-3.5 h-3.5" />
                 </button>
@@ -564,6 +565,7 @@ export function ClassificationSettingsTab() {
       </div>
 
       <MailRulesSettingsSection selectedScope={normalizedSelectedScope} />
-    </div>
+      </SettingsPage>
+    </>
   );
 }

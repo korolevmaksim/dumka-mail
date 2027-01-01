@@ -4,6 +4,8 @@ Dumka Mail is a local-first desktop Gmail client built with Electron, React, Typ
 
 The app syncs Gmail metadata and messages into a local SQLite cache, applies mailbox actions optimistically, sorts the inbox into decision sections, and uses optional AI providers to refine that sorting, summarize long threads, and prepare reply drafts. Provider keys and OAuth refresh tokens are stored outside the repository and outside the bundled app.
 
+The [Harbor workspace guide](./docs/HARBOR.md) covers search-linked files, source excerpts, guided replies, calendar holds, Ask Dumka and scheduled send cancellation.
+
 ![Dumka Mail inbox (earlier layout)](./docs/media/dumka-inbox.png)
 
 > The public product images use reserved `.example` addresses and fully synthetic mail, calendar, and account data. They were captured before the decision-sections redesign: the split-inbox tabs, the Today and Privacy & Cleanup screens, and the docked AI panel they show are no longer in the app.

@@ -486,7 +486,10 @@ export const GoogleWorkspaceService = {
       `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(targetEventId)}?sendUpdates=${options.sendUpdates || 'all'}`,
       {
         method: 'DELETE',
-        headers: { 'Authorization': `Bearer ${accessToken}` }
+        headers: {
+          'Authorization': `Bearer ${accessToken}`,
+          ...(options.etag && scope === 'single' ? { 'If-Match': options.etag } : {}),
+        },
       }
     );
 

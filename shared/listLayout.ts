@@ -12,7 +12,7 @@ export const LIST_WIDTH_KEY_STEP = 24;
 /** Widths used until the divider is moved (and again after a double-click resets it). */
 export const DEFAULT_LIST_WIDTH: Record<ListWidthMode, string> = {
   home: 'clamp(380px, 43vw, 680px)',
-  reading: 'clamp(320px, 30.5vw, 480px)',
+  reading: 'clamp(350px, 36vw, 572px)',
 };
 
 /** Keeps a chosen width usable in the space the list and reading area share. */

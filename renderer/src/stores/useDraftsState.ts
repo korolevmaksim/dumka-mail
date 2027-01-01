@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Account, MailThread, MailMessage, Draft, AppSettings, MailActionExecutionResult, MailActionLog } from '../../../shared/types';
+import { SCHEDULED_SEND_CANCELLED, type ScheduledSendTarget } from '../../../shared/scheduledSend';
 import { formatDateTime } from '../../../shared/dateFormat';
 import { startReply as buildReplySeed, startForward as buildForwardSeed, replySubject, validateDraft } from '../../../shared/compose';
 import { buildInitialDraftBodyWithSignature, buildWrittenReplyDraftBody, compileDraftBodyHtml, htmlFragmentToPlainText } from '../../../shared/draftHtml';
@@ -114,7 +115,7 @@ export function useDraftsState({
     }
     setDraftSaveStatus('saving');
     try {
-      await window.electronAPI.saveDraft(draft);
+      await window.electronAPI.saveDraft(draft, draft.sendAt && reason !== 'send' ? 'editScheduled' : undefined);
       if (pendingWriteRef.current && pendingWriteRef.current.id === draft.id
         && pendingWriteRef.current.updatedAt !== draft.updatedAt) {
         return true;
@@ -204,24 +205,27 @@ export function useDraftsState({
 
   const getActiveDraft = useCallback(() => activeDraftRef.current, []);
 
+  // With draft restoration disabled, a canceled Send Later still belongs
+  // in Drafts for this session. Do not expose unrelated persisted drafts.
+  const returnedDrafts = useRef(new Set<string>());
+  const draftLoad = useRef(0);
   const loadDrafts = useCallback(async () => {
-    if (!settings.general.keepDraftsAcrossLaunches) {
+    const generation = ++draftLoad.current;
+    if (!activeAccount || (!keepDraftsAcrossLaunches && !returnedDrafts.current.size)) {
       setDraftsList([]);
       return;
     }
-    if (!activeAccount) return;
-    if (activeAccount.id === 'unified') {
-      const allDrafts: Draft[] = [];
-      for (const acc of accounts) {
-        const list = await window.electronAPI.listDrafts(acc.email);
-        allDrafts.push(...list);
-      }
-      setDraftsList(allDrafts);
-    } else {
-      const list = await window.electronAPI.listDrafts(activeAccount.email);
-      setDraftsList(list);
+    const ids = activeAccount.id === 'unified' ? accounts.map(account => account.email) : [activeAccount.email];
+    const drafts: Draft[] = [];
+    for (const id of ids) {
+      const list = await window.electronAPI.listDrafts(id);
+      if (generation !== draftLoad.current) return;
+      drafts.push(...list.filter(item => item.accountId === id && (keepDraftsAcrossLaunches || returnedDrafts.current.has(item.id))));
     }
-  }, [activeAccount, accounts, settings.general.keepDraftsAcrossLaunches]);
+    setDraftsList(drafts);
+  }, [activeAccount, accounts, keepDraftsAcrossLaunches]);
+  const reloadDrafts = useRef(loadDrafts);
+  reloadDrafts.current = loadDrafts;
 
   useEffect(() => {
     loadDrafts();
@@ -245,13 +249,14 @@ export function useDraftsState({
       for (const email of accountEmails) {
         const drafts = await window.electronAPI.listDrafts(email);
         for (const draft of drafts) {
-          if (deletedDraftIds.has(draft.id)) continue;
+          if (cancelled) return;
+          if (draft.sendAt || returnedDrafts.current.has(draft.id) || deletedDraftIds.has(draft.id)) continue;
           deletedDraftIds.add(draft.id);
           await window.electronAPI.deleteDraft(draft.id);
         }
       }
 
-      if (!cancelled) setDraftsList([]);
+      if (!cancelled && returnedDrafts.current.size === 0) setDraftsList([]);
     };
 
     purgePersistedDrafts().catch(e => {
@@ -923,11 +928,55 @@ export function useDraftsState({
     }
   };
 
+  const cancelScheduledSend = async (target: ScheduledSendTarget): Promise<boolean> => {
+    const inScope = activeAccount?.id === 'unified'
+      ? accounts.some(account => account.email === target.accountId)
+      : activeAccount?.email === target.accountId;
+    if (!inScope || discardTimersRef.current.has(target.draftId)) {
+      emitToast({ type: 'warning', message: 'This draft is no longer available here.' });
+      return false;
+    }
+    const editor = activeDraftRef.current;
+    if (editor?.id === target.draftId && (editor.accountId !== target.accountId
+      || editor.rfcMessageId !== target.rfcMessageId || editor.sendAt !== target.sendAt
+      || editor.updatedAt < target.updatedAt)) {
+      emitToast({ type: 'warning', message: 'The open draft differs from this schedule. Reopen it from Drafts.' });
+      return false;
+    }
+
+    let cancelled: boolean;
+    try {
+      cancelled = await window.electronAPI.cancelScheduledSend(target);
+    } catch (error) {
+      console.error('Could not confirm cancellation of the scheduled message.', error);
+      emitToast({ type: 'error', message: 'Could not confirm cancellation. Check Activity before trying again.' });
+      return false;
+    }
+    if (cancelled) {
+      if (!keepDraftsAcrossLaunches) returnedDrafts.current.add(target.draftId);
+      const current = activeDraftRef.current;
+      if (current?.id === target.draftId && current.accountId === target.accountId
+        && current.rfcMessageId === target.rfcMessageId && current.sendAt === target.sendAt
+        && current.updatedAt >= target.updatedAt) {
+        // Keep edits made after opening Activity, including a queued autosave.
+        replaceActiveDraft({ ...current, sendAt: null });
+      }
+      emitToast({ type: 'success', message: SCHEDULED_SEND_CANCELLED });
+    } else {
+      emitToast({ type: 'warning', message: 'This schedule changed or delivery may have started. It was not canceled.' });
+    }
+    // A refresh failure cannot undo the committed cancellation.
+    void reloadDrafts.current().catch(error => {
+      console.error('Could not refresh drafts after a schedule change.', error);
+      emitToast({ type: 'warning', message: 'Could not refresh Drafts. Reopen the mailbox to refresh it.' });
+    });
+    return cancelled;
+  };
+
   const scheduleDraftSend = async (date: Date) => {
     const currentDraft = activeDraftRef.current;
     if (!currentDraft || !activeAccount) return;
 
-    const sendAt = date.toISOString();
     if (!Number.isFinite(date.getTime()) || date.getTime() <= Date.now()) {
       emitToast({ type: 'warning', message: 'Choose a future send time.' });
       return;
@@ -941,6 +990,7 @@ export function useDraftsState({
 
     commitPendingSendNow();
 
+    const sendAt = date.toISOString();
     const rfcMessageId = currentDraft.rfcMessageId || createRfcMessageId();
     const scheduledDraft: Draft = {
       ...currentDraft,
@@ -961,10 +1011,31 @@ export function useDraftsState({
       payloadJson: JSON.stringify({ sendAt, rfcMessageId }),
     };
 
-    await window.electronAPI.saveDraft(scheduledDraft);
-    await window.electronAPI.saveActionLog(log);
-    replaceActiveDraft(null);
-    loadDrafts();
+    // The pending autosave contains the pre-schedule draft. Replaying it when
+    // closing the editor would erase sendAt and the Message-ID from SQLite.
+    const hadPendingWrite = pendingWriteRef.current?.id === currentDraft.id;
+    if (hadPendingWrite) {
+      pendingWriteRef.current = null;
+      if (writeTimerRef.current) clearTimeout(writeTimerRef.current);
+      writeTimerRef.current = null;
+    }
+    try {
+      await window.electronAPI.saveDraft(scheduledDraft);
+    } catch (error) {
+      if (hadPendingWrite && activeDraftRef.current === currentDraft) queueDraftWrite(currentDraft, 'autosave');
+      console.error('Could not save the scheduled draft.', error);
+      emitToast({ type: 'error', message: 'Could not save the draft. The message was not scheduled.' });
+      return;
+    }
+    try {
+      await window.electronAPI.saveActionLog(log);
+    } catch (error) {
+      console.error('Could not confirm the scheduled send.', error);
+      emitToast({ type: 'error', message: 'Could not confirm scheduling. Check Activity before trying again.' });
+      return;
+    }
+    if (activeDraftRef.current === currentDraft) replaceActiveDraft(null);
+    void reloadDrafts.current();
     emitToast({ type: 'success', message: `Message scheduled for ${formatDateTime(date)}.` });
   };
 
@@ -1135,6 +1206,7 @@ export function useDraftsState({
     removeAttachmentFromDraft,
     discardDraft,
     scheduleDraftSend,
+    cancelScheduledSend,
     sendDraftWithUndo,
     cancelPendingSend,
     closeDraftKeepingIt,

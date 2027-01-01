@@ -4,6 +4,7 @@ import { SECTION_JUMP_LABELS } from '../../../../shared/inboxSections';
 import type { Decision } from '../../../../shared/types';
 import type { SectionJumpTarget } from '../../lib/inboxListItems';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
+import './harborMailbox.css';
 
 interface SectionJumpBarProps {
   targets: readonly SectionJumpTarget[];
@@ -14,7 +15,6 @@ interface SectionJumpBarProps {
   keysLabel?: string;
 }
 
-const chipBase = 'inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[var(--control-radius)] px-1.5 py-0.5 text-[calc(12px*var(--font-scale))] font-medium';
 const countClass = 'font-normal tabular-nums text-[var(--text-tertiary)]';
 
 /** The count as shown, with the noun for screen readers only: the accessible name starts with the visible text. */
@@ -41,7 +41,7 @@ export function SectionJumpMenu({ targets, current, onChoose, onKeyDown, menuRef
       role="menu"
       aria-label="Jump to section"
       onKeyDown={onKeyDown}
-      className="dm-overlay absolute left-[calc(var(--row-px)-6px)] top-[calc(100%+2px)] z-40 w-56 max-w-[calc(100%-var(--row-px))] rounded-md border border-[var(--strong-border)] bg-[var(--panel-bg)] p-1 shadow-lg"
+      className="dm-overlay absolute left-[calc(var(--row-px)-6px)] top-[calc(100%+4px)] z-40 w-60 max-w-[calc(100%-var(--row-px))] rounded-[var(--panel-radius)] border border-[var(--strong-border)] bg-[var(--panel-bg)] p-1.5 shadow-[var(--overlay-shadow)]"
     >
       {targets.map(target => {
         const isCurrent = target.decision === current;
@@ -54,13 +54,13 @@ export function SectionJumpMenu({ targets, current, onChoose, onKeyDown, menuRef
             aria-current={isCurrent ? 'location' : undefined}
             tabIndex={isCurrent ? 0 : -1}
             onClick={(event) => onChoose(event, target.decision)}
-            className={`flex w-full min-w-0 items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-[calc(12px*var(--font-scale))] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] ${
+            className={`flex w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-[var(--control-radius)] px-2.5 py-1.5 text-left text-[calc(12.5px*var(--font-scale))] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] ${
               isCurrent
-                ? 'bg-[var(--accent-surface)] font-medium text-[var(--text-primary)]'
+                ? 'bg-[var(--accent-surface)] font-semibold text-[var(--accent-solid)]'
                 : 'text-[var(--text-secondary)] hover:bg-[var(--hover-row)] hover:text-[var(--text-primary)]'
             }`}
           >
-            <span className="min-w-0">{target.label}</span>
+            <span className="min-w-0 truncate">{target.label}</span>
             <Count count={target.count} className="shrink-0" />
           </button>
         );
@@ -170,12 +170,12 @@ export function SectionJumpBar({ targets, current, onJump, keysLabel }: SectionJ
     <nav
       aria-label="Jump to section"
       data-section-jump-bar={compact ? 'menu' : 'links'}
-      className="dm-section-jump relative flex shrink-0 select-none items-center border-b border-[var(--border)] bg-[var(--panel-bg)] px-[var(--row-px)] py-1"
+      className="dm-section-jump dm-harbor-jump relative flex shrink-0 select-none items-center px-[var(--row-px)] py-1.5"
     >
       <div ref={frameRef} className="relative -mx-1.5 flex min-w-0 flex-1 items-center overflow-hidden">
         <div ref={measureRef} aria-hidden="true" className="pointer-events-none invisible absolute left-0 top-0 flex w-max items-center gap-0.5">
           {targets.map(target => (
-            <span key={target.decision} className={chipBase}>
+            <span key={target.decision} className="dm-harbor-jump-chip">
               <span>{SECTION_JUMP_LABELS[target.decision]}</span>
               <span className={countClass}>{target.count}</span>
             </span>
@@ -197,12 +197,12 @@ export function SectionJumpBar({ targets, current, onJump, keysLabel }: SectionJ
               event.stopPropagation();
               setMenuOpen(true);
             }}
-            className="flex min-w-0 max-w-full items-center gap-1.5 rounded-[var(--control-radius)] px-1.5 py-0.5 text-[calc(12px*var(--font-scale))] hover:bg-[var(--hover-row)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--accent)]"
+            className="flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-[var(--control-radius)] px-2 py-0.5 text-[calc(12.5px*var(--font-scale))] hover:bg-[var(--hover-row)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--accent)]"
           >
             <span className="shrink-0 text-[var(--text-tertiary)]">Section</span>
-            <span className="truncate font-medium text-[var(--text-primary)]">{active.label}</span>
+            <span className="truncate font-semibold text-[var(--text-primary)]">{active.label}</span>
             <Count count={active.count} className="shrink-0" />
-            <ChevronDown aria-hidden="true" className="h-3 w-3 shrink-0 text-[var(--text-tertiary)]" />
+            <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-[var(--text-tertiary)]" />
           </button>
         ) : (
           <div className="flex items-center gap-0.5">
@@ -216,11 +216,7 @@ export function SectionJumpBar({ targets, current, onJump, keysLabel }: SectionJ
                   aria-current={isCurrent ? 'location' : undefined}
                   title={`Jump to ${target.label}${hint}`}
                   onClick={(event) => jumpFromLink(event, target.decision)}
-                  className={`${chipBase} focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--accent)] ${
-                    isCurrent
-                      ? 'bg-[var(--accent-surface)] text-[var(--text-primary)]'
-                      : 'text-[var(--text-secondary)] hover:bg-[var(--hover-row)] hover:text-[var(--text-primary)]'
-                  }`}
+                  className="dm-harbor-jump-chip cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--accent)]"
                 >
                   <span>{SECTION_JUMP_LABELS[target.decision]}</span>
                   <Count count={target.count} />

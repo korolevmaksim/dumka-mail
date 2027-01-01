@@ -1,4 +1,5 @@
-import { AlertTriangle, LoaderCircle, Mail } from 'lucide-react';
+import { AlertTriangle, LoaderCircle } from 'lucide-react';
+import { Wave } from './layout/HarborArt';
 import { useAppStore } from '../stores/AppStore';
 import { googleSignInErrorCopy } from '../../../shared/googleSignInErrors';
 
@@ -10,10 +11,10 @@ export function ConnectGmailPanel() {
 
   if (error && copy) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-4 bg-[var(--panel-bg)] p-8 text-center">
+      <div className="flex flex-1 flex-col items-center justify-center gap-5 overflow-auto bg-[var(--panel-bg)] p-8 text-center">
         <AlertTriangle aria-hidden="true" className="h-12 w-12 text-[var(--warning-solid)] opacity-80" />
         <div role="alert" className="max-w-md">
-          <h1 className="text-[calc(18px*var(--font-scale))] font-semibold text-[var(--text-primary)]">
+          <h1 className="text-[calc(25px*var(--font-scale))] tracking-tight font-semibold text-[var(--text-primary)]">
             {copy.title}
           </h1>
           <p className="mt-2 text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">
@@ -43,20 +44,19 @@ export function ConnectGmailPanel() {
   }
 
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-4 bg-[var(--panel-bg)] p-8 text-center">
-      <Mail aria-hidden="true" className="h-12 w-12 text-[var(--accent-ink)] opacity-80" />
+    <div className="flex flex-1 flex-col items-center justify-center gap-5 overflow-auto bg-[var(--panel-bg)] p-8 text-center">
+      <div className="text-[var(--accent-solid)] [&>svg]:w-12"><Wave /></div>
       <div className="max-w-md">
-        <h1 className="text-[calc(18px*var(--font-scale))] font-semibold text-[var(--text-primary)]">
+        <h1 className="text-[calc(25px*var(--font-scale))] tracking-tight font-semibold text-[var(--text-primary)]">
           Connect Gmail to start
         </h1>
         <p className="mt-2 text-[calc(13px*var(--font-scale))] leading-relaxed text-[var(--text-secondary)]">
-          Dumka keeps your mail on this Mac and sorts the inbox by what each message needs from you:
-          a reply, a read, an answer to an invitation, or nothing, so routine mail is cleared in one step.
+          Dumka syncs mail to this device. Your inbox puts replies, invitations and messages to read in separate sections.
         </p>
-        <ul className="mx-auto mt-3 flex max-w-sm flex-col gap-1 text-left text-[calc(12px*var(--font-scale))] leading-snug text-[var(--text-secondary)]" data-first-run-points>
+        <ul className="mx-auto mt-3 flex max-w-sm flex-col gap-3 text-left text-[calc(13px*var(--font-scale))] leading-snug text-[var(--text-secondary)]" data-first-run-points>
           <li className="flex gap-2"><span aria-hidden="true" className="mt-[6px] h-1 w-1 shrink-0 rounded-full bg-[var(--text-tertiary)]" />Archiving and moving can be undone with one key.</li>
           <li className="flex gap-2"><span aria-hidden="true" className="mt-[6px] h-1 w-1 shrink-0 rounded-full bg-[var(--text-tertiary)]" />Nothing is sent, deleted or unsubscribed without you.</li>
-          <li className="flex gap-2"><span aria-hidden="true" className="mt-[6px] h-1 w-1 shrink-0 rounded-full bg-[var(--text-tertiary)]" />An AI model is optional; without one, mail is sorted by rules on this Mac.</li>
+          <li className="flex gap-2"><span aria-hidden="true" className="mt-[6px] h-1 w-1 shrink-0 rounded-full bg-[var(--text-tertiary)]" />Local rules work without AI. You choose which accounts a model can read.</li>
         </ul>
       </div>
       <button

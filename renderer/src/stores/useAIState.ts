@@ -3,15 +3,25 @@ import { chatStream } from './chatStreamStore';
 import type { ReviewCorrection } from '../../../shared/productivity';
 import { useState, useMemo, useEffect, useCallback, useLayoutEffect, useRef } from 'react';
 import { Account, MailThread, MailMessage, MailLabelDefinition, MailSyncCompletion, AIProviderPreference, AIProviderDescriptor, AIConversation, AIChatMessage, AIAction, AppSettings, AIPromptShortcut, DailyBriefing, DailyBriefingBuildOptions, DailyBriefingItem, AgentPlan, AgentPlanItem, AgentPlanActionPreview, AgentPlanQueueReadiness, MailActionExecutionResult } from '../../../shared/types';
-import { buildThreadContext } from '../../../shared/aiContext';
 import { AI_UNREACHABLE_MESSAGE, formatAIUserError } from '../../../shared/aiErrors';
-import { resolveAccountSetting } from '../../../shared/accountSettings';
+import { MAIL_ACCESS_CHANGED_MESSAGE, isMailAccessError } from '../../../shared/aiAccess';
+import {
+  askScopeKey, buildAskThreadContext, messagesOfThread, noteAnswer, onMailboxQuestion, resolveAskAccess, switchTranscript,
+  type AskTranscript,
+} from '../lib/askDumka';
 import type { MailboxSearchSource } from '../../../shared/types';
 import { mailActionFailureMessage } from '../../../shared/mailActionErrors';
 
-type AIRetryRequest =
-  | { kind: 'chat'; text: string }
-  | { kind: 'instruction'; label: string; instruction: string; requiresThread: boolean };
+interface AIQuestion {
+  /** What the person sees as their turn. */
+  label: string;
+  /** What the model is asked to do. */
+  instruction: string;
+  /** About the open conversation, or answered without any mail context. */
+  aboutThread: boolean;
+  /** The answer is a reply to review, so the panel offers to edit it. */
+  isReply?: boolean;
+}
 
 /** The last failed model request, shown as `Couldn't reach the model. Retry`. */
 export interface AIRequestFailure {
@@ -19,7 +29,7 @@ export interface AIRequestFailure {
   messageId: string;
   /** Messages of the failed exchange removed before retrying (the failed user turn). */
   removeMessageIds: string[];
-  retry: AIRetryRequest;
+  retry: AIQuestion;
 }
 import { resolveAIModelForPurpose } from '../../../shared/aiModelPurpose';
 import { withAIRequestTimeout } from '../../../shared/aiRequest';
@@ -29,7 +39,6 @@ import { normalizeDailyBriefingSettings } from '../../../shared/dailyBriefing';
 import { buildAgentPlanFromDailyBriefingItem, mergeAgentPlanItem } from '../../../shared/agentPlan';
 import {
   dailyBriefingRefreshWindowKey,
-  filterAgentPlanItemsForOperatorScope,
   isOperatorRequestCurrent,
   normalizeOperatorHomeScopeId,
   type OperatorRequestToken,
@@ -137,11 +146,6 @@ export function useAIState({
     currentOperatorScopeRef.current = operatorScopeId;
     operatorScopeGenerationRef.current += 1;
     dailyBriefingRequestGenerationRef.current += 1;
-    aiChatRequestGenerationRef.current += 1;
-    aiChatInFlightRef.current = false;
-    setAiPanelLoading(false);
-    setActiveAIConversation(null);
-    setActiveAIMessages([]);
     autoRefreshInFlightRef.current = null;
     lastAutoRefreshAttemptRef.current = null;
   }, [operatorScopeId]);
@@ -266,14 +270,14 @@ export function useAIState({
   }, [aiProvider, aiPanelOpen]);
 
   const [aiRequestFailure, setAiRequestFailure] = useState<AIRequestFailure | null>(null);
-  const [pendingAIRetry, setPendingAIRetry] = useState<AIRetryRequest | null>(null);
+  const [pendingAIRetry, setPendingAIRetry] = useState<AIQuestion | null>(null);
 
-  const reportAIRequestFailure = (error: unknown, failedUserMessageId: string, retry: AIRetryRequest) => {
+  const reportAIRequestFailure = (error: unknown, failedUserMessageId: string, retry: AIQuestion) => {
     // Raw (redacted) detail for the developer console only; the main process
     // writes the full failure to the system log (Settings → Logging).
     console.error('AI request failed:', formatAIUserError(error));
     const messageId = crypto.randomUUID();
-    setActiveAIMessages(prev => [...prev, { id: messageId, role: 'system', text: `${AI_UNREACHABLE_MESSAGE}.` }]);
+    setActiveAIMessages(prev => [...prev, { id: messageId, role: 'system', text: `${isMailAccessError(error) ? MAIL_ACCESS_CHANGED_MESSAGE : AI_UNREACHABLE_MESSAGE}.` }]);
     setAiRequestFailure({ messageId, removeMessageIds: [failedUserMessageId], retry });
   };
 
@@ -321,12 +325,38 @@ export function useAIState({
     if (requestId) void window.electronAPI.cancelAI(requestId).catch(() => undefined);
   };
 
-  const startNewAIConversation = () => {
+  /** Stops the request in flight; its answer, if it still comes, is ignored. */
+  const abandonChatRequest = () => {
     cancelChatStream();
-    setAiRequestFailure(null);
     aiChatRequestGenerationRef.current += 1;
     aiChatInFlightRef.current = false;
     setAiPanelLoading(false);
+    setAiRequestFailure(null);
+    setPendingAIRetry(null);
+  };
+
+  // An answer is shown only next to what it was made from. Another
+  // conversation, account or permission gets its own transcript; coming back
+  // (after opening a source, say) brings the earlier one back.
+  const askAccess = resolveAskAccess({ settings, accounts, activeAccount, openedThread });
+  const askScope = askScopeKey(operatorScopeId, openedThread, askAccess);
+  const askScopeRef = useRef(askScope);
+  const keptTranscriptsRef = useRef(new Map<string, AskTranscript>());
+  const transcriptRef = useRef<AskTranscript>({ conversation: null, messages: [] });
+  transcriptRef.current = { conversation: activeAIConversation, messages: activeAIMessages };
+  useLayoutEffect(() => {
+    if (askScopeRef.current === askScope) return;
+    const next = switchTranscript(keptTranscriptsRef.current, { key: askScopeRef.current, transcript: transcriptRef.current }, askScope);
+    askScopeRef.current = askScope;
+    abandonChatRequest();
+    setActiveAIConversation(next.conversation);
+    setActiveAIMessages(next.messages);
+    // Everything else here is a ref or a state setter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askScope]);
+
+  const startNewAIConversation = () => {
+    abandonChatRequest();
     setActiveAIConversation(null);
     setActiveAIMessages([]);
   };
@@ -347,8 +377,19 @@ export function useAIState({
     setActiveAIMessages(msgs);
   };
 
-  const sendAIMessage = async (text: string) => {
+  const askModel = async ({ label, instruction, aboutThread, isReply = false }: AIQuestion) => {
     if (!activeAccount || !operatorScopeId || aiChatInFlightRef.current) return;
+    // The panel says why and links to the account's setting; nothing is sent.
+    if (askAccess.status !== 'ready') {
+      setAiPanelOpen(true);
+      return;
+    }
+    const thread = aboutThread ? openedThread : null;
+    const threadMessages = messagesOfThread(thread, openedThreadMessages);
+    if (thread && threadMessages.length === 0) {
+      emitToast({ type: 'info', message: 'This conversation is still loading. Ask again in a moment.' });
+      return;
+    }
 
     const requestToken: OperatorRequestToken = {
       scopeId: operatorScopeId,
@@ -361,61 +402,56 @@ export function useAIState({
       operatorScopeGenerationRef.current,
       aiChatRequestGenerationRef.current,
     );
-    const proposalAccountIds = activeAccount.id === 'unified'
-      ? accounts.map(account => account.email)
-      : [activeAccount.email];
 
     const start = performance.now();
     aiChatInFlightRef.current = true;
     setAiPanelLoading(true);
     setAiRequestFailure(null);
 
-    const userMsg: AIChatMessage = {
-      id: crypto.randomUUID(),
-      role: 'user',
-      text
-    };
+    const userMsg: AIChatMessage = { id: crypto.randomUUID(), role: 'user', text: label };
+    const targetThreadId = thread?.id || null;
+    const targetAccountId = thread?.accountId
+      ?? (activeAccount.id === 'unified' ? accounts[0]?.email : activeAccount.email);
+    const canReuseConversation = (activeAIConversation?.threadId || null) === targetThreadId
+      && activeAIConversation?.accountId === targetAccountId;
+    const pending = [...(canReuseConversation ? activeAIMessages : []), userMsg];
+    setActiveAIMessages(pending);
 
-    const newMsgs = [...activeAIMessages, userMsg];
-    setActiveAIMessages(newMsgs);
-
-    const targetAccountId = openedThread ? openedThread.accountId : (activeAccount.id === 'unified' ? accounts[0]?.email : activeAccount.email);
-
-    let conv = activeAIConversation;
+    let conv = canReuseConversation ? activeAIConversation : null;
     if (!conv) {
       conv = {
         id: crypto.randomUUID(),
-        title: text.substring(0, 30),
+        title: label.substring(0, 30),
         accountId: targetAccountId,
-        threadId: openedThread?.id || null,
-        threadSubject: openedThread?.subject || null,
+        threadId: targetThreadId,
+        threadSubject: thread?.subject || null,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString()
       };
       setActiveAIConversation(conv);
     }
 
-    // Mail bodies reach the model only when the thread's account allows it (SPEC §8).
-    const contextSettings = openedThread
-      ? { ...settings.ai, allowMailBodyContext: resolveAccountSetting(settings, openedThread.accountId, 'modelMayReadMail').value }
-      : settings.ai;
-    const chatContext = openedThread
-      ? buildThreadContext(openedThread, openedThreadMessages, contextSettings)
-      : 'No thread open.';
     const chatModel = resolveAIModelForPurpose('interactive', {
       interactiveModel: settings.ai.globalDefaultModel,
     }, aiModel);
-    // "Ask Dumka" about the open thread streams; mailbox questions (no thread
-    // open) and external tools use the tool-calling path, which does not.
-    const streamThisChat = Boolean(openedThread) && !settings.ai.externalToolsEnabled;
-    let streamingAssistantId: string | null = null;
+    const request = {
+      action: 'chat',
+      context: thread
+        ? buildAskThreadContext(thread, threadMessages, settings.ai)
+        : 'No conversation is open. Answer from the instruction, the conversation history and the tools.',
+      conversationHistory: pending,
+      userInstruction: instruction,
+      // The main process checks this account's permission again.
+      ...(thread ? { mailScope: { accountId: thread.accountId, threadId: thread.id } } : {}),
+    };
+    const assistantId = crypto.randomUUID();
 
     try {
-      let response: { text: string; sources?: MailboxSearchSource[]; proposedActions?: AgentPlanItem[]; proposalWarnings?: string[] };
-      if (streamThisChat) {
+      let response: { text: string; sources?: MailboxSearchSource[] };
+      // A question about the open conversation streams. Mailbox questions and
+      // external tools use the tool-calling path, which does not.
+      if (thread && !settings.ai.externalToolsEnabled) {
         const requestId = crypto.randomUUID();
-        const assistantId = crypto.randomUUID();
-        streamingAssistantId = assistantId;
         aiChatStreamRequestRef.current = requestId;
         setAiStreamingMessageId(assistantId);
         chatStream.start(assistantId);
@@ -428,15 +464,7 @@ export function useAIState({
           chatStream.update(assistantId, streamedText);
         });
         try {
-          const streamed = await window.electronAPI.streamAIChat(requestId, {
-            action: 'chat',
-            context: chatContext,
-            conversationHistory: newMsgs,
-            userInstruction: text,
-            // The main process requires the account: it decides from its own settings
-            // whether message text may reach the model for this thread.
-            mailScope: openedThread ? { accountId: openedThread.accountId, threadId: openedThread.id } : undefined,
-          }, aiProvider, chatModel);
+          const streamed = await window.electronAPI.streamAIChat(requestId, request, aiProvider, chatModel);
           if (streamed.cancelled) return;
           response = { text: streamed.text };
         } finally {
@@ -449,60 +477,29 @@ export function useAIState({
         }
       } else {
         response = await withAIRequestTimeout(window.electronAPI.completeAI({
-          action: 'chat',
-          context: chatContext,
-          conversationHistory: newMsgs,
-          userInstruction: text,
+          ...request,
           toolPolicy: {
             enabled: settings.ai.externalToolsEnabled,
             allowMailboxSearch: true,
             allowCalendarSearch: true,
             // The floating assistant is a plain chat; the review queue is no longer shown there.
             allowActionProposals: false,
-            mailboxAccountIds: proposalAccountIds,
-            calendarAccountIds: proposalAccountIds,
+            // Exactly the accounts shown in the panel; the main process refuses any other.
+            mailboxAccountIds: askAccess.accountIds,
+            calendarAccountIds: askAccess.accountIds,
           },
         }, aiProvider, chatModel));
       }
       if (!requestIsCurrent()) return;
 
-      const assistantMsg: AIChatMessage = {
-        id: streamingAssistantId || crypto.randomUUID(),
-        role: 'assistant',
-        text: response.text,
-        sources: response.sources,
-      };
-
-      const finalMsgs = [...newMsgs, assistantMsg];
+      const assistantMsg: AIChatMessage = { id: assistantId, role: 'assistant', text: response.text, sources: response.sources };
+      noteAnswer(assistantMsg, { lastMessageId: threadMessages.at(-1)?.id ?? null, isReply });
+      const finalMsgs = [...pending, assistantMsg];
       setActiveAIMessages(finalMsgs);
       if (settings.ai.savePromptHistory) {
         await window.electronAPI.saveConversation(conv, finalMsgs);
         if (!requestIsCurrent()) return;
         loadAIConversations();
-      }
-      if (!requestIsCurrent()) return;
-      if (response.proposedActions && response.proposedActions.length > 0) {
-        const scoped = filterAgentPlanItemsForOperatorScope(
-          response.proposedActions,
-          requestToken.scopeId,
-          proposalAccountIds,
-        );
-        if (scoped.accepted.length > 0) addAgentPlanItems(scoped.accepted);
-        if (scoped.rejected.length > 0) {
-          emitToast({
-            type: 'warning',
-            message: `${scoped.rejected.length} proposal${scoped.rejected.length === 1 ? ' was' : 's were'} rejected because the account is outside the current operator scope.`,
-          });
-        }
-        if (scoped.accepted.length > 0) {
-          emitToast({
-            type: 'success',
-            message: `Added ${scoped.accepted.length} AI proposal${scoped.accepted.length === 1 ? '' : 's'} to the Review Queue.`,
-          });
-        }
-      }
-      for (const warning of response.proposalWarnings || []) {
-        emitToast({ type: 'warning', message: warning });
       }
 
       setSpeedProof((prev: SpeedProof) => ({
@@ -511,7 +508,7 @@ export function useAIState({
       }));
     } catch (e) {
       if (!requestIsCurrent()) return;
-      reportAIRequestFailure(e, userMsg.id, { kind: 'chat', text });
+      reportAIRequestFailure(e, userMsg.id, { label, instruction, aboutThread, isReply });
     } finally {
       if (requestIsCurrent()) {
         aiChatInFlightRef.current = false;
@@ -519,6 +516,24 @@ export function useAIState({
       }
     }
   };
+
+  const sendAIMessage = (text: string) => askModel({ label: text, instruction: text, aboutThread: Boolean(openedThread) });
+
+  // "Ask your mail" from the search field: leave the open conversation first.
+  const [mailboxQuestion, setMailboxQuestion] = useState<string | null>(null);
+  useEffect(() => onMailboxQuestion(setMailboxQuestion), []);
+  useEffect(() => {
+    if (!mailboxQuestion) return;
+    if (openedThread) {
+      void openThread(null);
+      return;
+    }
+    setMailboxQuestion(null);
+    setAiPanelOpen(true);
+    void sendAIMessage(mailboxQuestion);
+    // Only a new question, or the conversation closing for it, moves this on.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mailboxQuestion, openedThread]);
 
   const agentPlanActionPreview = useCallback((item: AgentPlanItem): AgentPlanActionPreview => {
     const isSelected = selectedAgentPlanItemIds.has(item.id);
@@ -809,14 +824,11 @@ export function useAIState({
     setAiPanelOpen(true);
   };
 
-  const runAIInstruction = async ({
-    label,
-    instruction,
-    requiresThread,
-  }: {
+  const runAIInstruction = async ({ label, instruction, requiresThread, isReply }: {
     label: string;
     instruction: string;
     requiresThread: boolean;
+    isReply?: boolean;
   }) => {
     setAiPanelOpen(true);
     if (!activeAccount || !operatorScopeId) {
@@ -827,94 +839,8 @@ export function useAIState({
       emitToast({ type: 'warning', message: 'Open a thread before running this AI shortcut.' });
       return;
     }
-    if (aiChatInFlightRef.current) return;
-
-    const requestToken: OperatorRequestToken = {
-      scopeId: operatorScopeId,
-      scopeGeneration: operatorScopeGenerationRef.current,
-      requestGeneration: ++aiChatRequestGenerationRef.current,
-    };
-    const requestIsCurrent = () => isOperatorRequestCurrent(
-      requestToken,
-      currentOperatorScopeRef.current,
-      operatorScopeGenerationRef.current,
-      aiChatRequestGenerationRef.current,
-    );
-
-    aiChatInFlightRef.current = true;
-    setAiPanelLoading(true);
-    setAiRequestFailure(null);
-    const start = performance.now();
     const notes = settings.ai.personalizationNotes ? `\nPersonalization notes: ${settings.ai.personalizationNotes}` : '';
-    const context = requiresThread
-      ? buildThreadContext(openedThread, openedThreadMessages, settings.ai)
-      : 'No selected mail context. This reusable prompt shortcut is not thread-scoped; answer the user directly from the instruction and conversation history.';
-
-    const userMsg: AIChatMessage = { id: crypto.randomUUID(), role: 'user', text: label };
-    const targetThreadId = requiresThread ? openedThread?.id || null : null;
-    const targetAccountId = requiresThread && openedThread
-      ? openedThread.accountId
-      : (activeAccount.id === 'unified' ? accounts[0]?.email : activeAccount.email);
-    const canReuseConversation = activeAIConversation?.threadId === targetThreadId
-      && activeAIConversation.accountId === targetAccountId;
-    const baseMessages = canReuseConversation ? activeAIMessages : [];
-    const pending = [...baseMessages, userMsg];
-    setActiveAIMessages(pending);
-
-    let conv = canReuseConversation ? activeAIConversation : null;
-    if (!conv) {
-      conv = {
-        id: crypto.randomUUID(),
-        title: label,
-        accountId: targetAccountId,
-        threadId: targetThreadId,
-        threadSubject: requiresThread ? openedThread?.subject || null : null,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString()
-      };
-      setActiveAIConversation(conv);
-    }
-
-    try {
-      const response = await withAIRequestTimeout(window.electronAPI.completeAI({
-        action: 'chat',
-        context,
-        conversationHistory: pending,
-        userInstruction: `${instruction}${notes}`,
-        toolPolicy: {
-          enabled: settings.ai.externalToolsEnabled,
-          allowMailboxSearch: true,
-          allowCalendarSearch: true,
-          calendarAccountIds: activeAccount.id === 'unified' ? accounts.map(account => account.email) : [activeAccount.email],
-        },
-      }, aiProvider, resolveAIModelForPurpose('interactive', {
-        interactiveModel: settings.ai.globalDefaultModel,
-      }, aiModel)));
-      if (!requestIsCurrent()) return;
-
-      const assistantMsg: AIChatMessage = { id: crypto.randomUUID(), role: 'assistant', text: response.text, sources: response.sources };
-      const finalMsgs = [...pending, assistantMsg];
-      setActiveAIMessages(finalMsgs);
-      if (settings.ai.savePromptHistory) {
-        await window.electronAPI.saveConversation(conv, finalMsgs);
-        if (!requestIsCurrent()) return;
-        loadAIConversations();
-      }
-      if (!requestIsCurrent()) return;
-
-      setSpeedProof((prev: SpeedProof) => ({
-        ...prev,
-        aiMs: Math.round(performance.now() - start)
-      }));
-    } catch (e) {
-      if (!requestIsCurrent()) return;
-      reportAIRequestFailure(e, userMsg.id, { kind: 'instruction', label, instruction, requiresThread });
-    } finally {
-      if (requestIsCurrent()) {
-        aiChatInFlightRef.current = false;
-        setAiPanelLoading(false);
-      }
-    }
+    await askModel({ label, instruction: `${instruction}${notes}`, aboutThread: requiresThread, isReply });
   };
 
   const runAIAction = async (action: AIAction) => {
@@ -938,6 +864,7 @@ export function useAIState({
       label: cfg.label,
       instruction: cfg.instruction,
       requiresThread: true,
+      isReply: action === 'draftReply',
     });
   };
 
@@ -1103,11 +1030,7 @@ export function useAIState({
     if (!pendingAIRetry) return;
     const retry = pendingAIRetry;
     setPendingAIRetry(null);
-    if (retry.kind === 'chat') {
-      void sendAIMessage(retry.text);
-    } else {
-      void runAIInstruction(retry);
-    }
+    void askModel(retry);
     // Only a new retry request should trigger this effect.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingAIRetry]);

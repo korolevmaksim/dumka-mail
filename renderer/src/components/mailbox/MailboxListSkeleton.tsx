@@ -1,4 +1,5 @@
 import type { ListItemMetrics } from '../../lib/inboxListItems';
+import './harborMailbox.css';
 
 /** Bar widths in percent of their column, cycled so the rows do not look like a grid. */
 const SENDER_WIDTHS = [62, 84, 48, 74, 56, 90, 68, 44];
@@ -72,12 +73,12 @@ export function MailboxListSkeleton({
       role="status"
       aria-live="polite"
       aria-busy="true"
-      className="mailbox-skeleton flex min-h-0 flex-1 flex-col"
+      className="mailbox-skeleton flex min-h-0 flex-1 flex-col bg-[var(--panel-bg)]"
     >
       <span className="sr-only">Loading conversations…</span>
       {sectioned && (
         // Stands where the section jump bar will be, so the first section does not shift down.
-        <div aria-hidden="true" className="flex shrink-0 items-center gap-4 border-b border-[var(--border)] px-[var(--row-px)] py-1">
+        <div aria-hidden="true" className="dm-harbor-jump flex shrink-0 items-center gap-4 px-[var(--row-px)] py-1.5">
           {JUMP_BAR_WIDTHS.map((width, index) => (
             <span key={index} className={`${lineClass} py-0.5 box-content`}>
               <Bar width={`${width}px`} />
@@ -92,9 +93,9 @@ export function MailboxListSkeleton({
               key={`header-${position}`}
               aria-hidden="true"
               style={{ height: metrics.sectionHeader }}
-              className="flex shrink-0 items-center border-b border-[var(--border)] px-[var(--row-px)]"
+              className="dm-harbor-section-header flex shrink-0 items-center px-[var(--row-px)]"
             >
-              <Bar width={position === 0 ? '64px' : '88px'} />
+              <Bar width={position === 0 ? '72px' : '96px'} />
             </div>
           );
         }
@@ -107,14 +108,14 @@ export function MailboxListSkeleton({
               style={{ height: metrics.oneLine }}
               className="flex shrink-0 items-center gap-2 border-b border-[var(--border)] px-[var(--row-px)]"
             >
-              <span className="h-1.5 w-1.5 shrink-0" />
-              <span className="w-[32%] max-w-[200px] shrink-0">
+              <span className="h-[7px] w-[18px] shrink-0" />
+              <span className="w-[30%] max-w-[190px] shrink-0">
                 <Bar width={pick(SENDER_WIDTHS)} />
               </span>
               <span className="min-w-0 flex-1">
                 <Bar width={pick(SUBJECT_WIDTHS)} />
               </span>
-              <Bar width="34px" className="shrink-0" />
+              <Bar width="36px" className="shrink-0" />
             </div>
           );
         }
@@ -123,17 +124,17 @@ export function MailboxListSkeleton({
             key={`row-${item.index}`}
             aria-hidden="true"
             style={{ height: metrics.flatRow }}
-            className="flex shrink-0 items-start gap-2.5 overflow-hidden border-b border-[var(--border)] px-[var(--row-px)] py-2"
+            className="flex shrink-0 items-start gap-2.5 overflow-hidden border-b border-[var(--border)] px-[var(--row-px)] py-2.5"
           >
-            <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center">
-              {showAvatars && <span className="mailbox-skeleton-bar" style={{ width: 24, height: 24 }} />}
+            <span className={`mt-0.5 flex shrink-0 items-center justify-center ${showAvatars ? 'h-7 w-7' : 'h-[18px] w-[18px]'}`}>
+              {showAvatars && <span className="mailbox-skeleton-bar" style={{ width: 28, height: 28 }} />}
             </span>
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span className={`${lineClass} justify-between gap-2`}>
                 <span className="w-[45%]">
                   <Bar width={pick(SENDER_WIDTHS)} />
                 </span>
-                <Bar width="34px" className="shrink-0" />
+                <Bar width="36px" className="shrink-0" />
               </span>
               <span className={lineClass}>
                 <Bar width={pick(SUBJECT_WIDTHS)} />

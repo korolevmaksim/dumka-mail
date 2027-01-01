@@ -1,17 +1,18 @@
 import React from 'react';
 import type { AccountTag } from '../../../shared/accountTags';
 import { AccountTagChip } from './mailbox/SectionRows';
-import { Paperclip, Clock, Check, Zap } from 'lucide-react';
+import { Paperclip, Clock, Check, Sparkles } from 'lucide-react';
 import { MailThread } from '../../../shared/types';
 import { primaryRowLabel } from '../../../shared/labels';
 import { normalizePreview } from '../../../shared/textNormalizer';
-import { listTimestamp } from '../../../shared/dateFormat';
+import { listTimestamp, listTimestampCompact } from '../../../shared/dateFormat';
 import { nameInitials, threadRowSender } from '../../../shared/threadCounterparty';
+import './mailbox/harborMailbox.css';
 
 function avatarColor(s: string): string {
   let hash = 0;
   for (let i = 0; i < s.length; i++) hash = s.charCodeAt(i) + ((hash << 5) - hash);
-  return `hsl(${Math.abs(hash) % 360}, 52%, 52%)`;
+  return `hsl(${Math.abs(hash) % 360}, 44%, 44%)`;
 }
 
 interface ThreadRowProps {
@@ -33,10 +34,9 @@ interface ThreadRowProps {
   onContextMenu: (e: React.MouseEvent) => void;
 }
 
-// Dense premium row (Swift ThreadRow): leading avatar/unread-dot, constant-color
-// sender + subject (unread shown only via accent dot/badge + weight), one label
-// pill, bare attachment/reminder glyphs, 24h timestamp, density-driven height,
-// 2px accent selection bar.
+// Harbor flat row (Search, Sent, Later, Waiting, All mail, Trash, Spam, Muted):
+// clean 3-line hierarchy, left unread dot / avatar swapping to selection checkbox on hover,
+// 3px accent bar on the opened row, compact timestamps on narrow widths.
 function ThreadRow({
   thread,
   isFocused,
@@ -51,29 +51,30 @@ function ThreadRow({
   setSize,
   onClick,
   onToggleSelect,
-  onContextMenu
+  onContextMenu,
 }: ThreadRowProps) {
   // Same counterparty rule as the inbox rows: the other party, never the account itself.
   const senderText = threadRowSender(thread, { email: thread.accountId, displayName: accountName });
   const initials = nameInitials(senderText);
   const label = primaryRowLabel(thread);
   const preview = normalizePreview(thread.snippet);
-  const [isHovered, setIsHovered] = React.useState(false);
 
-  const showCheckbox = isSelected || isHovered || isSelectionModeActive;
   const subject = thread.subject.trim() || '(no subject)';
   const timestamp = listTimestamp(thread.lastMessageAt);
+  const timestampCompact = listTimestampCompact(thread.lastMessageAt);
   const accessibilityLabel = [
     thread.isUnread ? 'Unread thread' : 'Read thread',
     isOpened ? 'currently open' : null,
     isSelected ? 'selected' : null,
+    accountTag ? `account ${accountTag.email}` : null,
     `from ${senderText}`,
     `subject ${subject}`,
     label ? `label ${label.name}` : null,
     preview ? `preview ${preview}` : null,
+    isSemanticMatch ? 'AI semantic match' : null,
     thread.hasAttachments ? 'has attachments' : null,
     thread.reminderAt ? 'has reminder' : null,
-    timestamp ? `last message ${timestamp}` : null
+    timestamp ? `last message ${timestamp}` : null,
   ].filter(Boolean).join(', ');
   const selectLabel = `${isSelected ? 'Deselect' : 'Select'} thread: ${subject}`;
 
@@ -86,29 +87,36 @@ function ThreadRow({
         e.stopPropagation();
         onToggleSelect(e);
       }}
-      className={`w-4.5 h-4.5 rounded-full border flex items-center justify-center transition-all cursor-pointer outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2 ${
-        isSelected
-          ? 'bg-[var(--accent-fill)] border-[var(--accent)] text-[var(--on-accent)] shadow-sm'
-          : 'border-[var(--strong-border)] hover:border-[var(--accent)] bg-[var(--panel-bg)]'
-      }`}
+      onKeyDown={(e) => {
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
+      }}
+      className="dm-row-lead-check"
     >
-      {isSelected && <Check aria-hidden="true" className="w-3 h-3 stroke-[3.5px]" />}
+      {isSelected && <Check aria-hidden="true" className="h-3 w-3 stroke-[3px]" />}
     </button>
   );
 
   return (
     <div
       data-thread-row
+      data-focused={!isOpened && !isSelected && isFocused ? 'true' : undefined}
+      data-selected={isSelected ? 'true' : undefined}
+      data-selecting={isSelectionModeActive ? 'true' : undefined}
       tabIndex={0}
       role="listitem"
       aria-current={isOpened ? 'true' : undefined}
       aria-label={accessibilityLabel}
       aria-posinset={positionInSet}
       aria-setsize={setSize}
-      onClick={onClick}
+      onClick={(e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey) {
+          onToggleSelect(e);
+          return;
+        }
+        onClick();
+      }}
       onContextMenu={onContextMenu}
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
       onKeyDown={(e) => {
         // Only the row itself: a nested control (selection button) activates natively.
         if (e.target !== e.currentTarget) return;
@@ -119,80 +127,76 @@ function ThreadRow({
           onClick();
         }
       }}
-      className={`dm-mail-row relative shrink-0 flex items-start gap-2.5 px-[var(--row-px)] py-2 cursor-pointer select-none border-b border-[var(--border)] transition-colors min-h-[var(--thread-row-h)] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-[-2px] ${
-        isSelected ? 'bg-[var(--selected-row)] bg-opacity-80' : isOpened ? 'bg-[var(--selected-row)]' : isFocused ? 'bg-[var(--focus-row)]' : 'hover:bg-[var(--hover-row)]'
-      }`}
+      className="dm-mail-row dm-harbor-row @container/row flex min-h-[var(--thread-row-h)] shrink-0 cursor-pointer select-none items-start gap-2.5 px-[var(--row-px)] py-2.5 outline-none"
     >
-      {(isFocused || isOpened) && <span className="dm-selection-rail absolute left-0 top-0 bottom-0 w-[2px] bg-[var(--accent)]" />}
-
-      {/* Avatar (with unread badge) or unread dot */}
+      {/* Avatar (with unread badge) or unread dot, swapping smoothly to selection checkbox on hover/select */}
       {showAvatars ? (
-        <div className="w-6 h-6 flex items-center justify-center shrink-0 mt-0.5">
-          {showCheckbox ? (
-            renderSelectionButton()
-          ) : (
-            <div
-              aria-hidden="true"
-              className="relative w-6 h-6 rounded-full flex items-center justify-center text-[calc(11px*var(--font-scale))] font-bold text-white shrink-0"
-              style={{ backgroundColor: avatarColor(thread.senderEmail || senderText) }}
-            >
-              {initials}
-              {thread.isUnread && (
-                <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[var(--accent)] border-2 border-[var(--panel-bg)]" />
-              )}
-            </div>
-          )}
+        <div className="dm-row-avatar-lead mt-0.5">
+          <div
+            aria-hidden="true"
+            className="dm-row-avatar-circle relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[calc(11px*var(--font-scale))] font-semibold text-white transition-opacity"
+            style={{ backgroundColor: avatarColor(thread.senderEmail || senderText) }}
+          >
+            {initials}
+            {thread.isUnread && (
+              <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-[var(--panel-bg)] bg-[var(--accent)]" />
+            )}
+          </div>
+          {renderSelectionButton()}
         </div>
       ) : (
-        <div className="w-6 h-6 flex items-center justify-center shrink-0">
-          {showCheckbox ? (
-            renderSelectionButton()
-          ) : (
-            <span aria-hidden="true" className={`w-2 h-2 rounded-full shrink-0 ${thread.isUnread ? 'bg-[var(--accent)]' : 'bg-transparent'}`} />
-          )}
+        <div className="dm-row-lead mt-0.5">
+          <span aria-hidden="true" className={`dm-row-lead-dot ${thread.isUnread ? 'bg-[var(--accent)]' : 'bg-transparent'}`} />
+          {renderSelectionButton()}
         </div>
       )}
 
-
-      <div className="flex-1 min-w-0 flex flex-col gap-0.5">
-        {/* Line 1: sender + time */}
-        <div className="flex items-center justify-between gap-2">
-          <span className={`text-[calc(12px*var(--font-scale))] truncate text-[var(--text-primary)] ${thread.isUnread ? 'font-semibold' : 'font-medium'}`}>
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        {/* Line 1: sender + attachment/reminder glyphs + timestamp */}
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <span className={`truncate text-[calc(13.5px*var(--font-scale))] leading-[1.3] text-[var(--text-primary)] ${thread.isUnread ? 'font-semibold' : 'font-medium'}`}>
             {senderText}
           </span>
           <span className="flex shrink-0 items-center gap-1.5">
             {accountTag && <AccountTagChip tag={accountTag} />}
-            <span className="text-[calc(11px*var(--font-scale))] text-[var(--text-tertiary)] shrink-0 whitespace-nowrap">
-              {listTimestamp(thread.lastMessageAt)}
+            {thread.hasAttachments && <Paperclip aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-[var(--text-tertiary)]" />}
+            {thread.reminderAt && <Clock aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-[var(--accent-solid)]" />}
+            <span title={timestamp} className="shrink-0 whitespace-nowrap text-[calc(12px*var(--font-scale))] tabular-nums text-[var(--text-tertiary)]">
+              <span className="@max-[420px]/row:hidden">{timestamp}</span>
+              <span aria-hidden="true" className="hidden @max-[420px]/row:inline">{timestampCompact}</span>
             </span>
           </span>
         </div>
 
         {/* Line 2: label pill + subject */}
-        <div className="flex items-center gap-1.5 min-w-0">
+        <div className="flex min-w-0 items-center gap-1.5">
           {label && (
             <span
-              className="text-[calc(11px*var(--font-scale))] px-1 py-px rounded-[3px] shrink-0 max-w-[80px] truncate font-medium leading-[14px]"
-              style={{ color: label.color, backgroundColor: `color-mix(in srgb, ${label.color} 16%, transparent)` }}
+              className="max-w-[92px] shrink-0 truncate rounded-[4px] px-1.5 py-px text-[calc(11px*var(--font-scale))] font-medium leading-[15px]"
+              style={{ color: label.color, backgroundColor: `color-mix(in srgb, ${label.color} 15%, transparent)` }}
             >
               {label.name}
             </span>
           )}
-          <span className={`text-[calc(12px*var(--font-scale))] truncate ${thread.isUnread ? 'text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}`}>
-            {thread.subject || '(no subject)'}
+          <span className={`truncate text-[calc(13px*var(--font-scale))] leading-[1.32] ${thread.isUnread ? 'font-semibold text-[var(--text-primary)]' : 'font-normal text-[var(--text-secondary)]'}`}>
+            {subject}
           </span>
         </div>
 
-        {/* Line 3: preview + glyphs */}
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span className="text-[calc(11px*var(--font-scale))] truncate text-[var(--text-tertiary)] flex-1">{preview}</span>
+        {/* Line 3: preview + semantic match badge */}
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className="min-w-0 flex-1 truncate text-[calc(12px*var(--font-scale))] leading-[1.35] text-[var(--text-secondary)]">{preview}</span>
           {isSemanticMatch && (
-            <span title="AI match" aria-label="AI match" className="text-[var(--text-secondary)] opacity-70 shrink-0">
-              <Zap aria-hidden="true" className="w-3 h-3" />
+            <span
+              data-semantic-match
+              title="Matched by AI semantic search"
+              aria-label="AI match"
+              className="inline-flex shrink-0 items-center gap-1 rounded-[4px] bg-[color-mix(in_srgb,var(--ai-solid)_10%,transparent)] px-1.5 py-px text-[calc(11px*var(--font-scale))] font-semibold text-[var(--ai-solid)]"
+            >
+              <Sparkles aria-hidden="true" className="h-3 w-3" />
+              <span>AI</span>
             </span>
           )}
-          {thread.hasAttachments && <Paperclip aria-hidden="true" className="w-3 h-3 text-[var(--text-tertiary)] shrink-0" />}
-          {thread.reminderAt && <Clock aria-hidden="true" className="w-3 h-3 text-[var(--accent-ink)] shrink-0" />}
         </div>
       </div>
     </div>

@@ -6,6 +6,7 @@ import { createForwardFinder, MAIL_HTML_SCAN_LIMIT, skipWhitespace } from '../..
 
 interface ThemeCanvas {
   colorScheme: 'light' | 'dark';
+  size: number;
   background: string;
   foreground: string;
   link: string;
@@ -25,6 +26,7 @@ function readThemeCanvas(): ThemeCanvas {
   const styles = getComputedStyle(root);
   const dark = root.getAttribute('data-theme') === 'dark';
   return {
+    size: 15 * Math.max(0.85, Math.min(1.2, Number(styles.getPropertyValue('--font-scale')) || 1)),
     colorScheme: dark ? 'dark' : 'light',
     background: cssColor(styles.getPropertyValue('--raised-surface'), dark ? '#1B1D22' : '#FFFFFF'),
     foreground: cssColor(styles.getPropertyValue('--text-primary'), dark ? '#E6E6E6' : '#111111'),
@@ -36,12 +38,12 @@ function readThemeCanvas(): ThemeCanvas {
 function useThemeKey(): string {
   const read = () => {
     const root = document.documentElement;
-    return `${root.getAttribute('data-theme') || ''}|${root.getAttribute('data-interface-style') || ''}`;
+    return `${root.getAttribute('data-theme') || ''}|${root.getAttribute('data-interface-style') || ''}|${root.style.getPropertyValue('--font-scale')}|${root.style.getPropertyValue('--accent')}`;
   };
   const [key, setKey] = useState(read);
   useEffect(() => {
     const observer = new MutationObserver(() => setKey(read()));
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-interface-style'] });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-interface-style', 'style'] });
     return () => observer.disconnect();
   }, []);
   return key;
@@ -368,7 +370,7 @@ export function SafeHtmlRenderer({
           }
           body {
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-            font-size: 12px;
+            font-size: ${theme?.size ?? 12}px;
             line-height: 1.5;
             margin: 0;
             padding: 8px;
