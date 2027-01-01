@@ -2,7 +2,7 @@
 // they render with realistic data, show one date and time vocabulary, and keep
 // the structural promises of the redesign (block heights, labelled answers,
 // labelled form fields, a footer with Save and Cancel).
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { CalendarEvent, CalendarListEntry, CalendarSettings } from '../shared/types';
 import { CalendarTimeGrid } from '../renderer/src/calendar/CalendarTimeGrid';
@@ -132,7 +132,13 @@ describe('calendar views render', () => {
     [agenda, quarter, header].forEach(assertVocabulary);
   });
 
-  it('event details read first: heading, when, answers as words, Edit / Duplicate / Delete', () => {
+  it.each([
+    { year: 2026, when: 'Thu, Nov 12, 14:00–14:45' },
+    { year: 2027, when: 'Thu, Nov 12, 2026, 14:00–14:45' },
+  ])('event details show the date, answers and actions when viewed in $year', ({ year, when }) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onTestFinished(() => { vi.useRealTimers(); });
+    vi.setSystemTime(new Date(year, 0, 1, 12));
     const html = renderToStaticMarkup(
       <CalendarEventDetails
         event={EVENTS[2]} calendar={calendar} writable isResponding={false} isDeleting={false} travelTimeMinutes={15} threads={[]}
@@ -140,7 +146,7 @@ describe('calendar views render', () => {
       />,
     );
     expect(html).toMatch(/<h2[^>]*>Lumen Labs weekly sync<\/h2>/);
-    expect(html).toContain('Thu, Nov 12, 14:00–14:45');
+    expect(html).toContain(when);
     expect(html).toContain('Work · alex@work.example');
     for (const label of ['>Yes<', '>Maybe<', '>No<', '>Edit<', '>Duplicate<', '>Delete<']) expect(html).toContain(label);
     expect(html).not.toContain('Event title');
