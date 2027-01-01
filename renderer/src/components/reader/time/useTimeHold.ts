@@ -4,10 +4,10 @@ import { useCallback, useRef, useState } from 'react';
 import { useAppStore } from '../../../stores/AppStore';
 import { emitToast } from '../../../lib/toastBus';
 import { formatEventWhen } from '../../../../../shared/dateFormat';
-import type { CalendarBusyInterval, CalendarEvent, MailThread } from '../../../../../shared/types';
+import type { CalendarBusyInterval, MailThread } from '../../../../../shared/types';
 import { forgetHoldRecord, getHoldRecord, saveHoldRecord, useHoldRecord } from './holdRecords';
 import {
-  findHold, holdCalendarId, holdInput, holdRecord, overlapsBusy, ownCalendars, pendingBusy, planHorizon, unreadCalendars, withinMinutes,
+  holdCalendarId, holdInput, holdRecord, overlapsBusy, ownCalendars, pendingBusy, planHorizon, unreadCalendars, resolveHoldForRemoval,
   type HoldRecord,
 } from './timePlan';
 
@@ -80,20 +80,24 @@ export function useTimeHold(thread: MailThread, messageId: string | null, deadli
     }
   }, []);
 
-  const removeRecord = useCallback(async (target: HoldRecord, justCreated?: CalendarEvent): Promise<string | null> => {
-    const current = storeRef.current;
-    const cached = findHold(justCreated ? [justCreated] : current.calendarEvents, target, subject);
-    const unsent = cached.status === 'found' && cached.event.id.startsWith('local-');
-    // Look at Google's copy first: the event may have been edited elsewhere.
-    const range = withinMinutes(target.startAt, target.endAt);
-    const lookup = unsent ? cached : findHold(await current.syncCalendarAgenda(accountId, range), target, subject);
+  const removeRecord = useCallback(async (target: HoldRecord): Promise<string | null> => {
+    const isCurrent = () => getHoldRecord(target.accountId, target.threadId)?.eventId === target.eventId;
+    if (!isCurrent()) return 'This hold is no longer current. Nothing was removed.';
+    const lookup = await resolveHoldForRemoval(
+      target, subject, window.electronAPI.listCalendarEvents, storeRef.current.syncCalendarAgenda,
+    );
+    if (!isCurrent()) return 'This hold is no longer current. Nothing was removed.';
     if (lookup.status === 'changed') return 'This event was changed after you added it, so it was not removed. Open it in Calendar.';
     if (lookup.status === 'missing') {
       forgetHoldRecord(target);
       return 'The hold is no longer at this time. Nothing was removed.';
     }
-    if (!unsent && !lookup.event.etag) return 'This event could not be verified. Open it in Calendar.';
-    await storeRef.current.deleteCalendarEvent(lookup.event, accountId, { sendUpdates: 'none', etag: lookup.event.etag });
+    const local = lookup.event.id.startsWith('local-');
+    if (!local && !lookup.event.etag) return 'This event could not be verified. Open it in Calendar.';
+    await storeRef.current.deleteCalendarEvent(lookup.event, accountId, {
+      sendUpdates: 'none', etag: lookup.event.etag,
+      localUpdatedAt: local ? lookup.event.updatedAt : undefined,
+    });
     forgetHoldRecord(target);
     return null;
   }, [accountId, subject]);
@@ -133,7 +137,7 @@ export function useTimeHold(thread: MailThread, messageId: string | null, deadli
       duration: 8000,
       // Works after the conversation is closed too, so it reports on its own.
       onAction: () => {
-        void removeRecord(created, event)
+        void removeRecord(created)
           .then(problem => emitToast(problem ? { type: 'warning', message: problem } : { type: 'success', message: 'Hold removed.' }))
           .catch(cause => {
             console.error('Could not remove the hold:', cause);

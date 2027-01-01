@@ -57,7 +57,7 @@ import { truncateProviderText } from '../shared/aiErrors';
 import { localSaveFailedErrorMessage } from '../shared/mailActionErrors';
 import { googleAuthState } from './googleAuthState';
 import { GoogleCalendarSyncTokenExpiredError, GoogleWorkspaceService } from './googleWorkspace';
-import { optimisticCalendarEvent, queueCalendarMutation, startCalendarMutationWorker } from './calendarMutationWorker';
+import { cancelCalendarCreation, optimisticCalendarEvent, queueCalendarMutation, startCalendarMutationWorker } from './calendarMutationWorker';
 import { startCalendarNotificationWorker } from './calendarNotifications';
 import { deleteRefreshToken, getRefreshToken, saveRefreshToken } from './keychain';
 import { getAIProviderDescriptor, completeAI, saveAIConfigAsync, listProviderModels, loadAIConfigForRenderer } from './ai';
@@ -2066,17 +2066,10 @@ registerSecureHandler('api:updateCalendarEvent', async (_, email, input: Calenda
 
 registerSecureHandler('api:deleteCalendarEvent', async (_, email, calendarId: string, eventId: string, actionId?: string, options: CalendarEventDeleteOptions = {}) => {
   const normalizedCalendarId = calendarId || 'primary';
-  const deletedEvent = CalendarEventsRepo.get(email, normalizedCalendarId, eventId);
   if (eventId.startsWith('local-')) {
-    const createMutation = CalendarMutationsRepo.list().find(record => record.accountId === email && record.kind === 'create' && record.eventId === eventId);
-    if (createMutation) {
-      CalendarMutationsRepo.delete(createMutation.id);
-      const originalAction = ActionLogRepo.get(createMutation.id);
-      if (originalAction) ActionLogRepo.save({ ...originalAction, status: 'completed', completedAt: new Date().toISOString(), failureMessage: null });
-      CalendarEventsRepo.delete(email, normalizedCalendarId, eventId);
-      return;
-    }
+    return cancelCalendarCreation(email, normalizedCalendarId, eventId, options.localUpdatedAt);
   }
+  const deletedEvent = CalendarEventsRepo.get(email, normalizedCalendarId, eventId);
   try {
     await GoogleWorkspaceService.deleteCalendarEvent(email, eventId, normalizedCalendarId, options);
     CalendarEventsRepo.delete(email, normalizedCalendarId, eventId);

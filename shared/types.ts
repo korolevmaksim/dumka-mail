@@ -323,6 +323,7 @@ export interface CalendarEventUpdateInput extends CalendarEventCreateInput {
 }
 
 export interface CalendarEventDeleteOptions {
+  localUpdatedAt?: string;
   etag?: string | null;
   recurringEventId?: string | null;
   originalStartAt?: string | null;

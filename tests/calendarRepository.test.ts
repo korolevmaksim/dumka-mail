@@ -83,6 +83,44 @@ describe('calendar repositories', () => {
     });
   });
 
+  repositoryIt('refuses stale local deletes and skips cancelled creates in the replay snapshot', async () => {
+    await withIsolatedDatabase(async ({ CalendarEventsRepo, CalendarMutationsRepo }) => {
+      const { cancelCalendarCreation, reconcileCalendarMutations } = await import('../main/calendarMutationWorker');
+      const { GoogleWorkspaceService } = await import('../main/googleWorkspace');
+      const { promise, resolve } = Promise.withResolvers<CalendarEvent>();
+      const create = vi.spyOn(GoogleWorkspaceService, 'createCalendarEvent').mockReturnValue(promise);
+      const start = '2026-07-15T08:00:00.000Z';
+      const first = event('local-1', 'primary', start);
+      const second = event('local-2', 'primary', start);
+      CalendarEventsRepo.saveMany([first, second]);
+      for (const [index, item] of [first, second].entries()) {
+        CalendarMutationsRepo.save({
+          id: 'mutation-' + index, accountId, kind: 'create', calendarId: 'primary', eventId: item.id,
+          payloadJson: JSON.stringify({ optimisticEventId: item.id, input: { summary: item.summary } }),
+          createdAt: new Date(Date.parse(start) + index).toISOString(), attemptCount: 0,
+        });
+      }
+      const replay = reconcileCalendarMutations(() => null);
+      try {
+        expect(create).toHaveBeenCalledTimes(1);
+        expect(() => cancelCalendarCreation(accountId, 'primary', first.id)).toThrow(/syncing/);
+        expect(() => cancelCalendarCreation(accountId, 'primary', second.id, 'stale')).toThrow(/changed/);
+        expect(() => cancelCalendarCreation(accountId, 'other', second.id)).toThrow(/changed/);
+        cancelCalendarCreation(accountId, 'primary', second.id, second.updatedAt);
+      } finally {
+        resolve(event('real', 'primary', start));
+        await replay;
+        const count = create.mock.calls.length;
+        create.mockRestore();
+        expect(count).toBe(1);
+      }
+      expect(CalendarMutationsRepo.list()).toEqual([]);
+      expect(CalendarEventsRepo.get(accountId, 'primary', second.id)).toBeNull();
+      expect(() => cancelCalendarCreation(accountId, 'primary', first.id)).toThrow(/changed/);
+      expect(CalendarEventsRepo.get(accountId, 'primary', 'real')).toBeTruthy();
+    });
+  });
+
   repositoryIt('keeps pending calendar mutations durable', async () => {
     await withIsolatedDatabase(({ CalendarMutationsRepo }) => {
       CalendarMutationsRepo.save({ id: 'mutation-1', accountId, kind: 'create', calendarId: 'primary', eventId: 'local-1', payloadJson: '{"summary":"Queued"}', createdAt: '2026-07-15T08:00:00.000Z', attemptCount: 0 });

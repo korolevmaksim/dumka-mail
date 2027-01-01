@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseHoldRecords } from '../renderer/src/components/reader/time/holdRecords';
 import {
-  findHold, freeHoldSlots, holdInput, holdRecord, nextCommitment, overlapsBusy, ownCalendars, planHorizon, unreadCalendars,
+  findHold, freeHoldSlots, holdInput, holdRecord, nextCommitment, overlapsBusy, ownCalendars, planHorizon, resolveHoldForRemoval, unreadCalendars,
   type HoldCalendarSettings,
 } from '../renderer/src/components/reader/time/timePlan';
 import type { CalendarEvent, CalendarListEntry } from '../shared/types';
@@ -82,6 +82,28 @@ describe('a hold', () => {
     expect(findHold([event({ id: 'g1' })], offline, 'Plan').status).toBe('missing');
     expect(findHold([event({ id: 'g1', sourceThreadId: 't1' })], offline, 'Plan').status).toBe('found');
     expect(findHold([event({ id: 'g1', sourceThreadId: 't1' }), event({ id: 'g2', sourceThreadId: 't1' })], offline, 'Plan').status).toBe('missing');
+  });
+
+  it('uses the uploaded identity even when Undo still has the original offline record', async () => {
+    const offline = { ...record, eventId: 'local-1' };
+    const uploaded = event({ id: 'real', sourceThreadId: 't1', etag: 'v1' });
+    const result = await resolveHoldForRemoval(offline, 'Plan', async () => [uploaded], async () => [
+      { ...uploaded, sourceThreadId: null },
+    ]);
+    expect(result).toMatchObject({ status: 'found', event: { id: 'real', etag: 'v1' } });
+    expect(await resolveHoldForRemoval(offline, 'Plan', async () => [uploaded], async () => [
+      { ...uploaded, etag: 'v2' },
+    ])).toMatchObject({ status: 'changed' });
+    expect(await resolveHoldForRemoval(offline, 'Plan', async () => [], async () => [
+      { ...uploaded, id: 'local-new' },
+    ])).toMatchObject({ status: 'missing' });
+  });
+
+  it('can still cancel a queued creation while disconnected', async () => {
+    const local = event({ id: 'local-1', sourceThreadId: 't1', status: 'pending' });
+    const result = await resolveHoldForRemoval(holdRecord(local, 't1'), 'Plan',
+      async () => [local], async () => { throw new Error('Offline'); });
+    expect(result).toMatchObject({ status: 'found', event: { id: 'local-1' } });
   });
 
   it('ignores damaged saved records', () => {

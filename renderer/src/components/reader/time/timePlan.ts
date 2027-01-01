@@ -163,7 +163,7 @@ export function findHold(events: readonly CalendarEvent[], record: HoldRecord, s
   const exact = own.find(event => event.id === record.eventId);
   if (exact) return { status: isUntouchedHold(exact, record, subject) ? 'found' : 'changed', event: exact };
   if (!record.eventId.startsWith('local-')) return { status: 'missing' };
-  const matches = own.filter(event => isUntouchedHold(event, record, subject)
+  const matches = own.filter(event => !event.id.startsWith('local-') && isUntouchedHold(event, record, subject)
     && event.sourceThreadId === record.threadId);
   return matches.length === 1 ? { status: 'found', event: matches[0] } : { status: 'missing' };
 }
@@ -181,4 +181,26 @@ export function withinMinutes(startAt: string, endAt: string, margin = 1): { sta
     startAt: new Date(Date.parse(startAt) - margin * MINUTE).toISOString(),
     endAt: new Date(Date.parse(endAt) + margin * MINUTE).toISOString(),
   };
+}
+
+/** Undo can outlive the reader. A queued creation may already have a Google ID
+ * even if the original renderer and its toast still hold the local event. */
+export async function resolveHoldForRemoval(
+  record: HoldRecord,
+  subject: string,
+  list: (accountId: string, startAt: string, endAt: string) => Promise<CalendarEvent[]>,
+  sync: (accountId: string, range: { startAt: string; endAt: string }) => Promise<CalendarEvent[]>,
+): Promise<HoldLookup> {
+  const range = withinMinutes(record.startAt, record.endAt);
+  let current = record;
+  if (record.eventId.startsWith('local-')) {
+    const events = await list(record.accountId, range.startAt, range.endAt);
+    const cached = findHold(events, record, subject);
+    if (cached.status === 'changed') return cached;
+    if (cached.status === 'found') {
+      if (cached.event.id === record.eventId) return cached;
+      current = holdRecord(cached.event, record.threadId);
+    }
+  }
+  return findHold(await sync(record.accountId, range), current, subject);
 }
