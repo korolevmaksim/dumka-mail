@@ -20,7 +20,6 @@ export type AccountSyncProgressMap = Readonly<Record<string, AccountSyncProgress
 
 export const FETCHING_INBOX_TEXT = 'Fetching inbox…';
 export const ALL_MAIL_INDEXED_TEXT = 'All mail indexed';
-export const OLDER_MAIL_INDEXING_NOTICE = 'Older mail is still being indexed';
 
 export function progressKey(accountId: string): string {
   return accountId.trim().toLowerCase();
@@ -110,10 +109,10 @@ export function summarizeScopeProgress(
   if (synced.length > 0) {
     if (incomplete.length === 0) {
       backfillText = fetchingInbox ? '' : ALL_MAIL_INDEXED_TEXT;
-    } else if (incomplete.every(entry => !entry.backfillRunning && entry.pausedReason)) {
-      backfillText = `Older mail indexing paused, ${formatThreadCount(threadsIndexed)}`;
     } else {
-      backfillText = `Indexing older mail, ${formatThreadCount(threadsIndexed)}`;
+      const paused = incomplete.every(entry => !entry.backfillRunning && entry.pausedReason);
+      const label = paused ? 'Older mail indexing paused' : 'Indexing older mail';
+      backfillText = threadsIndexed > 0 ? `${label}, ${formatThreadCount(threadsIndexed)}` : label;
     }
   }
   return { fetchingInbox, olderMailIndexing, backfillText };

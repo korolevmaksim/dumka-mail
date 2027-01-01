@@ -91,8 +91,33 @@
 }
 .harbor-tools .harbor-avatar:hover { background: #ffcc8d; }
 .harbor-area { font-size: calc(17px * var(--font-scale)); }
-.harbor-sync { padding: 4px 16px; border-bottom: 1px solid var(--border); }
-.harbor-sync > div { flex-wrap: wrap; }
+.harbor-status { display: flex; align-items: center; gap: 7px; }
+.harbor-status:empty { display: none; }
+.harbor-tools .harbor-sync {
+  gap: 7px;
+  padding-inline: 10px;
+  border-radius: 20px;
+  color: #e4faf6;
+  background: #092f34df;
+  border: 1px solid #b0ebe04d;
+  font-size: var(--meta);
+  font-weight: 550;
+  white-space: nowrap;
+}
+.harbor-sync svg { color: #8be4d0; }
+.harbor-tools .harbor-sync:hover { background: #174e50; border-color: #b0ebe09c; }
+.harbor-tools .harbor-sync[data-warning] { color: #ffe4bb; border-color: #ffce8761; }
+.harbor-sync[data-warning] svg { color: currentColor; }
+.harbor-sync-details {
+  display: flex;
+  align-items: start;
+  gap: 10px;
+  padding-block: 14px;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.harbor-sync-details svg { flex: none; color: var(--accent-solid); }
+.harbor-sync-details button { font-weight: 600; color: var(--accent-solid); }
 .harbor-chips { max-height: 96px; overflow: auto; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
 .harbor-chips > span { min-width: 0; max-width: 100%; font-size: var(--meta); }
 .harbor-chips button { padding: 3px; }
@@ -183,6 +208,9 @@
 .harbor-dialog p { margin: 6px 0; user-select: text; }
 .harbor-dialog details button { color: var(--accent-solid); font-weight: 650; }
 .harbor-menu { position: fixed; z-index: 60; max-height: calc(100vh - 12px); overflow: auto; padding: 6px; }
+@media (max-width: 1340px) {
+  .harbor-tools:has(.harbor-sync) .harbor-ask span { display: none; }
+}
 @media (max-width: 1150px) {
   .harbor-tools { gap: 6px; }
   .harbor-tools .harbor-ask { padding: 0 5px; }
@@ -192,6 +220,10 @@
 @media (max-width: 1040px) {
   .harbor-ask span, .harbor-search [aria-live] span { display: none; }
   .harbor-top { padding-right: 14px; }
+  .harbor-coast {
+    left: -5%;
+    mask-image: linear-gradient(to left, transparent, black 10%);
+  }
   [data-platform="darwin"] .harbor-brand strong { display: none; }
   [data-platform="darwin"] .dm-app-shell { --harbor-width: 172px; }
 }

@@ -3,16 +3,15 @@ import { serializeSearchQuery } from '../../../../shared/searchFilters';
 import { forwardRef, type CSSProperties, useCallback, useEffect, useRef, useState } from 'react';
 import { useAppStore } from '../../stores/AppStore';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
-import { ArrowLeft, Command, Menu, Users, SlidersHorizontal, AlertTriangle, Check, CloudOff, LoaderCircle, Search, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, Command, Menu, Users, SlidersHorizontal, AlertTriangle, Check, LoaderCircle, Search, Sparkles, X } from 'lucide-react';
 import { parseSearchQuery } from '../../../../shared/search';
 import { createSearchCommitController, type SearchCommitController } from './searchCommitController';
 import { getSearchIndicatorState } from './searchIndicator';
-import { isIncompleteBackfillProgress } from '../../../../shared/syncStatusAffordance';
+import { MailSyncIndicator } from './MailSyncStatus';
 
 import { Coast, Wave } from './HarborArt';
 import { AccountAvatar } from '../AccountAvatar';
 import { askAboutMailbox } from '../../lib/askDumka';
-import { describeActivity } from '../../lib/mailActivity';
 import type { HarborPanel } from './HarborDialog';
 
 interface HeaderProps {
@@ -26,14 +25,9 @@ export const SearchCockpitBar = forwardRef<HTMLInputElement, HeaderProps>((props
   const store = useAppStore();
   // Before an account is connected there is nothing to search and no sync to report.
   const noAccount = store.accounts.length === 0;
-  // Mail actions already applied here that Gmail has not accepted yet.
-  const now = Date.now();
-  const waitingActions = store.actionLog.filter(entry => entry.status === 'pending_sync' && describeActivity(entry, now).waiting).length;
   const account = store.activeAccount;
   const inMail = store.workspaceView !== 'calendar' && !store.settingsOpen;
   const filtersRef = useRef<HTMLDivElement>(null);
-  // "Ready" next to "changes waiting for Gmail" would say two opposite things: the chip speaks alone.
-  const statusText = waitingActions > 0 && store.syncStatusText === 'Ready' ? '' : store.syncStatusText;
   const { searchQuery, searchStatus, setSearchQuery, settingsOpen, setSettingsOpen, cleanupOpen, setCleanupOpen, setWorkspaceView } = store;
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [draftQuery, setDraftQuery] = useState(searchQuery);
@@ -217,6 +211,8 @@ export const SearchCockpitBar = forwardRef<HTMLInputElement, HeaderProps>((props
           <button ref={filtersButtonRef} type="button" aria-label="Search filters and saved searches" title="Search filters and saved searches" disabled={noAccount} aria-expanded={filtersOpen} aria-haspopup="dialog" onClick={() => setFiltersOpen(open => !open)} className="rounded p-1 hover:bg-[var(--hover-row)] disabled:opacity-40 disabled:hover:bg-transparent focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"><SlidersHorizontal className="h-4 w-4" /></button>
         </div> : <strong className="harbor-area">{settingsOpen ? 'Settings' : 'Calendar'}</strong>}
         <div className="harbor-tools">
+          <MailSyncIndicator searching={showSearchIntelligence} onOpen={() => props.openPanel('activity')}
+            navigation={showNavigationActivity && store.navigationActivity.phase !== 'idle' ? store.navigationActivity.label : ''} />
           {inMail && <button aria-label="Command palette" title="Command palette" onClick={props.openCommands}><Command size={17} /></button>}
           {inMail && !noAccount && <button className="harbor-ask" aria-label="Ask Dumka" aria-expanded={store.aiPanelOpen}
             title="Ask Dumka · ⌘J" onClick={() => store.setAiPanelOpen(!store.aiPanelOpen)}><Wave /><span>Ask Dumka</span></button>}
@@ -228,42 +224,6 @@ export const SearchCockpitBar = forwardRef<HTMLInputElement, HeaderProps>((props
           </button>
         </div>
       </div>
-      {(showNavigationActivity || waitingActions > 0 || (!noAccount && statusText && statusText !== 'Ready')
-        || isIncompleteBackfillProgress(store.backfillProgress)) && <div className="harbor-sync">
-        <div className="flex items-center gap-2" style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}>
-          {showNavigationActivity && store.navigationActivity.phase !== 'idle' && (
-            <span
-              aria-live="polite"
-              className="dm-status-chip flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--raised-surface)] px-2 py-1 text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]"
-            >
-              <LoaderCircle aria-hidden="true" className="h-3.5 w-3.5 animate-spin text-[var(--accent-ink)] motion-reduce:animate-none" />
-              {store.navigationActivity.label}
-            </span>
-          )}
-          {waitingActions > 0 && (
-            // Stays for as long as changes made here have not reached Gmail:
-            // the toast that announced it is gone after a few seconds.
-            <span
-              role="status"
-              data-pending-sync={waitingActions}
-              title={`Gmail could not be reached. ${waitingActions === 1 ? 'This change is' : 'These changes are'} saved on this Mac and will be sent when Gmail is back.`}
-              className="dm-status-chip flex items-center gap-1.5 rounded-full border border-[var(--warning)]/50 bg-[var(--warning)]/10 px-2 py-1 text-[calc(11px*var(--font-scale))] font-medium text-[var(--text-primary)]"
-            >
-              <CloudOff aria-hidden="true" className="h-3.5 w-3.5 text-[var(--warning-solid)]" />
-              {waitingActions === 1 ? '1 change waiting for Gmail' : `${waitingActions} changes waiting for Gmail`}
-            </span>
-          )}
-          {!noAccount && (statusText !== 'Ready' || isIncompleteBackfillProgress(store.backfillProgress)) && (
-            <span className="text-[calc(11px*var(--font-scale))] text-[var(--text-tertiary)] font-normal tracking-wide">
-              {statusText === 'Ready' ? store.backfillProgress : statusText}
-              {statusText !== 'Ready' && isIncompleteBackfillProgress(store.backfillProgress) && store.backfillProgress !== store.syncStatusText
-                ? ` · ${store.backfillProgress}`
-                : ''}
-            </span>
-          )}
-        </div>
-      </div>}
-
       {filtersOpen && (
         <div
           ref={filtersRef}
@@ -274,15 +234,6 @@ export const SearchCockpitBar = forwardRef<HTMLInputElement, HeaderProps>((props
         >
           <SearchFiltersPanel key={store.activeAccount?.id} query={draftQuery} onChange={commitSearchImmediately} />
         </div>
-      )}
-      {showSearchIntelligence && store.olderMailIndexing && (
-        <p
-          role="status"
-          className="px-4 pb-1 text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]"
-          style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}
-        >
-          Older mail is still being indexed
-        </p>
       )}
       {/* Active query chips */}
       {showSearchIntelligence && (

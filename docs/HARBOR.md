@@ -4,9 +4,11 @@
 
 Search for a sender with `from:john`. **Files** above the list shows the latest attachments from matching messages. Another participant's attachments in a matching conversation stay in the conversation. Change the account, mailbox or query to change the file list. Collapse the strip with **Files** or change **Show recent attachments** in General settings.
 
-The strip includes up to 48 files. Small cached images can appear immediately. Open a file to see its sender, file details and source conversation. **Load preview** can fetch supported images and text files up to 2 MiB. Other formats, including PDFs, use the system viewer or Save. **Open message** goes to the message that supplied the file.
+Each file shows when its source message arrived. Open it for the full local date and time. The strip includes up to 48 files. Small cached images can appear immediately. Open a file to see its sender, file details and source conversation. **Load preview** can fetch supported images and text files up to 2 MiB. Other formats, including PDFs, use the system viewer or Save. **Open message** goes to the message that supplied the file.
 
 The reading area shows local previews for up to five top search results. Dumka looks through up to 100 recent messages per result for a matching cached snippet. A conversation preview is labelled separately when no matching excerpt is available. The requests filter covers only those previews. Open an excerpt to inspect the source, then close the reader to return to the search.
+
+While Dumka indexes older mail, a status button appears in the toolbar. During search, **Partial results** means older messages may still be missing. Select the button to see progress in Activity or resume paused indexing.
 
 ## Read and reply
 

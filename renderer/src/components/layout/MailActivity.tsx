@@ -1,3 +1,4 @@
+import { MailSyncDetails } from './MailSyncStatus';
 import { ScheduledActivity } from './ScheduledActivity';
 import { useAppStore } from '../../stores/AppStore';
 import { describeActivity } from '../../lib/mailActivity';
@@ -8,6 +9,7 @@ export function MailActivity() {
   const entries = store.actionLog.filter(item => scope?.id === 'unified' || scope?.email === item.accountId);
   const now = Date.now();
   return <>
+    <MailSyncDetails />
     {store.handledItems.length > 0 && <>
       <h3>Archived by a sender rule</h3>
       {store.handledItems.map(item => (
