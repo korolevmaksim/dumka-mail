@@ -27,7 +27,7 @@ describe('mailbox sync progress', () => {
     const summary = summarizeScopeProgress({ [WORK]: synced }, [WORK]);
     expect(summary.fetchingInbox).toBe(false);
     expect(summary.olderMailIndexing).toBe(true);
-    expect(displaySyncStatus({ health: 'ready', text: 'Ready' }, summary).text).toBe('Indexing older mail, 0 threads');
+    expect(displaySyncStatus({ health: 'ready', text: 'Ready' }, summary).text).toBe('Indexing older mail');
   });
 
   it('counts backfill progress from main-process events and finishes with All mail indexed', () => {
