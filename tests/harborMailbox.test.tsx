@@ -179,6 +179,16 @@ describe('drafts, empty state and unsubscribe', () => {
     expect(renderToStaticMarkup(<MailboxEmptyState icon={Inbox} copy={{ title: 'No matches', body: 'Nothing.', action: 'clearSearch' }} onClearSearch={noop} />)).toContain('Clear search');
   });
 
+  it('names the receiving account when accounts are mixed', () => {
+    const target = (accountId: string): UnsubscribeTarget => ({ accountId, threadId: 't', sourceMessageId: null, senderName: 'Shop', senderEmail: 'shop@x.example', method: { kind: 'httpPost', url: 'https://x.example', isOneClick: true } });
+    const render = (targets: UnsubscribeTarget[], showAccounts?: boolean) => renderToStaticMarkup(<UnsubscribeConfirmSheet targets={targets} showAccounts={showAccounts} onConfirm={noop} onCancel={noop} />);
+    const mixed = render([target('work@a.example'), target('home@b.example')]);
+    expect(mixed).toContain('To work@a.example');
+    expect(mixed).toContain('aria-label="Unsubscribe home@b.example from Shop"');
+    expect(render([target('work@a.example')], true)).toContain('To work@a.example');
+    expect(render([target('work@a.example')])).not.toContain('data-unsubscribe-account');
+  });
+
   it('gives each of several senders a checkbox', () => {
     const target = (id: string): UnsubscribeTarget => ({ accountId: 'a', threadId: id, sourceMessageId: null, senderName: id, senderEmail: `${id}@x.example`, method: { kind: 'httpPost', url: 'https://x.example', isOneClick: true } });
     const several = renderToStaticMarkup(<UnsubscribeConfirmSheet targets={[target('one'), target('two')]} onConfirm={noop} onCancel={noop} />);

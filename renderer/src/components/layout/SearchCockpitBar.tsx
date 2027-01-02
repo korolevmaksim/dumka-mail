@@ -206,8 +206,8 @@ export function SearchCockpitBar({ ref }: { ref?: Ref<HTMLInputElement> }) {
           {parsed.isUnread === undefined && <button type="button" className="ui-chip" onClick={() => add({ isUnread: true })}>Unread</button>}
           {!parsed.after && !parsed.before && <button type="button" className="ui-chip" onClick={() => add({ after: searchDateDaysAgo(7) })}>Past week</button>}
           {!isSaved && store.productivityLoaded && (
-            <button type="button" className="ui-chip search-chip-quiet" title="Save this search" onClick={() => setFilters('save')}>
-              <Bookmark aria-hidden="true" />Save
+            <button type="button" className="ui-chip search-chip-quiet" title="Save this search" aria-label="Save this search" onClick={() => setFilters('save')}>
+              <Bookmark aria-hidden="true" /><span className="search-save-label">Save</span>
             </button>
           )}
         </div>

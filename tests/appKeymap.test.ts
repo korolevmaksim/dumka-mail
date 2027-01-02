@@ -19,8 +19,8 @@ describe('appKeymapBindings', () => {
     const labels = appKeymapBindings(settings()).map(binding => binding.label);
     expect(labels).toContain('Search mail');
     expect(labels).toContain('Find in message');
-    expect(labels).toContain('Move to trash');
-    expect(labels).toContain('Move to spam');
+    expect(labels).toContain('Move to Trash');
+    expect(labels).toContain('Report spam');
     expect(labels).toContain('Mute');
     expect(labels).not.toContain('Focus Queue');
     expect(labels).not.toContain('Refresh Gmail');
@@ -82,7 +82,7 @@ describe('one vocabulary for actions', () => {
   });
 
   it('uses sentence case: no capital after the first word except names', () => {
-    const allowed = new Set(['Dumka', 'Clear', 'Later', 'After']);
+    const allowed = new Set(['Dumka', 'Trash', 'After']);
     for (const label of labels) {
       const words = label.replace(/[“”…,]/g, '').split(/\s+/).slice(1);
       for (const word of words) {

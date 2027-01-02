@@ -16,7 +16,7 @@ export function openAIDecisionsUrl(baseUrl: string | undefined): string {
 }
 
 export async function completeOpenAIDecisions(items: readonly DecisionPromptItem[], now: Date, options: OpenAIDecisionsOptions) {
-  if (!options.model.trim()) throw new ModelRequestError('config', 'openAI', 'Choose a model for OpenAI Decisions in Settings → AI model.');
+  if (!options.model.trim()) throw new ModelRequestError('config', 'openAI', 'Choose a model for OpenAI Decisions in Settings → AI assistant.');
   if (options.signal?.aborted) throw abortError();
   const env = await loadAIConfigAsync();
   if (!env.OPENAI_API_KEY) throw new ModelRequestError('config', 'openAI', 'OpenAI API key missing.');

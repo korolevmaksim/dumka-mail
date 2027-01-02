@@ -2339,12 +2339,19 @@ export const FollowUpRadarRepo = {
     const requireAsk = options.requireAsk === true;
     if (requireAsk) {
       // The opening of the latest sent message is enough to see whether it asks for something.
-      const body = db.prepare('SELECT substr(body_plain, 1, 2000) AS body FROM messages WHERE account_id = ? AND id = ?');
-      for (const messages of messagesByThread.values()) {
+      const sent = Array.from(messagesByThread.values()).filter(messages => {
         const latest = messages[messages.length - 1];
-        if (!latest) continue;
-        const row = body.get(accountId, latest.id) as { body: string | null } | undefined;
-        if (row?.body) messages[messages.length - 1] = { ...latest, bodyPlain: row.body };
+        return latest && (latest.labelIds.includes('SENT') || latest.senderEmail.toLowerCase() === accountId.toLowerCase());
+      });
+      if (sent.length > 0) {
+        const ids = sent.map(messages => messages[messages.length - 1].id);
+        const bodies = new Map((db.prepare(`SELECT id, substr(body_plain, 1, 2000) AS body FROM messages WHERE account_id = ? AND id IN (${ids.map(() => '?').join(',')})`)
+          .all(accountId, ...ids) as Array<{ id: string; body: string | null }>).map(row => [row.id, row.body]));
+        for (const messages of sent) {
+          const latest = messages[messages.length - 1];
+          const body = bodies.get(latest.id);
+          if (body) messages[messages.length - 1] = { ...latest, bodyPlain: body };
+        }
       }
     }
 
@@ -2958,6 +2965,7 @@ export const AIConversationsRepo = {
       accountId: r.account_id,
       threadId: r.thread_id,
       threadSubject: r.thread_subject,
+      scopeAccountIds: r.scope_account_ids_json ? parseJsonArray<string>(r.scope_account_ids_json) : null,
       createdAt: r.created_at,
       updatedAt: r.updated_at
     }));
@@ -2983,12 +2991,14 @@ export const AIConversationsRepo = {
     const db = getDatabase();
     db.transaction(() => {
       db.prepare(`
-        INSERT INTO ai_conversations (id, title, account_id, thread_id, thread_subject, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO ai_conversations (id, title, account_id, thread_id, thread_subject, scope_account_ids_json, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           title=excluded.title,
+          scope_account_ids_json=excluded.scope_account_ids_json,
           updated_at=excluded.updated_at
-      `).run(conv.id, conv.title, conv.accountId || null, conv.threadId || null, conv.threadSubject || null, conv.createdAt, conv.updatedAt);
+      `).run(conv.id, conv.title, conv.accountId || null, conv.threadId || null, conv.threadSubject || null,
+        conv.scopeAccountIds?.length ? JSON.stringify(conv.scopeAccountIds) : null, conv.createdAt, conv.updatedAt);
 
       // Simple sync: delete old messages and rewrite
       db.prepare('DELETE FROM ai_messages WHERE conversation_id = ?').run(conv.id);

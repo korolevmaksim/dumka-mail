@@ -50,7 +50,7 @@
   .ask-plan-actions { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
 
   .ask-foot { display: flex; flex-direction: column; align-items: center; gap: 2px; flex: none; padding: 8px 12px 10px; }
-  .ask-form { display: flex; align-items: flex-end; gap: 6px; width: 100%; margin-bottom: 4px; padding: 5px 5px 5px 12px; border: 1px solid var(--control-border); border-radius: 12px; background: var(--panel-bg); }
+  .ask-form { display: flex; align-items: flex-end; gap: 6px; width: 100%; margin-bottom: 4px; padding: 5px 5px 5px 12px; border: 1px solid var(--field-border); border-radius: 12px; background: var(--panel-bg); }
   .ask-form:focus-within { border-color: var(--ai-solid); box-shadow: 0 0 0 3px var(--ai-surface); }
   .ask-form[data-off] { border-color: var(--border); background: var(--inset-surface); }
   .ask-form textarea { flex: 1; min-width: 0; padding: 6px 0; resize: none; background: none; outline: none; font-size: var(--ui); line-height: calc(18px * var(--font-scale)); }

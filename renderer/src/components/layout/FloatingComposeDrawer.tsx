@@ -160,7 +160,7 @@ function ComposeWindow({ activeDraft }: { activeDraft: Draft }) {
         <RecipientFields draft={activeDraft} autoFocus={!startInBody} />
         <label className="compose-field">
           <span className="compose-field-label">Subject</span>
-          <input type="text" className="compose-subject" value={subject} placeholder="Subject" onChange={event => {
+          <input type="text" className="compose-subject" value={subject} placeholder="Add a subject" onChange={event => {
             setSubject(event.target.value);
             store.updateDraft({ subject: event.target.value });
           }} />

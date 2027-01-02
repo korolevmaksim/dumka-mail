@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SidePanel } from '../renderer/src/components/panel/SidePanel';
 import { noteAnswer, resolveAskAccess, type AskScopeKind } from '../renderer/src/lib/askDumka';
-import { resetShellState, showSchedule } from '../renderer/src/lib/shellState';
+import { resetShellState, setShellState, showSchedule } from '../renderer/src/lib/shellState';
 import type { AIChatMessage } from '../shared/types';
 
 const { useStore } = vi.hoisted(() => ({ useStore: vi.fn() }));
@@ -55,6 +55,21 @@ describe('side panel', () => {
     expect(html).not.toContain('data-tab="contact"');
     expect(html).not.toContain('This conversation');
     expect(html).not.toContain('My prompt');
+  });
+
+  it('names the calendar and tools when tools are on', () => {
+    const html = render({ settings: {
+      accountOverrides: { [A]: { modelMayReadMail: true } }, calendar: { hiddenCalendarIds: [] },
+      ai: { allowMailBodyContext: true, externalToolsEnabled: true, promptShortcuts: [] },
+    } });
+    expect(html).toContain(`This conversation and the calendar of ${A}, plus your tools`);
+    expect(html).toContain('AI may also check your calendar');
+    expect(html).not.toContain('Only this conversation');
+  });
+
+  it('offers no Contact tab for a conversation behind a file preview', () => {
+    setShellState({ readingOverlay: true });
+    expect(render({}, 'mailbox')).not.toContain('data-tab="contact"');
   });
 
   it('offers Stop while answering, Retry after a failure and the reply handoff', () => {

@@ -552,6 +552,7 @@ export function runMigrations(db: Database.Database) {
         account_id TEXT,
         thread_id TEXT,
         thread_subject TEXT,
+        scope_account_ids_json TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
     );
@@ -746,6 +747,7 @@ export function runMigrations(db: Database.Database) {
     { table: 'calendar_notification_log', column: 'snoozed_until', definition: 'snoozed_until TEXT' },
     { table: 'calendar_sync_ranges', column: 'sync_token', definition: 'sync_token TEXT' },
     { table: 'ai_messages', column: 'sources_json', definition: 'sources_json TEXT' },
+    { table: 'ai_conversations', column: 'scope_account_ids_json', definition: 'scope_account_ids_json TEXT' },
     { table: 'reply_pipeline_state', column: 'has_placeholders', definition: 'has_placeholders INTEGER NOT NULL DEFAULT 0' }
   ];
 

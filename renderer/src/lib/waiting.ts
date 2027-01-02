@@ -15,7 +15,8 @@ export interface WaitingInfo {
 
 export function waitingInfo(thread: MailThread, radar: FollowUpRadarResult | null | undefined, now: Date = new Date()): WaitingInfo | null {
   const key = waitingThreadKey(thread.accountId, thread.id);
-  const item = radar?.items.find(entry => waitingThreadKey(entry.accountId, entry.threadId) === key) || null;
+  const answered = thread.signals ? !thread.signals.fromUser : false;
+  const item = answered ? null : radar?.items.find(entry => waitingThreadKey(entry.accountId, entry.threadId) === key) || null;
   const remindAt = hasFutureReminder(thread, now) && thread.signals?.fromUser ? thread.reminderAt || null : null;
   if (!item && !remindAt) return null;
   const since = Date.parse(item?.lastSentAt || thread.lastMessageAt);

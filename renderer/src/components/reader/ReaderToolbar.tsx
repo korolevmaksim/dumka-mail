@@ -101,7 +101,7 @@ export function ReaderToolbar(props: ReaderToolbarProps) {
       </div>
       <IconTool label={props.unread ? 'Mark read' : 'Mark unread'} icon={props.unread ? MailOpen : Mail}
         onClick={props.onToggleRead} testId="toggleRead" hint={hints.toggleRead} />
-      {props.onTrash && <IconTool label="Move to trash" icon={Trash2} onClick={props.onTrash} testId="trash" hint={hints.trash} />}
+      {props.onTrash && <IconTool label="Move to Trash" icon={Trash2} onClick={props.onTrash} testId="trash" hint={hints.trash} />}
       <ActionMenu label="More actions" items={props.moreItems} testId="more" align="left" triggerClassName="ui-icon-btn">
         <Ellipsis aria-hidden="true" />
       </ActionMenu>

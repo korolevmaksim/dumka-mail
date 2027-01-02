@@ -224,7 +224,7 @@
   .reader-reply-box[data-quiet] { gap: 6px; padding: 4px 8px 4px 14px; border-color: var(--border); background: var(--inset-surface); box-shadow: none; color: var(--text-secondary); }
   .reader-reply-field { display: flex; flex: 1; align-self: stretch; align-items: center; gap: 10px; min-width: 0; padding: 0 8px 0 14px; border-radius: var(--panel-radius); color: var(--text-tertiary); font-size: calc(14px * var(--font-scale)); text-align: left; }
   .reader-reply-field > svg { width: 16px; height: 16px; flex: none; stroke-width: 1.8; }
-  .reader-draft-mark { color: var(--danger-solid); font-size: var(--ui); font-weight: 600; }
+  .reader-draft-mark { color: var(--warning-solid); font-size: var(--ui); font-weight: 600; }
   .reader-dock-status { padding-block: 6px; }
   .reader-preparing { overflow: hidden; border: 1px solid var(--ai-border); border-radius: var(--panel-radius); }
   .reader-preparing .reader-shimmer { padding: 14px 16px 16px; }

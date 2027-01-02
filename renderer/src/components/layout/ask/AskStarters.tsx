@@ -86,7 +86,7 @@ export function AskStarters({ view, noProvider, onFill, onAsked }: {
       <span className="ask-start-mark"><Sparkles aria-hidden="true" /></span>
       <h3>{thread ? 'Ask about this conversation' : 'What are you looking for?'}</h3>
       <p className="ui-meta">{!thread ? 'Searches the mail stored on this Mac. AI sees only the matching excerpts.'
-        : !loading ? `${scope} in scope · Sent to AI when you ask`
+        : !loading ? `${scope} in scope · Sent to AI when you ask${store.settings.ai.externalToolsEnabled ? '. AI may also check your calendar and use your tools.' : ''}`
           : store.openedThreadMessagesStatus === 'loading' ? 'Loading the messages…' : 'The messages of this conversation are not loaded.'}</p>
       <div className="ask-starters">
         {starters.map(({ label, run, fills }) => (

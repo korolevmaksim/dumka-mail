@@ -88,7 +88,7 @@
   .cal-date-pop.ui-pop { padding: 10px; }
   .cal-date-pop .cal-mini-day { height: 32px; }
   .cal-time { font-variant-numeric: tabular-nums; }
-  .cal-time::-webkit-calendar-picker-indicator { opacity: .5; cursor: pointer; }
+  .cal-time::-webkit-calendar-picker-indicator { width: 12px; height: 12px; margin-right: 0; background: var(--select-chevron) center / 12px no-repeat; cursor: pointer; }
   :is(.cal-panel, .dm-calendar-form) .ui-input[aria-invalid="true"] { border-color: var(--danger-solid); }
 
   .dm-calendar-availability { display: flex; flex-direction: column; gap: 8px; padding: 10px; }
@@ -116,7 +116,7 @@
    own utilities sit in a later layer, so these rules stay unlayered. */
 .dm-calendar-participant-picker > div { padding: 0; border: 0; background: transparent; font-size: var(--ui); }
 .dm-calendar-participant-picker > div > span:first-child { display: block; margin-bottom: 5px; color: var(--text-secondary); font-size: var(--meta); font-weight: 550; line-height: 1.45; }
-.dm-calendar-participant-picker > div > div:first-of-type { gap: 4px; min-height: var(--ctl-h); padding: 2px 6px 2px 8px; border: 1px solid var(--control-border); border-radius: var(--control-radius); background: var(--panel-bg); cursor: text; }
+.dm-calendar-participant-picker > div > div:first-of-type { gap: 4px; min-height: var(--ctl-h); padding: 2px 6px 2px 8px; border: 1px solid var(--field-border); border-radius: var(--control-radius); background: var(--panel-bg); cursor: text; }
 .dm-calendar-participant-picker > div > div:first-of-type:focus-within { border-color: var(--accent-solid); box-shadow: 0 0 0 3px var(--accent-surface); }
 .dm-calendar-participant-picker input[role="combobox"] { padding: 2px; font-size: var(--ui); line-height: 1.4; }
 .dm-calendar-participant-picker .compose-recipient { padding: 1px 4px 1px 8px; border-radius: 12px; }

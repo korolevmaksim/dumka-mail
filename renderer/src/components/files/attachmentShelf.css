@@ -108,6 +108,8 @@
 
   .dm-file-stage { display: flex; flex: 1; min-height: 120px; overflow: auto; padding: 24px; border-radius: 12px; background: var(--control-bg); }
   .dm-file-stage > * { margin: auto; }
+  .dm-file-stage:not([data-content]) { background: var(--inset-surface); border: 1px solid var(--border); }
+  .dm-file-stage:not([data-content]) > .dm-file-fallback { border: 0; background: transparent; box-shadow: none; }
   .dm-file-stage[data-content="image"] { overflow: hidden; }
   .dm-file-stage[data-content="image"] img { max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; border-radius: 6px; box-shadow: var(--overlay-shadow); }
   .dm-file-stage[data-content="text"] { display: block; user-select: text; }

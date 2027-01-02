@@ -95,9 +95,9 @@ export function AIPromptShortcutsPanel() {
               </Field>
               <div className="st-line" data-between>
                 <span className="st-line">
-                  <Toggle checked={draft.requiresThread} ariaLabel="Needs an open conversation"
+                  <Toggle checked={draft.requiresThread} ariaLabel="About the open conversation"
                     onChange={value => setDraft(current => current ? { ...current, requiresThread: value } : current)} />
-                  Needs an open conversation
+                  About the open conversation
                 </span>
                 <span className="st-line">
                   <Button variant="ghost" onClick={() => setDraft(null)}>Cancel</Button>
@@ -110,7 +110,7 @@ export function AIPromptShortcutsPanel() {
         {shortcuts.length === 0 && !draft && <SettingsEmpty>No saved prompts yet.</SettingsEmpty>}
         {shortcuts.map(shortcut => (
           <SettingRow key={shortcut.id} rowKey={`prompt-${shortcut.id}`} title={shortcut.title} description={shortcut.instruction} clamp
-            badge={<Tag>{shortcut.requiresThread ? 'Open conversation' : 'Anywhere'}</Tag>}
+            badge={<Tag>{shortcut.requiresThread ? 'Open conversation' : 'All mail'}</Tag>}
             control={() => (
               <>
                 <IconButton icon={Pencil} label={`Edit ${shortcut.title}`} onClick={() => setDraft(draftFromShortcut(shortcut))} />

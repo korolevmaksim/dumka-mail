@@ -327,6 +327,16 @@ export function collapsedGroupForThread(items: readonly MailboxListItem[], threa
   return null;
 }
 
+/**
+ * Where the keyboard focus belongs in a list that chooses its own order.
+ * With nothing listed there is no focus: a stale id would stay the target of shortcuts.
+ */
+export function settledFocus(items: readonly MailboxListItem[], order: readonly MailThread[], focusedId: string | null): string | null {
+  if (order.length === 0) return null;
+  if (focusedId && order.some(thread => thread.id === focusedId)) return focusedId;
+  return collapsedGroupForThread(items, focusedId)?.entries[0]?.thread.id || order[0].id;
+}
+
 // --- Group jump (`[` / `]`, the command palette) ---------------------------
 
 export interface SectionJumpTarget {

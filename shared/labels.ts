@@ -278,6 +278,12 @@ export function flattenLabelTree(nodes: LabelTreeNode[]): LabelTreeNode[] {
   return result;
 }
 
+/** A tree from nodes that may be a tree or an already flattened list whose parents still carry their children. */
+export function normalizeLabelTree(nodes: LabelTreeNode[]): LabelTreeNode[] {
+  const nested = new Set(nodes.flatMap(node => flattenLabelTree(node.children).map(child => child.fullName)));
+  return nested.size === 0 ? nodes : nodes.filter(node => !nested.has(node.fullName));
+}
+
 export function labelTreeNodeMatchesQuery(node: LabelTreeNode, query: string): boolean {
   const normalizedQuery = normalizedLabelSearchValue(query);
   if (!normalizedQuery) return true;

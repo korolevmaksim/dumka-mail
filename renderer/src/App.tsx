@@ -15,7 +15,6 @@ import { BatchActions } from './components/layout/BatchActions';
 import { ConversationMenu } from './components/layout/ConversationMenu';
 import { SearchFindings } from './components/layout/SearchFindings';
 import { AttachmentShelf } from './components/files/AttachmentShelf';
-import './harbor.css';
 import { SnoozeMenu } from './components/SnoozeMenu';
 import { ToastHost } from './components/Toast';
 import { GoogleAuthBanner } from './components/GoogleAuthBanner';
@@ -116,7 +115,7 @@ function AppContent() {
       const editing = cmdId === 'edit.undo' && isTextEditingElement(document.activeElement);
       const closesSettings = cmdId === 'view.settings' && store.settingsOpen;
       if (!editing && (escapeLayerCount() || (!closesSettings && document.querySelector('[role="dialog"][aria-modal="true"]')))) return;
-      if (!editing && (store.settingsOpen || store.workspaceView === 'calendar') && cmdId === 'edit.undo') return;
+      if (!editing && cmdId === 'edit.undo' && (store.settingsOpen || store.workspaceView === 'calendar' || getShellState().page || getShellState().readingOverlay)) return;
       switch (cmdId) {
         case 'file.newDraft': {
           if (store.workspaceView === 'today') break;
@@ -235,7 +234,8 @@ function AppContent() {
   // Listen to Cmd+F to open search
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (!store.openedThread) return;
+      if (!store.openedThread || !mailVisible || store.settingsOpen || getShellState().readingOverlay) return;
+      if (escapeLayerCount() || document.querySelector('[role="dialog"][aria-modal="true"]')) return;
       const isCmdF = (window.navigator.platform.includes('Mac') ? e.metaKey : e.ctrlKey) && e.key.toLowerCase() === 'f';
       if (isCmdF) {
         e.preventDefault();
@@ -254,7 +254,7 @@ function AppContent() {
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [store.openedThread]);
+  }, [store.openedThread, mailVisible, store.settingsOpen]);
 
   useEffect(() => {
     if (!reminderTargetThread) return;
@@ -355,6 +355,15 @@ function AppContent() {
     }
     previousOpened.current = openedKey;
   }, [openedKey]);
+  // However Calendar was entered (shortcut, notification, a link in a message), mail-only layers close.
+  useEffect(() => {
+    if (!inCalendar) return;
+    const current = shellRef.current.store;
+    if (current.activeDraft && current.composeLayout === 'inline') current.setComposeLayout('floating');
+    requestShell({ type: 'closeReadingOverlay' });
+    closeSideTab();
+    openShellPage(null);
+  }, [inCalendar]);
   useEffect(() => { if (store.aiPanelOpen) closeSideTab(); }, [store.aiPanelOpen]);
   useEffect(() => { if (sideTab && shellRef.current.store.aiPanelOpen) shellRef.current.store.setAiPanelOpen(false); }, [sideTab]);
   const readingSlot = useCallback((node: HTMLElement | null) => setShellState({ readingSlot: node }), []);
@@ -551,19 +560,15 @@ function AppContent() {
         onSearchFocus={focusSearch}
         onOpenShortcutGuide={() => setShortcutGuideOpen(true)}
         extraCommands={[
-          { id: 'open-accounts', group: 'settings', title: 'Switch account or theme', action: () => { window.setTimeout(() => requestShell({ type: 'accounts' }), 0); } },
           ...(hasAccounts ? [
+            { id: 'open-accounts', group: 'settings', title: 'Switch account or theme', action: () => { window.setTimeout(() => requestShell({ type: 'accounts' }), 0); } },
             { id: 'open-activity', group: 'navigation', title: 'Activity and permissions', action: () => goToPage(store, 'activity') },
             { id: 'open-people', group: 'navigation', title: 'People', keywords: ['contacts'], action: () => goToPage(store, 'people') },
             { id: 'toggle-sidebar', group: 'navigation', title: collapsed ? 'Expand sidebar' : 'Collapse sidebar', action: () => setCollapsed(!collapsed) },
           ] : []),
-          ...(mailVisible && !readerReplacesList && store.mailboxView !== 'drafts' ? [{
-            id: 'toggle-files', group: 'navigation', title: 'Toggle recent attachments', keywords: ['files'],
-            action: () => {
-              const toggle = document.querySelector<HTMLButtonElement>('.dm-files-toggle');
-              if (!toggle || toggle.disabled) emitToast({ type: 'info', message: toggle?.title || 'Files unavailable' });
-              else toggle.click();
-            },
+          ...(hasAccounts && mailVisible && !readerReplacesList && !readingOverlay && store.mailboxView !== 'drafts' ? [{
+            id: 'toggle-files', group: 'navigation', title: store.settings.general.showRecentFiles === false ? 'Show recent files' : 'Hide recent files', keywords: ['files', 'attachments'],
+            action: () => { void store.updateSettings(next => { next.general.showRecentFiles = next.general.showRecentFiles === false; }); },
           }] : []),
         ]}
         onClose={() => setCommandPaletteOpen(false)}
@@ -622,6 +627,7 @@ function AppContent() {
       {store.unsubscribeReviewTargets && (
         <UnsubscribeConfirmSheet
           targets={store.unsubscribeReviewTargets}
+          showAccounts={store.activeAccount?.id === 'unified'}
           busy={store.unsubscribeReviewBusy}
           onConfirm={(options) => void store.confirmUnsubscribeReview(options)}
           onCancel={store.cancelUnsubscribeReview}

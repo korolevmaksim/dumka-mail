@@ -208,7 +208,7 @@ export function RecipientField({
             aria-autocomplete="list"
             aria-expanded={visibleSuggestions.length > 0}
             className={isFormField ? 'w-full bg-transparent py-1 text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)]' : undefined}
-            
+
           />
           {visibleSuggestions.length > 0 && (
             <ComposePopover suggestions onClose={() => setSuggestionsOpen(false)}>

@@ -2,7 +2,7 @@ import { searchExcerpts } from './searchExcerpts';
 import { listShelfFiles, readShelfFile } from './attachmentShelf';
 import { parentPort, workerData } from 'worker_threads';
 import { attachWritePrioritySignal } from './sqliteWriteGuard';
-import { ActionLogRepo, getDatabase, initializeDatabase, MessagesRepo, SearchRepo, ThreadDecisionsRepo, ThreadsRepo } from './database';
+import { ActionLogRepo, FollowUpRadarRepo, getDatabase, initializeDatabase, MessagesRepo, SearchRepo, ThreadDecisionsRepo, ThreadsRepo } from './database';
 import {
   collectBriefingThreadBatch,
   collectPendingEmbeddingCandidates,
@@ -50,6 +50,11 @@ parentPort?.on('message', (request: DatabaseWorkerRequest) => {
       const newMessages = request.notifyOfNew ? findNewMessages(request.messages) : [];
       MessagesRepo.save(request.messages, { indexBodies: request.indexBodies });
       send({ id: request.id, ok: true, result: { newMessages } });
+      return;
+    }
+
+    if (request.type === 'followUpRadar') {
+      send({ id: request.id, ok: true, result: FollowUpRadarRepo.listItems(request.accountId, request.options) });
       return;
     }
 

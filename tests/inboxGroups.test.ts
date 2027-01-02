@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { decideByRules, groupThreadsByDecision } from '../shared/decision';
 import { expectsReply } from '../shared/followUpRadar';
 import { asksForResponse, decisionForGroup, groupIntoInbox, inboxGroupOf, looksLikeRequest, placeInInbox } from '../shared/inboxGroups';
-import { browsedLabel, labelSearchQuery, userLabelsOfThread } from '../shared/labels';
+import { buildLabelTree, flattenLabelTree, normalizeLabelTree, browsedLabel, labelSearchQuery, userLabelsOfThread } from '../shared/labels';
 import { isWaitingThread } from '../shared/mailboxView';
 import { parseSearchQuery } from '../shared/search';
 import { EMPTY_THREAD_SIGNALS } from '../shared/threadSignals';
@@ -94,6 +94,11 @@ describe('labels and controls', () => {
     expect(browsedLabel(parseSearchQuery(labelSearchQuery(label)), [label])).toBe(label);
     expect(browsedLabel(parseSearchQuery(`${labelSearchQuery(label)} is:unread`), [label])).toBeNull();
     expect(userLabelsOfThread(thread({ labelIds: ['INBOX', 'Label_1'] }), [label])).toEqual([label]);
+  });
+  it('lists a nested label once', () => {
+    const tree = buildLabelTree([{ ...label, id: 'a', name: 'Clients' }, { ...label, id: 'b', name: 'Clients/Lumen' }]);
+    expect(flattenLabelTree(normalizeLabelTree(flattenLabelTree(tree)))).toHaveLength(2);
+    expect(flattenLabelTree(normalizeLabelTree(tree))).toHaveLength(2);
   });
   it('keeps popovers inside the window', () => {
     const placed = placePopover({ left: 900, right: 990, top: 700, bottom: 730 }, { width: 200, height: 300 }, { width: 1000, height: 800 });

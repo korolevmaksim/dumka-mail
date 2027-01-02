@@ -4,15 +4,15 @@
 // `⌘↩` sends it as shown, always through the normal send-with-undo path).
 // Drafts are prepared ahead of time only when the account turned that on.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Archive, ChevronDown, Forward, Maximize2, Minimize2, Reply, ReplyAll, Send, Sparkles, TriangleAlert, X } from 'lucide-react';
+import { Archive, ChevronDown, Forward, Maximize2, Minimize2, RefreshCw, Reply, ReplyAll, Send, Sparkles, TriangleAlert, X } from 'lucide-react';
 import { useAppStore } from '../../stores/AppStore';
-import { useAgentPrep } from '../../stores/useAgentPrep';
+import { useAgentPrep, type AgentDraftState } from '../../stores/useAgentPrep';
 import { InlineReplyComposer } from '../layout/InlineReplyComposer';
 import { registerReplyDock } from '../../lib/replyDockBridge';
 import { emitToast } from '../../lib/toastBus';
 import { isNoReplyAddress } from '../../lib/threadHeader';
 import {
-  AGENT_DRAFT_ID_LIMIT, canDraftOnRequest, createBoundedIdSet, draftPreview, replyPrompt, resolveReplyDockMode, shouldOfferPreparedDraft,
+  AGENT_DRAFT_ID_LIMIT, canDraftOnRequest, createBoundedIdSet, draftAnswers, draftPreview, unloadedMessageId, replyPrompt, resolveReplyDockMode, shouldOfferPreparedDraft,
   type ReplyDockMode,
 } from '../../lib/replyDockState';
 import { armNoReplyReminder } from '../../hooks/useNoReplyReminders';
@@ -22,6 +22,7 @@ import { replySendLabels, type SendIntent } from '../../../../shared/sendFlow';
 import { messageCounterparty } from '../../../../shared/threadCounterparty';
 import { replyRecipients } from '../../../../shared/compose';
 import { renderComposeSignaturePlain, writtenReplyPreviewPlain } from '../../../../shared/draftHtml';
+import { findReusableThreadDraft } from '../../../../shared/draftLifecycle';
 import { noReplyReminderAt } from '../../../../shared/noReplyReminder';
 import type { Decision, MailMessage, MailThread, Recipient } from '../../../../shared/types';
 import { Button, IconButton, Kbd } from '../ui';
@@ -31,6 +32,8 @@ import type { QuickReplyFlow } from './reply/useQuickReply';
 
 /** Drafts that started as AI text (the label stays on while editing). Bounded: only recent ones matter. */
 const agentDraftIds = createBoundedIdSet(AGENT_DRAFT_ID_LIMIT);
+
+const NO_DRAFT: AgentDraftState = { status: 'idle', bodyPlain: '' };
 
 export function shortName(person: Pick<Recipient, 'name' | 'email'>): string {
   return firstName(person.name) || person.name?.trim() || person.email;
@@ -72,10 +75,14 @@ export function ReplyDock({ thread, messages, decision, flow, onArchive, hideRep
   const activeDraft = store.activeDraft;
   const draftIsThisThread = Boolean(activeDraft && activeDraft.threadId === thread.id && activeDraft.accountId === thread.accountId);
   const { savedDraft } = flow;
-  const agentDraft = agent.getAgentDraft(thread);
+  const storedDraft = agent.getAgentDraft(thread);
+  // Newer mail arrived while this was open: an AI draft would answer a message that is not on screen.
+  const stale = unloadedMessageId(thread.signals?.lastMessageId, messages, storedDraft) !== null;
+  const agentDraft = stale || (storedDraft.status === 'ready' && !draftAnswers(storedDraft, lastMessage)) ? NO_DRAFT : storedDraft;
   const draftsInAdvance = store.settings.ai.proactiveDraftsEnabled === true
     && resolveAccountSetting(store.settings, thread.accountId, 'backgroundSorting').value;
-  const canDraft = canDraftOnRequest(agent.modelStatus, resolveAccountSetting(store.settings, thread.accountId, 'modelMayReadMail').value);
+  const aiAllowed = canDraftOnRequest(agent.modelStatus, resolveAccountSetting(store.settings, thread.accountId, 'modelMayReadMail').value);
+  const canDraft = aiAllowed && !stale;
 
   const mode: ReplyDockMode = resolveReplyDockMode({
     hasMessages: Boolean(lastMessage),
@@ -93,9 +100,9 @@ export function ReplyDock({ thread, messages, decision, flow, onArchive, hideRep
   // Only with drafts in advance on: pick up the draft prepared for a
   // conversation that needs a reply, as background work.
   useEffect(() => {
-    if (!draftsInAdvance || agent.modelStatus === 'none' || decision !== 'reply') return;
+    if (!draftsInAdvance || agent.modelStatus === 'none' || decision !== 'reply' || stale || !lastMessage) return;
     agent.requestAgentDraft(thread, { inAdvance: true });
-  }, [threadKey, decision, agent.modelStatus, draftsInAdvance]);
+  }, [threadKey, decision, agent.modelStatus, draftsInAdvance, stale, lastMessage?.id]);
 
   const recipient = useMemo(() => messageCounterparty(messages, thread.accountId), [messages, thread.accountId]);
   // An AI draft answers everyone on the last message. Who that is, and the signature, are shown before Send.
@@ -139,9 +146,19 @@ export function ReplyDock({ thread, messages, decision, flow, onArchive, hideRep
   const draftRef = useRef({ draftWithAI, retryDraft });
   draftRef.current = { draftWithAI, retryDraft };
 
-  const openPreparedForEditing = () => {
+  /** `replace` only after the person confirmed it; otherwise a draft that appeared meanwhile is opened unchanged. */
+  const openPreparedForEditing = (replace = false) => {
     const { lastMessage: last, agentDraft: prepared } = stateRef.current;
-    if (!last || !prepared.bodyPlain.trim()) return null;
+    if (!last || !prepared.bodyPlain.trim() || !draftAnswers(prepared, last)) return null;
+    if (!replace) {
+      const current = storeRef.current;
+      const open = current.getActiveDraft();
+      if (findReusableThreadDraft([...(open ? [open] : []), ...current.draftsList], thread.accountId, thread.id)) {
+        current.startReply(last);
+        emitToast({ type: 'info', message: 'This conversation already has a draft. It was opened unchanged.' });
+        return null;
+      }
+    }
     // Reply all: the people in Cc stay on the conversation unless the person removes them.
     const draft = storeRef.current.startReplyWithBody(last, prepared.bodyPlain, true);
     if (draft) agentDraftIds.add(draft.id);
@@ -151,7 +168,7 @@ export function ReplyDock({ thread, messages, decision, flow, onArchive, hideRep
   /** Only after a second press: what is in the editor is the person's own text. */
   const replaceWithPrepared = () => {
     setConfirmReplace(false);
-    if (openPreparedForEditing()) setFocusSignal(value => value + 1);
+    if (openPreparedForEditing(true)) setFocusSignal(value => value + 1);
   };
 
   const startManualReply = (replyAll = false) => {
@@ -260,6 +277,14 @@ export function ReplyDock({ thread, messages, decision, flow, onArchive, hideRep
   const replies = shown === 'idle' && !hideReplies ? flow.replies : [];
   const offerAI = shown === 'idle' && ((canDraft && mode === 'idle') || draftAside);
   const draftReady = draftAside && mode === 'prepared';
+
+  const newer = stale && aiAllowed && (shown === 'idle' || shown === 'editing') && (
+    <div className="ui-banner reader-dock-status" role="status" data-reply-newer>
+      <RefreshCw aria-hidden="true" />
+      <span className="flex-1">A new message arrived. Show it before drafting with AI.</span>
+      <Button size="sm" onClick={() => void store.openThread(thread)}>Show new message</Button>
+    </div>
+  );
 
   const bar = noReply && shown === 'idle' ? (
     <div className="reader-reply-box" data-quiet="" data-reply-idle>
@@ -445,7 +470,7 @@ export function ReplyDock({ thread, messages, decision, flow, onArchive, hideRep
   return (
     <section aria-label="Reply" data-reply-dock={shown} data-size={mode === 'editing' && large ? 'large' : undefined}
       className="dm-reply-dock reader-dock print-hidden">
-      <div className="reader-dock-inner">{body}</div>
+      <div className="reader-dock-inner">{newer}{body}</div>
     </section>
   );
 }

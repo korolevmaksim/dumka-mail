@@ -78,7 +78,7 @@ describe('calendar date and time labels', () => {
     const samples = [
       calendarHeaderTitle(new Date(2026, 10, 12), 'day', 1),
       calendarEventWhenLabel({ isAllDay: false, startDate: null, endDate: null, startAt: new Date(2026, 10, 12, 0, 5).toISOString(), endAt: new Date(2026, 10, 12, 13, 0).toISOString() }, NOW),
-      conflictTimeLabel({ occurrenceStartAt: null, overlapStartAt: new Date(2026, 10, 12, 13, 0).toISOString(), overlapEndAt: new Date(2026, 10, 12, 13, 30).toISOString() } as never, NOW),
+      conflictTimeLabel({ event: { isAllDay: false }, occurrenceStartAt: null, overlapStartAt: new Date(2026, 10, 12, 13, 0).toISOString(), overlapEndAt: new Date(2026, 10, 12, 13, 30).toISOString() } as never, NOW),
       quickDraftLabel({ title: 'Lunch', date: '2026-11-13', startTime: '13:00', durationMinutes: 90, recurrence: 'none', location: 'Cafe', attendees: [] } as never, NOW),
     ];
     for (const sample of samples) {

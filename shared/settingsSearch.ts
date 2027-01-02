@@ -70,6 +70,7 @@ const ENTRIES: SettingsSearchEntry[] = [
     ['followUpThresholdHours', 'Show in Waiting after', 'follow up wait delay'],
     ['followUpMaxAgeDays', 'Stop showing in Waiting after', 'follow up lookback age'],
     ['followUpMaxItems', 'Most conversations tracked', 'follow up limit'],
+    ['dailyBriefing', 'Show follow-ups in Calendar', 'daily briefing'],
   ]),
   ...group('inbox', 'Notifications', [
     ['desktopNotifications', 'Desktop notifications', 'alerts banners'],

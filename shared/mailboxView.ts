@@ -42,7 +42,10 @@ export function isWaitingThread(
 ): boolean {
   if (isTrashOrSpam(thread) || isMutedThread(thread, options)) return false;
   const waiting = options.waiting || {};
-  if (thread.id && waiting.radarThreadKeys?.has(waitingThreadKey(thread.accountId, thread.id))) return true;
+  if (thread.id && waiting.radarThreadKeys?.has(waitingThreadKey(thread.accountId, thread.id))) {
+    // A reply that arrived after the radar was read ends the wait at once.
+    return !(waiting.trackedOnly && thread.signals && !thread.signals.fromUser);
+  }
   if (!thread.signals?.fromUser || !threadHasLabel(thread, 'SENT')) return false;
   if (waiting.trackedOnly) return hasFutureReminder(thread, now);
   const lastAt = thread.lastMessageAt ? Date.parse(thread.lastMessageAt) : NaN;

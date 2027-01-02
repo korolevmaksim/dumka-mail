@@ -647,7 +647,7 @@ interface AppStoreContextType extends AskScopeState, ProductivityState, InboxSec
   toggleThreadSelection: (threadId: string) => void;
   selectAllThreads: () => void;
   clearThreadSelection: () => void;
-  executeBatchMailAction: (kind: 'markRead' | 'markUnread' | 'markDone' | 'moveToTrash' | 'restoreFromTrash' | 'reportSpam' | 'restoreFromSpam', threadIds: string[]) => Promise<void>;
+  executeBatchMailAction: (kind: 'markRead' | 'markUnread' | 'markDone' | 'moveToTrash' | 'restoreFromTrash' | 'reportSpam' | 'restoreFromSpam', threadIds: string[], scoped?: readonly Pick<MailThread, 'accountId' | 'id'>[]) => Promise<void>;
   selectedAgentPlanItemIds: Set<string>;
   toggleAgentPlanItemSelection: (itemId: string) => void;
 
@@ -759,7 +759,10 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     labelDefinitions,
     lastSuccessfulSync: mailState.lastSuccessfulSync,
     openThread: mailState.openThread,
-    startReplyWithBody: draftsState.startReplyWithBody,
+    replyDrafts: {
+      drafts: draftsState.draftsList, active: draftsState.getActiveDraft,
+      open: message => draftsState.startReply(message), create: (message, body) => draftsState.startReplyWithBody(message, body),
+    },
     executeMailAction: mailState.executeMailAction,
     setSpeedProof: mailState.setSpeedProof,
     workspaceView: settingsState.workspaceView,
@@ -823,7 +826,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const replyPipelineState = useReplyPipelineState({
     accounts: mailState.accounts,
     activeAccount: mailState.activeAccount,
-    dailyBriefing: aiState.dailyBriefing,
+    dailyBriefing: settingsState.settings.ai.dailyBriefing.enabled ? aiState.dailyBriefing : null,
     followUpRadar: mailState.followUpRadar,
   });
 

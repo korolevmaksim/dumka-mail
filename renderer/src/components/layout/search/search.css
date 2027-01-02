@@ -6,7 +6,10 @@
   .search-status { display: grid; place-items: center; flex: none; margin-right: 2px; }
   .search-status svg { width: 15px; height: 15px; stroke-width: 1.8; }
   .search-status[data-kind="error"] { color: var(--warning-solid); }
-  .search-chip-quiet { border-color: transparent; }
+  .search-chip-quiet { border-color: transparent; margin-left: auto; }
+  .shell-search { container-type: inline-size; }
+  .shell-chips .ui-chip { padding: 0 9px; }
+  @container (max-width: 440px) { .search-save-label { display: none; } .search-chip-quiet { padding: 0 7px; } .search-chip-quiet svg { width: 14px; height: 14px; } }
 
   .ui-pop.search-suggest { position: absolute; z-index: 40; top: calc(100% + 6px); left: 0; right: 0; max-width: none; }
 

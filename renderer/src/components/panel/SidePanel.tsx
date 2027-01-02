@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Sparkles, X } from 'lucide-react';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
-import { askableThread, askThreadKey } from '../../lib/askDumka';
+import { askableThread, askThreadKey, conversationOnScreen } from '../../lib/askDumka';
 import { counterpartOf } from '../../lib/people';
 import { closeSideTab, getShellState, onShellRequest, setShellState, useShellState, type SidePanelTab } from '../../lib/shellState';
 import { activePanelTab, EMPTY_MEMORY, panelTabs, rememberPanel, type PanelMemory } from '../../lib/sidePanel';
@@ -29,14 +29,14 @@ export function SidePanel() {
     return true;
   }), []);
 
-  const page = useShellState(state => state.page);
+  const mailOnScreen = useShellState(state => conversationOnScreen(store.workspaceView, state));
   const sideTab = useShellState(state => state.sideTab);
   const sideContact = useShellState(state => state.sideContact);
   const scheduleDay = useShellState(state => state.scheduleDay);
   const scheduleProposal = useShellState(state => state.scheduleProposal);
   const open = store.aiPanelOpen || sideTab !== null;
 
-  const thread = askableThread(store.openedThread, store.workspaceView !== 'calendar' && !page);
+  const thread = askableThread(store.openedThread, mailOnScreen);
   const owner = store.openedThread ? askThreadKey(store.openedThread) : null;
   const [kept, setKept] = useState<PanelMemory>(EMPTY_MEMORY);
   const memory = open || sideContact || scheduleProposal || scheduleDay

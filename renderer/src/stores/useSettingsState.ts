@@ -481,11 +481,6 @@ export function useSettingsState() {
     document.documentElement.style.setProperty('--accent', valid ? hex : '#14887A');
   }, [settings.appearance.accentColorHex]);
 
-  // Apply translucent panels
-  useEffect(() => {
-    document.documentElement.setAttribute('data-translucent', String(settings.appearance.useTranslucentPanels));
-  }, [settings.appearance.useTranslucentPanels]);
-
   // Apply font scale
   useEffect(() => {
     const raw = settings.appearance.fontScale ?? 1.0;

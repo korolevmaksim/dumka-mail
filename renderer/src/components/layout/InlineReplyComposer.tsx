@@ -3,8 +3,9 @@ import { Archive, ChevronDown, ExternalLink, Forward, Reply, ReplyAll, Send } fr
 import { replySendLabels, type SendIntent } from '../../../../shared/sendFlow';
 import { resolveAccountSetting } from '../../../../shared/accountSettings';
 import { replyRecipients } from '../../../../shared/compose';
-import type { MailMessage, Recipient } from '../../../../shared/types';
+import type { Recipient } from '../../../../shared/types';
 import { useAppStore } from '../../stores/AppStore';
+import { answeredMessage } from '../../lib/replyDockState';
 import { DraftBody, editorIdentity } from '../compose/DraftBody';
 import { ComposeToolbar } from '../compose/ComposeToolbar';
 import { RecipientFields } from '../compose/RecipientFields';
@@ -30,11 +31,6 @@ export interface InlineReplyComposerProps {
 }
 
 const addresses = (list: readonly Recipient[]) => list.map(person => person.email.trim().toLowerCase()).sort().join(',');
-
-function answeredMessage(messages: readonly MailMessage[], replyMessageId: string | null | undefined): MailMessage | null {
-  const id = replyMessageId?.trim();
-  return (id && messages.find(message => message.rfcMessageId?.trim() === id)) || messages[messages.length - 1] || null;
-}
 
 export function InlineReplyComposer({
   onSend, banner, byAI, footerExtra, headerExtra, bodyExtra, focusSignal = 0, focusOnOpen = true,

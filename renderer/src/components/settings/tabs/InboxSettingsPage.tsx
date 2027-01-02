@@ -56,6 +56,10 @@ export function InboxPage() {
               <NumberInput id={controlId} aria-describedby={descriptionId} min={1} max={50} disabled={!waiting}
                 value={inbox.followUpMaxItems || 12} onChange={value => set('followUpMaxItems', value)} />
             )} />
+          <SettingToggleRow rowKey="dailyBriefing" title="Show follow-ups in Calendar"
+            description="After you answer important mail and hear nothing back, Calendar reminds you. Worked out on this Mac"
+            checked={store.settings.ai.dailyBriefing.enabled}
+            onChange={value => { void store.updateSettings(settings => { settings.ai.dailyBriefing.enabled = value; }); }} />
         </SettingsCard>
       </SettingsGroup>
 

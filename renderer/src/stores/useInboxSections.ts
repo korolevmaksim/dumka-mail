@@ -45,6 +45,7 @@ import {
   isReviewGroup,
   navigationThreads,
   selectableThreadIds,
+  settledFocus,
   type GroupViewState,
   type GroupViewStates,
   type MailboxListItem,
@@ -97,7 +98,7 @@ interface UseInboxSectionsProps {
   modelAllowedForScope?: boolean;
   navigationOrderRef: MutableRefObject<MailThread[] | null>;
   executeMailAction: ExecuteMailAction;
-  executeBatchMailAction: (kind: 'markDone', threadIds: string[]) => Promise<void>;
+  executeBatchMailAction: (kind: 'markDone', threadIds: string[], scoped: readonly MailThread[]) => Promise<void>;
   undoMailActionBatch: (batchId: string) => Promise<void>;
   unsubscribeSenders: (targets: UnsubscribeTarget[], options: { archive: boolean; decisions?: ThreadDecisionMap; senderSections?: SenderSectionLookup }) => Promise<void>;
   /** The account's sender sections (stable function; `senderSectionsRevision` changes with them). */
@@ -349,10 +350,9 @@ export function useInboxSections({
   // Sections choose the initial focus in visual order, not chronological
   // order. A hidden thread is represented by its collapsed group row.
   useEffect(() => {
-    if ((!sectioned && !listFiltered) || openedThread || listNavigationThreads.length === 0) return;
-    if (focusedThreadId && listNavigationThreads.some(thread => thread.id === focusedThreadId)) return;
-    const group = collapsedGroupForThread(mailboxListItems, focusedThreadId);
-    setFocusedThreadId(group?.entries[0]?.thread.id || listNavigationThreads[0].id);
+    if ((!sectioned && !listFiltered) || openedThread) return;
+    const next = settledFocus(mailboxListItems, listNavigationThreads, focusedThreadId);
+    if (next !== focusedThreadId) setFocusedThreadId(next);
   }, [focusedThreadId, listFiltered, listNavigationThreads, mailboxListItems, openedThread, sectioned, setFocusedThreadId]);
 
   const sectionOfThread = useCallback((thread: MailThread | null | undefined): Decision | null => {
@@ -477,7 +477,7 @@ export function useInboxSections({
       return;
     }
     toggleSectionGroup(REVIEW_KEY, false);
-    await executeBatchMailAction('markDone', threads.map(thread => thread.id));
+    await executeBatchMailAction('markDone', threads.map(thread => thread.id), threads);
   }, [executeBatchMailAction, inboxGrouped, openedThread, reviewInput, reviewOpen, sectioned, setFocusedThreadId, toggleSectionGroup]);
 
   /** Snoozes several conversations as one undoable batch. */

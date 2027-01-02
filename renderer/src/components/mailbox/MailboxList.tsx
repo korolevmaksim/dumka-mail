@@ -260,8 +260,7 @@ export function MailboxList({ onThreadContextMenu }: MailboxListProps) {
               {!store.settings.inbox.enableFollowUps
                 ? 'Finding unanswered questions is off, so only mail with a reminder appears here. '
                 : hasRows ? 'Only mail where you asked for something or set a reminder. ' : ''}
-              Change this in{' '}
-              <button type="button" className="ui-link" onClick={() => { requestSettingsTab('inbox'); store.setSettingsOpen(true); }}>Settings</button>.
+              <button type="button" className="ui-link" onClick={() => { requestSettingsTab('inbox'); store.setSettingsOpen(true); }}>Waiting settings</button>
             </p>
           )}
           {!isDrafts && store.handledItems.length > 0 && (

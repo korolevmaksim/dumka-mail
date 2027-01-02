@@ -4,7 +4,8 @@ import { shortKey, withKey } from '../../../../shared/appKeymap';
 import { filterCalendarEvents } from '../../../../shared/calendarWorkspace';
 import { formatTime } from '../../../../shared/dateFormat';
 import { MAILBOX_VIEW_LABELS } from '../../../../shared/mailboxNavigation';
-import type { CalendarEvent, MailboxView } from '../../../../shared/types';
+import { DUMKA_MUTED_LABEL_NAME, isThreadInMailbox } from '../../../../shared/mailboxView';
+import type { CalendarEvent, MailboxView, MailLabelDefinition, MailThread } from '../../../../shared/types';
 import { useAppStore } from '../../stores/AppStore';
 import { composeOrConnectAccount } from '../../lib/composeOrConnect';
 import { closeSideTab, requestShell, setShellState, useShellState } from '../../lib/shellState';
@@ -45,6 +46,17 @@ export function nextEvent(events: readonly CalendarEvent[], now: number): Calend
     if (at > now && at <= bestAt) { best = event; bestAt = at; }
   }
   return best;
+}
+
+/** Unread conversations in the inbox of the loaded scope. */
+export function unreadInboxCount(threads: readonly MailThread[], labels: readonly MailLabelDefinition[], now: Date = new Date()): number {
+  const mutedLabelIdsByAccount: Record<string, string[]> = {};
+  for (const label of labels) {
+    if (label.name.trim().toLowerCase() === DUMKA_MUTED_LABEL_NAME.toLowerCase()) (mutedLabelIdsByAccount[label.accountId] ||= []).push(label.id);
+  }
+  let count = 0;
+  for (const thread of threads) if (thread.isUnread && isThreadInMailbox(thread, 'inbox', now, { mutedLabelIdsByAccount })) count += 1;
+  return count;
 }
 
 function startsIn(ms: number): string {
@@ -95,9 +107,11 @@ export function Sidebar({ compact, onToggleCompact }: { compact: boolean; onTogg
     return () => window.clearTimeout(timer);
   }, [phase, label]);
 
+  const unread = useMemo(() => unreadInboxCount(store.threads, store.labelDefinitions), [store.threads, store.labelDefinitions]);
   const mailbox = (view: MailboxView) => {
     const count = view === 'drafts' ? store.draftsList.length
-      : (view === 'inbox' || view === 'waiting' || view === 'later') && store.mailboxListStatus === 'ready' ? store.mailboxCounts[view] : 0;
+      : view === 'inbox' ? unread
+      : (view === 'waiting' || view === 'later') && store.mailboxListStatus === 'ready' ? store.mailboxCounts[view] : 0;
     return <NavItem key={view} icon={MAILBOX_ICONS[view]} label={MAILBOX_VIEW_LABELS[view]} count={count} strong={view === 'inbox'}
       current={inMail && store.mailboxView === view && !store.searchQuery} onClick={() => goToMailbox(store, view)} />;
   };
@@ -138,7 +152,7 @@ export function Sidebar({ compact, onToggleCompact }: { compact: boolean; onTogg
         <NavItem icon={History} label="Activity" count={store.handledItems.length} current={!inCalendar && page === 'activity'} onClick={() => goToPage(store, 'activity')} />
         <div className="shell-foot-row">
           <NavItem icon={Settings} label="Settings" title="Settings (⌘,)" current={store.settingsOpen} onClick={() => store.setSettingsOpen(true)} />
-          <IconButton icon={Command} label="Commands (⌘K)" onClick={() => requestShell({ type: 'commands' })} />
+          <IconButton icon={Command} label={withKey('Commands', shortKey('commandPalette', store.settings.shortcuts))} onClick={() => requestShell({ type: 'commands' })} />
         </div>
       </div>
     </nav>

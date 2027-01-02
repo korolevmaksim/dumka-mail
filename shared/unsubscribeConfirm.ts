@@ -60,6 +60,11 @@ export function unsubscribeTargetKey(target: Pick<UnsubscribeTarget, 'accountId'
   return `${senderKey(target.accountId, target.senderEmail)}:${target.threadId}`;
 }
 
+/** The receiving account is named wherever mail of several accounts is mixed. */
+export function showsUnsubscribeAccounts(targets: readonly Pick<UnsubscribeTarget, 'accountId'>[], mixedAccounts = false): boolean {
+  return mixedAccounts || new Set(targets.map(target => target.accountId.trim().toLowerCase())).size > 1;
+}
+
 /** The reviewed senders a confirmation covers. A target that was not reviewed never joins. */
 export function confirmedUnsubscribeTargets(
   reviewed: readonly UnsubscribeTarget[],

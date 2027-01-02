@@ -631,6 +631,8 @@ export interface AIConversation {
   accountId?: AccountID | null;
   threadId?: ThreadID | null;
   threadSubject?: string | null;
+  /** Every account the chat could draw on. Absent or null: saved before this was recorded. */
+  scopeAccountIds?: AccountID[] | null;
   createdAt: string;
   updatedAt: string;
 }

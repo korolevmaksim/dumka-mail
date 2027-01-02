@@ -12,7 +12,6 @@ export function FactsPanel({ found, onSource, onPreview }: SourceHandlers & { fo
   const [open, setOpen] = useState(false);
   const id = useId();
   if (facts.length === 0) return null;
-  const total = facts.length + hidden;
   const values = [...new Set(facts.flatMap(fact => fact.values))];
   return (
     <section className="reader-fact-group" aria-label="Dates and amounts in this conversation">
@@ -21,7 +20,7 @@ export function FactsPanel({ found, onSource, onPreview }: SourceHandlers & { fo
         title="Found by matching text on this computer. AI is not used, so some may be missed.">
         <ScanText aria-hidden="true" />
         <span className="reader-fact-main">
-          <span className="reader-facts-title">{total === 1 ? '1 date or amount' : `${total} dates and amounts`}</span>
+          <span className="reader-facts-title">Mentioned</span>
           {!open && <span className="ui-meta truncate">{values.slice(0, PREVIEW).join(' · ')}{values.length > PREVIEW && ' …'}</span>}
         </span>
         <ChevronDown aria-hidden="true" />

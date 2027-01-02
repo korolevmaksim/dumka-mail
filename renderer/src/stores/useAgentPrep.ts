@@ -32,6 +32,8 @@ export interface AgentDraftState {
   status: 'idle' | 'loading' | 'ready' | 'error';
   /** Plain-text reply body prepared by the agent; '' unless status is 'ready' (or partial while streaming). */
   bodyPlain: string;
+  /** The message a ready draft answers. */
+  sourceMessageId?: string;
 }
 
 export interface AgentPrepApi {
@@ -134,7 +136,7 @@ function ensureInitialized() {
     const entry = drafts.get(key);
     // Never replace an in-flight or finished on-demand draft.
     if (entry && (entry.requestId || entry.state.status === 'ready')) return;
-    drafts.set(key, { state: { status: 'ready', bodyPlain: event.bodyPlain }, requestId: null, text: '', skipped: false });
+    drafts.set(key, { state: { status: 'ready', bodyPlain: event.bodyPlain, sourceMessageId: event.lastMessageId }, requestId: null, text: '', skipped: false });
     emit();
   });
 }
@@ -206,7 +208,7 @@ function requestAgentDraft(thread: MailThread, options: { inAdvance?: boolean } 
   emit();
   electronAPI.requestAgentDraft(thread.accountId, thread.id, requestId, options.inAdvance ? 'automation' : 'interactive')
     .then(result => settle(drafts, key, requestId, entry => {
-      if (result.status === 'ready') entry.state = { status: 'ready', bodyPlain: result.bodyPlain };
+      if (result.status === 'ready') entry.state = { status: 'ready', bodyPlain: result.bodyPlain, sourceMessageId: result.lastMessageId };
       else if (result.status === 'skipped') {
         entry.state = IDLE_DRAFT;
         entry.skipped = true;

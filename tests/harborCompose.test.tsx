@@ -55,7 +55,7 @@ describe('Harbor draft surfaces', () => {
     for (const label of ['From', 'To', 'Templates and snippets', 'Scheduling links', 'Formatting', 'Send later', 'Insert inline image', 'AI compose', 'Close composer']) {
       expect(html).toContain(`aria-label="${label}"`);
     }
-    expect(html).toContain('placeholder="Subject"');
+    expect(html).toContain('placeholder="Add a subject"');
     expect(html).toContain('role="combobox"');
     expect(html).not.toContain('Mail access is off');
   });

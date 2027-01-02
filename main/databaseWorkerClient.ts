@@ -23,7 +23,7 @@ import {
 import type { ThreadMaintenanceResult } from './migrations';
 import type { DeletedConversationMessages, DeletedMessagesOutcome } from '../shared/gmailHistory';
 import type { ReplyStyleSample } from '../shared/replyStyle';
-import type { AttachmentMetadata, MailboxSearchSource, MailMessage, MailThread, MessageSecurityInsight, SenderCleanupStat, ThreadDecisionRecord } from '../shared/types';
+import type { FollowUpRadarListOptions, FollowUpRadarResult, AttachmentMetadata, MailboxSearchSource, MailMessage, MailThread, MessageSecurityInsight, SenderCleanupStat, ThreadDecisionRecord } from '../shared/types';
 
 /** What one agent-prep pass reads: the newest inbox threads and their cached decisions. */
 export interface AgentPrepInboxSnapshot {
@@ -277,6 +277,10 @@ class DatabaseWorkerClient {
 
   recentSenderMessages(accountId: string, senderEmail: string, limit = 3): Promise<MailMessage[]> {
     return this.request<MailMessage[]>({ type: 'recentSenderMessages', accountId, senderEmail, limit });
+  }
+
+  followUpRadar(accountId: string, options: FollowUpRadarListOptions = {}): Promise<FollowUpRadarResult> {
+    return this.request<FollowUpRadarResult>({ type: 'followUpRadar', accountId, options });
   }
 
   senderCleanupStats(accountId: string): Promise<SenderCleanupStat[]> {

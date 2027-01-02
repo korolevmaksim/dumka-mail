@@ -62,6 +62,21 @@ describe('buildPaletteCommands', () => {
     expect(getShellState().page).toBeNull();
   });
 
+  it('opens Settings over the calendar', () => {
+    const store = makeStore({ workspaceView: 'calendar' });
+    run(store, 'open-settings');
+    expect(store.setSettingsOpen).toHaveBeenCalledWith(true);
+    expect(store.setWorkspaceView).not.toHaveBeenCalled();
+  });
+
+  it('returns to mail before undoing from another page', () => {
+    setShellState({ page: 'activity' });
+    const undoLastAction = vi.fn();
+    run(makeStore({ undoLastAction }), 'undo-last-action');
+    expect(getShellState().page).toBeNull();
+    expect(undoLastAction).toHaveBeenCalled();
+  });
+
   it('lets the reader handle a summary', () => {
     const open = makeStore({ openedThread: thread('a') });
     const off = onShellRequest(request => request.type === 'summarize');

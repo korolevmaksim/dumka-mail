@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import {
   describeUnsubscribeMethod,
+  showsUnsubscribeAccounts,
   unsubscribeSheetTitle,
   unsubscribeTargetKey,
   type UnsubscribeConfirmOptions,
@@ -13,6 +14,8 @@ import './mailbox/mailbox.css';
 interface UnsubscribeConfirmSheetProps {
   targets: UnsubscribeTarget[];
   busy?: boolean;
+  /** The view mixes accounts, so each sender names the account that receives its mail. */
+  showAccounts?: boolean;
   onConfirm: (options: UnsubscribeConfirmOptions) => void;
   onCancel: () => void;
 }
@@ -21,12 +24,13 @@ interface UnsubscribeConfirmSheetProps {
  * Confirmation for unsubscribing from one or several senders. With several,
  * each can be left out. `⌘↩` or the button confirms, `Esc` cancels.
  */
-export function UnsubscribeConfirmSheet({ targets, busy = false, onConfirm, onCancel }: UnsubscribeConfirmSheetProps) {
+export function UnsubscribeConfirmSheet({ targets, busy = false, showAccounts = false, onConfirm, onCancel }: UnsubscribeConfirmSheetProps) {
   // Focus starts on Cancel: unsubscribing cannot be undone, so a stray Enter must not do it.
   const cancelRef = useRef<HTMLButtonElement>(null);
   const [archive, setArchive] = useState(true);
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(() => new Set());
   const several = targets.length > 1;
+  const withAccount = showsUnsubscribeAccounts(targets, showAccounts);
   const chosen = targets.filter(target => !skipped.has(unsubscribeTargetKey(target)));
 
   const cancel = useCallback(() => { if (!busy) onCancel(); }, [busy, onCancel]);
@@ -58,11 +62,12 @@ export function UnsubscribeConfirmSheet({ targets, busy = false, onConfirm, onCa
           return (
             <li key={key}>
               <label className="ml-opt" data-choice={several || undefined}>
-                {several && <input type="checkbox" checked={!skipped.has(key)} disabled={busy} onChange={() => toggle(key)} aria-label={`Unsubscribe from ${name}`} />}
+                {several && <input type="checkbox" checked={!skipped.has(key)} disabled={busy} onChange={() => toggle(key)} aria-label={withAccount ? `Unsubscribe ${target.accountId} from ${name}` : `Unsubscribe from ${name}`} />}
                 <Avatar name={name} seed={target.senderEmail} automated />
                 <span className="ml-grow">
                   <strong>{name}</strong>
                   <small title={`${target.senderEmail} · ${method}`}>{method}{name !== target.senderEmail ? ` · ${target.senderEmail}` : ''}</small>
+                  {withAccount && <small data-unsubscribe-account title={target.accountId}>To {target.accountId}</small>}
                 </span>
               </label>
             </li>

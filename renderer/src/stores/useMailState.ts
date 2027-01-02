@@ -43,6 +43,7 @@ import {
 import { applyDeltaToThreads, readerMessagesAfterSync } from './mailboxDelta';
 import { LOCAL_SAVE_FAILED_MESSAGE, failedMailActionResult } from '../../../shared/mailActionErrors';
 import { runJournaledMailAction } from '../lib/mailActionJournal';
+import { batchScope, type BatchTarget } from '../lib/batchTargets';
 import {
   isArchivableAfterUnsubscribe,
   planArchiveAfterUnsubscribe,
@@ -889,7 +890,11 @@ export function useMailState({
     };
   }, [loadActionLog, loadThreadsFromDB]);
 
+  const radarRequest = useRef(0);
+  const radarLoadedAt = useRef(0);
   const loadFollowUpRadar = useCallback(async () => {
+    const request = ++radarRequest.current;
+    radarLoadedAt.current = Date.now();
     if (!activeAccount || !inboxSettings.enableFollowUps) {
       setFollowUpRadar(null);
       setFollowUpRadarError(null);
@@ -919,6 +924,7 @@ export function useMailState({
         window.electronAPI.listFollowUpRadarItems(accountId, options)
       )));
 
+      if (request !== radarRequest.current) return;
       if (results.length === 1) {
         setFollowUpRadar(results[0]);
         return;
@@ -941,10 +947,11 @@ export function useMailState({
       });
     } catch (err) {
       console.error('Follow-up Radar failed:', err);
+      if (request !== radarRequest.current) return;
       setFollowUpRadar(null);
       setFollowUpRadarError(err instanceof Error ? err.message : String(err));
     } finally {
-      setFollowUpRadarLoading(false);
+      if (request === radarRequest.current) setFollowUpRadarLoading(false);
     }
   }, [
     activeAccount,
@@ -957,7 +964,19 @@ export function useMailState({
 
   useEffect(() => {
     void loadFollowUpRadar();
+    // Mail crosses the waiting threshold while the app stays open.
+    const timer = window.setInterval(() => { void loadFollowUpRadar(); }, 15 * 60 * 1000);
+    return () => window.clearInterval(timer);
   }, [loadFollowUpRadar]);
+
+  // Sent mail that arrived through sync or backfill after the first read.
+  const sentCount = mailboxCounts.sent;
+  const inWaiting = mailboxView === 'waiting';
+  useEffect(() => {
+    const wait = inWaiting ? 300 : Math.max(2000, 60000 - (Date.now() - radarLoadedAt.current));
+    const timer = window.setTimeout(() => { void loadFollowUpRadar(); }, wait);
+    return () => window.clearTimeout(timer);
+  }, [loadFollowUpRadar, sentCount, inWaiting]);
 
   const dismissFollowUpRadarItem = useCallback(async (item: FollowUpRadarItem) => {
     const previousRadar = followUpRadar;
@@ -1714,9 +1733,10 @@ export function useMailState({
 
   const executeBatchMailAction = async (
     kind: BatchMailActionKind,
-    threadIds: string[]
+    threadIds: string[],
+    scoped?: readonly BatchTarget[]
   ) => {
-    const outcome = await runBatchMailAction(kind, threadIds);
+    const outcome = await runBatchMailAction(kind, threadIds, scoped);
     if (!outcome) return;
     presentMailActionFeedback({
       result: outcome.aggregated,
@@ -1731,7 +1751,7 @@ export function useMailState({
           emitToast({ type: 'error', message: 'Could not undo.' });
         });
       },
-      onRetry: () => { void executeBatchMailAction(kind, threadIds); },
+      onRetry: () => { void executeBatchMailAction(kind, threadIds, scoped); },
     });
   };
 
@@ -1739,21 +1759,23 @@ export function useMailState({
   // remote call, action log. Callers present their own feedback.
   const runBatchMailAction = async (
     kind: BatchMailActionKind,
-    threadIds: string[]
+    threadIds: string[],
+    scoped?: readonly BatchTarget[]
   ): Promise<{ aggregated: ReturnType<typeof aggregateMailActionResults>; undo: () => Promise<void> } | null> => {
     if (!activeAccount || threadIds.length === 0) return null;
+    const scope = batchScope(threadIds, threads, scoped);
 
     setSelectedThreadIds(new Set());
 
     // OPTIMISTIC UI STATE TRANSITIONS
     if (kind === 'markDone') {
       setThreads(prev => prev.map(t => (
-        threadIds.includes(t.id)
+        scope.includes(t)
           ? { ...t, labelIds: t.labelIds.filter(label => label.toUpperCase() !== 'INBOX') }
           : t
       )));
-      if (mailboxView === 'inbox' && openedThread && threadIds.includes(openedThread.id)) {
-        const remainingVisible = (navigationOrderRef.current || visibleThreads).filter(t => !threadIds.includes(t.id));
+      if (mailboxView === 'inbox' && openedThread && scope.includes(openedThread)) {
+        const remainingVisible = (navigationOrderRef.current || visibleThreads).filter(t => !scope.includes(t));
         if (inboxSettings.openNextThreadAfterDone && remainingVisible.length > 0) {
           openThread(remainingVisible[0]);
         } else {
@@ -1764,17 +1786,17 @@ export function useMailState({
         setFocusedThreadId(null);
       }
     } else if (kind === 'markRead') {
-      setThreads(prev => prev.map(t => threadIds.includes(t.id) ? { ...t, isUnread: false } : t));
+      setThreads(prev => prev.map(t => scope.includes(t) ? { ...t, isUnread: false } : t));
     } else if (kind === 'markUnread') {
-      setThreads(prev => prev.map(t => threadIds.includes(t.id) ? { ...t, isUnread: true } : t));
+      setThreads(prev => prev.map(t => scope.includes(t) ? { ...t, isUnread: true } : t));
     } else if (kind === 'moveToTrash' || kind === 'reportSpam') {
       const targetLabel = kind === 'moveToTrash' ? 'TRASH' : 'SPAM';
-      setThreads(prev => prev.map(t => threadIds.includes(t.id)
+      setThreads(prev => prev.map(t => scope.includes(t)
         ? { ...t, labelIds: Array.from(new Set([...t.labelIds.filter(label => label.toUpperCase() !== 'INBOX'), targetLabel])) }
         : t));
     } else if (kind === 'restoreFromTrash' || kind === 'restoreFromSpam') {
       const sourceLabel = kind === 'restoreFromTrash' ? 'TRASH' : 'SPAM';
-      setThreads(prev => prev.map(t => threadIds.includes(t.id)
+      setThreads(prev => prev.map(t => scope.includes(t)
         ? { ...t, labelIds: Array.from(new Set([...t.labelIds.filter(label => label.toUpperCase() !== sourceLabel), 'INBOX'])) }
         : t));
     }
@@ -1783,10 +1805,9 @@ export function useMailState({
     const results: MailActionExecutionResult[] = [];
     const logs: MailActionLog[] = [];
 
-    const promises = threadIds.map(async (targetThreadId) => {
+    const promises = scope.targets.map(async ({ id: targetThreadId, accountId }) => {
       const actionId = crypto.randomUUID();
-      const thread = threads.find(t => t.id === targetThreadId);
-      const targetAccountId = thread ? thread.accountId : activeAccount.email;
+      const targetAccountId = accountId ?? activeAccount.email;
       const payloadJson = JSON.stringify({
         batchId,
         accountId: targetAccountId,
@@ -1901,14 +1922,13 @@ export function useMailState({
       keptInInbox = plan.keptInInbox;
       // Re-checked against the latest cached threads right at the batch boundary.
       const latest = new Map(threadsRef.current.map(thread => [`${thread.accountId}:${thread.id}`, thread]));
-      const archiveIds = plan.threads
+      const toArchive = plan.threads
         .filter(thread => {
           const current = latest.get(`${thread.accountId}:${thread.id}`);
           return Boolean(current) && isArchivableAfterUnsubscribe(current!, options.decisions, options.senderSections);
-        })
-        .map(thread => thread.id);
-      keptInInbox += plan.threads.length - archiveIds.length;
-      const outcome = await runBatchMailAction('markDone', archiveIds);
+        });
+      keptInInbox += plan.threads.length - toArchive.length;
+      const outcome = await runBatchMailAction('markDone', toArchive.map(thread => thread.id), toArchive);
       if (outcome) {
         archivedCount = outcome.aggregated.succeeded;
         undo = outcome.undo;

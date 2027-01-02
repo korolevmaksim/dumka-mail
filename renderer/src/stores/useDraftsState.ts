@@ -28,6 +28,7 @@ import {
   archiveAfterSendFailedMessage,
   deliverThenRecord,
   deliveryEvent,
+  inlineDraftIsOrphaned,
   resolveAfterSend,
   restoredDraftPlacement,
   restoredSendMessage,
@@ -322,6 +323,12 @@ export function useDraftsState({
       setComposeLayout('floating');
     }
   }, [activeDraft?.id, activeDraft?.threadId]);
+
+  // However the reader moved on, an open reply stays on screen in its own window.
+  const orphaned = inlineDraftIsOrphaned({ layout: composeLayout, draft: activeDraft, opened: openedThread });
+  useEffect(() => {
+    if (orphaned) setComposeLayout('floating');
+  }, [orphaned]);
 
   const resolveDraftAccountId = (preferredAccountId?: string | null): string | null => {
     if (preferredAccountId?.trim()) return preferredAccountId.trim();

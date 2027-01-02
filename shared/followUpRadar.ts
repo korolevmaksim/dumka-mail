@@ -240,7 +240,7 @@ export function buildFollowUpRadarItem({
     reason: scored.reason,
     snippet: latest.snippet || latest.bodyPlain || thread.snippet,
     thread,
-    sentMessage: latest,
+    sentMessage: requireAsk ? { ...latest, bodyPlain: null } : latest,
   };
 }
 

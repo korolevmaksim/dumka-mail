@@ -31,7 +31,7 @@ const saved = { id: 'd1', accountId: ACCOUNT, threadId: 't1', updatedAt: '2027-0
 const idle = { status: 'idle', bodyPlain: '' };
 const nothing = () => {};
 
-function setup(patch: Record<string, unknown> = {}, agentDraft: { status: string; bodyPlain: string } = { status: 'ready', bodyPlain: DRAFT }) {
+function setup(patch: Record<string, unknown> = {}, agentDraft: { status: string; bodyPlain: string; sourceMessageId?: string } = { status: 'ready', bodyPlain: DRAFT, sourceMessageId: 'm1' }) {
   useStore.mockReturnValue({
     activeDraft: null, getActiveDraft: () => null, draftsList: [], composeLayout: 'inline', threadAgentInsights: null,
     calendarLists: [], calendarEvents: [],
@@ -44,7 +44,8 @@ function setup(patch: Record<string, unknown> = {}, agentDraft: { status: string
   useAgent.mockReturnValue({ modelStatus: 'ok', getAgentDraft: () => agentDraft });
 }
 
-function Reader({ messages }: { messages: MailMessage[] }) {
+function Reader({ messages, of = thread }: { messages: MailMessage[]; of?: MailThread }) {
+  const thread = of;
   const flow = useQuickReply(thread, messages.at(-1) ?? null, 'people');
   return (
     <>
@@ -77,6 +78,19 @@ describe('the reply dock', () => {
     expect(html).toContain('data-reply-send="primary"');
     expect(html).toContain('Send and archive');
     expect(html).toContain('aria-label="Remind me if no reply"');
+  });
+
+  it('withholds an AI draft written for a message that is not loaded', () => {
+    setup({}, { status: 'ready', bodyPlain: DRAFT, sourceMessageId: 'm2' });
+    const newer = { ...thread, signals: { lastMessageId: 'm2' } as MailThread['signals'] };
+    for (const html of [render(), renderToStaticMarkup(<Reader messages={[message()]} of={newer} />)]) {
+      expect(html).not.toContain(DRAFT);
+      expect(html).not.toContain('data-reply-send');
+      expect(html).not.toContain('data-agent-draft-request');
+      expect(html).toContain('Show new message');
+    }
+    setup({}, idle);
+    expect(renderToStaticMarkup(<Reader messages={[message()]} of={newer} />)).not.toContain('data-agent-draft-request');
   });
 
   it('offers a saved draft instead of a second reply', () => {
@@ -183,7 +197,7 @@ describe('header and toolbar', () => {
       onToggleRead={nothing} onTrash={nothing} panelOpen={false} onTogglePanel={nothing} hints={hints} moreItems={[]} />);
     expect(bar(true)).toContain('Back to list');
     expect(bar(false)).not.toContain('Back to list');
-    for (const label of ['Not spam', 'Snooze', 'Label', 'Mark unread', 'Move to trash', 'More actions', 'Side panel']) expect(bar(false)).toContain(`aria-label="${label}"`);
+    for (const label of ['Not spam', 'Snooze', 'Label', 'Mark unread', 'Move to Trash', 'More actions', 'Side panel']) expect(bar(false)).toContain(`aria-label="${label}"`);
     expect(bar(false)).not.toContain('Summarize');
   });
 });

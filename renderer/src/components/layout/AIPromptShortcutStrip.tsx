@@ -14,7 +14,7 @@ export function AIPromptShortcutStrip({ onRun }: { onRun?: () => void } = {}) {
       <div>
         {shortcuts.map(shortcut => {
           const hint = shortcut.requiresThread && !store.askThread ? `About the open conversation. ${shortcut.instruction}`
-              : store.askThread && !shortcut.requiresThread ? `Does not use this conversation. ${shortcut.instruction}` : shortcut.instruction;
+              : store.askThread && !shortcut.requiresThread ? `About all mail. ${shortcut.instruction}` : shortcut.instruction;
           return (
             <button key={shortcut.id} type="button" className="ui-chip" data-tone="ai" title={hint}
               disabled={store.aiPanelLoading}

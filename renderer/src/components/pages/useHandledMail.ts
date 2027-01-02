@@ -73,8 +73,8 @@ export function useHandledMail(threads: ReadonlyMap<string, MailThread>) {
   const markReviewed = async () => {
     hide(visible);
     try {
-      if (store.handledItems.length > 0) await store.markHandledReviewed();
-      else await Promise.all(ids.map(id => window.electronAPI.markSenderRuleHandledReviewed(id)));
+      // The main process announces the change, which also clears the store's own list.
+      await Promise.all(ids.map(id => window.electronAPI.markSenderRuleHandledReviewed(id)));
     } catch (error) {
       console.error('Could not mark handled mail as reviewed:', error);
       emitToast({ type: 'error', message: 'Could not clear this list.' });

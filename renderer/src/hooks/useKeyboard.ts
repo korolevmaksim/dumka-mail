@@ -3,6 +3,7 @@ import { useAppStore, UNIFIED_ACCOUNT } from '../stores/AppStore';
 import { deriveShortcuts, physicalKeyChar, resolveInviteKey, resolveSectionJumpKey, resolveSectionKey, resolveSingleKey } from '../../../shared/keyboard';
 import { threadNeedsInviteAnswer, type InviteAnswer } from '../../../shared/inviteRsvp';
 import { activeReplyDock } from '../lib/replyDockBridge';
+import { inlineDraftIsOrphaned } from '../../../shared/sendFlow';
 import { activeSectionJump } from '../lib/sectionJumpBridge';
 import { goToPage } from '../components/shell/navigation';
 import { escapeLayerCount } from './useEscapeLayer';
@@ -123,6 +124,10 @@ export function createKeyDownHandler(
     }
     if (currentOptions.isComposeActive && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
+      // An inline reply is sent only while its own conversation shows it.
+      const draft = currentStore.getActiveDraft?.() ?? currentStore.activeDraft;
+      if (currentStore.composeLayout === 'inline'
+        && (outsideMail || inlineDraftIsOrphaned({ layout: 'inline', draft, opened: currentStore.openedThread }))) return;
       void currentStore.sendDraftWithUndo({ intent: e.shiftKey ? 'alternate' : 'default' });
       return;
     }
@@ -145,6 +150,7 @@ export function createKeyDownHandler(
 
     // Command + K: Toggle Command Palette
     if (isMetaOrCtrl && (e.code === 'KeyK' || e.key === 'k')) {
+      if (!currentOptions.commandPaletteOpen && !deriveShortcuts(currentStore.settings.shortcuts).commandPalette) return;
       e.preventDefault();
       currentOptions.setCommandPaletteOpen(!currentOptions.commandPaletteOpen);
       return;
@@ -197,24 +203,30 @@ export function createKeyDownHandler(
       return;
     }
 
+    // Only the open conversation or a row the list shows; never a hidden or filtered-out one.
+    const shownTarget = () => currentStore.openedThread
+      || (currentStore.focusedCollapsedGroup ? null : currentStore.listNavigationThreads.find(t => t.id === currentStore.focusedThreadId));
+
     // Command + Shift + E: Archive/Done fallback
     if (isMetaOrCtrl && e.shiftKey && (e.code === 'KeyE' || e.key === 'E')) {
       e.preventDefault();
-      currentStore.executeMailAction('markDone');
+      const target = shownTarget();
+      if (target) currentStore.executeMailAction('markDone', target.id);
       return;
     }
 
     // Command + Shift + U: Mark Read fallback
     if (isMetaOrCtrl && e.shiftKey && (e.code === 'KeyU' || e.key === 'U')) {
       e.preventDefault();
-      currentStore.executeMailAction('markRead');
+      const target = shownTarget();
+      if (target) currentStore.executeMailAction('markRead', target.id);
       return;
     }
 
     // Command + Shift + H: open Remind me even when single-key shortcuts are off.
     if (isMetaOrCtrl && e.shiftKey && (e.code === 'KeyH' || e.key === 'H')) {
       e.preventDefault();
-      const target = currentStore.openedThread || currentStore.visibleThreads.find(t => t.id === currentStore.focusedThreadId);
+      const target = shownTarget();
       if (target) currentOptions.onOpenReminder(target);
       return;
     }
@@ -449,7 +461,7 @@ export function createKeyDownHandler(
         }
         return;
       case 'archive': {
-        const targetId = currentStore.openedThread?.id || currentStore.focusedThreadId;
+        const targetId = target?.id;
         if (targetId) {
           const nextIdx = Math.min(visible.length - 1, currentIdx + 1);
           if (nextIdx !== currentIdx && visible[nextIdx]) currentStore.setFocusedThreadId(visible[nextIdx].id);
@@ -497,8 +509,8 @@ export function createKeyDownHandler(
         currentStore.undoLastAction();
         return;
       case 'select':
-        if (currentStore.focusedThreadId) {
-          currentStore.toggleThreadSelection(currentStore.focusedThreadId);
+        if (focusedThread) {
+          currentStore.toggleThreadSelection(focusedThread.id);
         }
         return;
       default: {

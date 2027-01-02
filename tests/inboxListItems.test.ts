@@ -19,6 +19,7 @@ import {
   sectionJumpTargets,
   sectionPositionAt,
   selectableThreadIds,
+  settledFocus,
   type GroupViewStates,
   type MailboxListItem,
   type ThreadListItem,
@@ -136,6 +137,15 @@ describe('navigation and selection', () => {
     expect(itemIndexForThread(items, 'c1')).toBe(items.length - 1);
     expect(collapsedGroupForThread(items, 'c1')?.decision).toBe('clear');
     expect(collapsedGroupForThread(items, 'r0')).toBeNull();
+  });
+
+  it('keeps focus on a listed row and drops it when nothing is listed', () => {
+    const items = buildGroupListItems(groups);
+    const order = navigationThreads(items);
+    expect(settledFocus(items, order, 'p1')).toBe('p1');
+    expect(settledFocus(items, order, 'c1')).toBe('u0');
+    expect(settledFocus(items, order, 'gone')).toBe('r0');
+    expect(settledFocus([], [], 'r0')).toBeNull();
   });
 
   it('⌘A selects only rows shown on their own', () => {

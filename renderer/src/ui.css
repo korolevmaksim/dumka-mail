@@ -6,6 +6,8 @@
   --meta: calc(12px * var(--font-scale));
   --micro: calc(11px * var(--font-scale));
   --toolbar-h: 50px;
+  --field-border: color-mix(in srgb, var(--text-primary) 20%, var(--panel-bg));
+  --switch-off: color-mix(in srgb, var(--text-primary) 30%, var(--panel-bg));
   --ctl-h: 30px;
   --ctl-h-sm: 26px;
   --ai-surface: color-mix(in srgb, var(--ai-accent) 10%, var(--panel-bg));
@@ -35,7 +37,7 @@
     white-space: nowrap; cursor: pointer; transition: background-color .12s, border-color .12s, color .12s;
   }
   .ui-btn svg { width: 15px; height: 15px; flex: none; stroke-width: 1.8; }
-  .ui-btn:hover:not(:disabled) { background: var(--inset-surface); border-color: var(--control-border); }
+  .ui-btn:hover:not(:disabled) { background: var(--inset-surface); border-color: color-mix(in srgb, var(--text-primary) 28%, var(--panel-bg)); }
   .ui-btn:disabled, .ui-btn[aria-disabled="true"] { opacity: .45; cursor: default; }
   .ui-btn-sm { min-height: var(--ctl-h-sm); padding: 0 10px; font-size: var(--meta); border-radius: calc(var(--control-radius) - 1px); }
   .ui-btn-sm svg { width: 14px; height: 14px; }
@@ -71,9 +73,10 @@
   /* Fields */
   .ui-input {
     min-height: var(--ctl-h); width: 100%; min-width: 0; padding: 4px 10px;
-    border: 1px solid var(--control-border); border-radius: var(--control-radius);
+    border: 1px solid var(--field-border); border-radius: var(--control-radius);
     background: var(--panel-bg); color: var(--text-primary); font-size: var(--ui); line-height: 1.4; outline: none;
   }
+  .ui-input:hover:not(:disabled):not(:focus) { border-color: color-mix(in srgb, var(--text-primary) 34%, var(--panel-bg)); }
   .ui-input::placeholder { color: var(--text-tertiary); }
   .ui-input:focus, .ui-input:focus-visible { border-color: var(--accent-solid); box-shadow: 0 0 0 3px var(--accent-surface); outline: none; }
   .ui-input:disabled { opacity: .5; cursor: not-allowed; }
@@ -89,7 +92,7 @@
   .ui-search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text-primary); font-size: var(--ui); box-shadow: none; }
   .ui-search input::placeholder { color: var(--text-tertiary); }
 
-  .ui-switch { position: relative; flex: none; width: 34px; height: 20px; border-radius: 20px; background: var(--control-border); cursor: pointer; transition: background-color .15s; }
+  .ui-switch { position: relative; flex: none; width: 34px; height: 20px; border-radius: 20px; background: var(--switch-off); cursor: pointer; transition: background-color .15s; }
   .ui-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .15s; }
   .ui-switch[aria-checked="true"] { background: var(--accent-fill); }
   .ui-switch[aria-checked="true"]::after { transform: translateX(14px); }

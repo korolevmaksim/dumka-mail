@@ -6,9 +6,10 @@ import { Account, MailThread, MailMessage, MailLabelDefinition, MailSyncCompleti
 import { AI_UNREACHABLE_MESSAGE, formatAIUserError } from '../../../shared/aiErrors';
 import { MAIL_ACCESS_CHANGED_MESSAGE, isMailAccessError } from '../../../shared/aiAccess';
 import {
-  askableThread, askScopeKey, askThreadKey, buildAskThreadContext, messagesOfThread, noteAnswer, onMailboxQuestion,
+  anyAccountBlocksAI, askableThread, askScopeKey, askThreadKey, askToolPolicy, buildAskThreadContext, conversationOnScreen,
+  extendedChatScope, messagesOfThread, noteAnswer, onMailboxQuestion, openSuggestedReply,
   resolveAskAccess, resolveAskScope, savedChatFitsScope, savedChatSourcesAllowed, switchTranscript,
-  type AskAccess, type AskScopeChoice, type AskScopeKind, type AskTranscript,
+  type AskAccess, type AskScopeChoice, type AskScopeKind, type AskTranscript, type ReplyDrafts,
 } from '../lib/askDumka';
 import { useShellState } from '../lib/shellState';
 import type { MailboxSearchSource } from '../../../shared/types';
@@ -88,7 +89,7 @@ interface UseAIStateProps {
   labelDefinitions: MailLabelDefinition[];
   lastSuccessfulSync: MailSyncCompletion | null;
   openThread: (thread: MailThread | null) => Promise<void>;
-  startReplyWithBody: (message: MailMessage, bodyPlain: string, replyAll?: boolean) => any;
+  replyDrafts: ReplyDrafts;
   executeMailAction: (kind: any, threadId?: string | null, draftId?: string | null, customAction?: any, payloadJson?: string | null) => Promise<MailActionExecutionResult>;
   setSpeedProof: React.Dispatch<React.SetStateAction<SpeedProof>>;
   workspaceView?: WorkspaceView;
@@ -138,7 +139,7 @@ export function useAIState({
   labelDefinitions,
   lastSuccessfulSync,
   openThread,
-  startReplyWithBody,
+  replyDrafts,
   executeMailAction,
   setSpeedProof,
   workspaceView = 'mail',
@@ -310,7 +311,7 @@ export function useAIState({
 
   const reportAIRequestFailure = (error: unknown, failedUserMessageId: string, retry: AIQuestion) => {
     // Raw (redacted) detail for the developer console only; the main process
-    // writes the full failure to the system log (Settings → Logging).
+    // writes the full failure to the system log (Settings → Privacy & data → Diagnostics).
     console.error('AI request failed:', formatAIUserError(error));
     const messageId = crypto.randomUUID();
     setActiveAIMessages(prev => [...prev, { id: messageId, role: 'system', text: `${isMailAccessError(error) ? MAIL_ACCESS_CHANGED_MESSAGE : AI_UNREACHABLE_MESSAGE}.` }]);
@@ -374,8 +375,8 @@ export function useAIState({
   // An answer is shown only next to what it was made from. Another
   // conversation, account or permission gets its own transcript; coming back
   // (after opening a source, say) brings the earlier one back.
-  const shellPage = useShellState(state => state.page);
-  const askScopeThread = askableThread(openedThread, workspaceView !== 'calendar' && !shellPage);
+  const mailOnScreen = useShellState(state => conversationOnScreen(workspaceView, state));
+  const askScopeThread = askableThread(openedThread, mailOnScreen);
   const [scopeChoice, setScopeChoice] = useState<AskScopeChoice | null>(null);
   const scopeKind = resolveAskScope(askScopeThread, scopeChoice);
   const askThread = scopeKind === 'thread' ? askScopeThread : null;
@@ -423,10 +424,12 @@ export function useAIState({
     setActiveAIMessages([]);
   };
 
-  const askHistory = aiConversations.filter(conv => savedChatFitsScope(conv, askThread, askAccess));
+  const anyBlocked = anyAccountBlocksAI(settings, accounts);
+  const fitsScope = (conv: AIConversation) => savedChatFitsScope(conv, askThread, askAccess, anyBlocked);
+  const askHistory = aiConversations.filter(fitsScope);
 
   const selectAIConversation = async (conv: AIConversation) => {
-    if (!savedChatFitsScope(conv, askThread, askAccess)) return;
+    if (!fitsScope(conv)) return;
     const scopeId = operatorScopeId;
     const scopeGeneration = operatorScopeGenerationRef.current;
     const requestGeneration = ++aiChatRequestGenerationRef.current;
@@ -487,19 +490,25 @@ export function useAIState({
     const targetThreadId = thread?.id || null;
     const targetAccountId = thread?.accountId
       ?? (activeAccount.id === 'unified' ? askAccess.accountIds[0] ?? accounts[0]?.email : activeAccount.email);
+    // A reopened chat of unknown origin is dropped once any account is blocked.
     const canReuseConversation = (activeAIConversation?.threadId || null) === targetThreadId
-      && activeAIConversation?.accountId === targetAccountId;
+      && activeAIConversation?.accountId === targetAccountId
+      && !(anyBlocked && !activeAIConversation.scopeAccountIds?.length);
     const pending = [...(canReuseConversation ? activeAIMessages : []), userMsg];
     setActiveAIMessages(pending);
 
-    let conv = canReuseConversation ? activeAIConversation : null;
-    if (!conv) {
+    let conv = canReuseConversation && activeAIConversation
+      ? { ...activeAIConversation, scopeAccountIds: extendedChatScope(activeAIConversation, askAccess.accountIds) }
+      : null;
+    if (conv) setActiveAIConversation(conv);
+    else {
       conv = {
         id: crypto.randomUUID(),
         title: label.substring(0, 30),
         accountId: targetAccountId,
         threadId: targetThreadId,
         threadSubject: thread?.subject || null,
+        scopeAccountIds: [...askAccess.accountIds],
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString()
       };
@@ -553,16 +562,7 @@ export function useAIState({
       } else {
         response = await withAIRequestTimeout(window.electronAPI.completeAI({
           ...request,
-          toolPolicy: {
-            enabled: settings.ai.externalToolsEnabled,
-            allowMailboxSearch: true,
-            allowCalendarSearch: true,
-            // Ask Dumka is a plain chat and proposes no actions.
-            allowActionProposals: false,
-            // Exactly the accounts shown in the panel; the main process refuses any other.
-            mailboxAccountIds: askAccess.accountIds,
-            calendarAccountIds: askAccess.accountIds,
-          },
+          toolPolicy: askToolPolicy(thread ? 'thread' : 'mailbox', askAccess, settings.ai.externalToolsEnabled),
         }, aiProvider, chatModel));
       }
       if (!requestIsCurrent()) return;
@@ -792,6 +792,10 @@ export function useAIState({
     ...extra,
   });
 
+  // Read after the awaits of an approval, so a reply started meanwhile counts.
+  const replyDraftsRef = useRef(replyDrafts);
+  replyDraftsRef.current = replyDrafts;
+
   const latestMessageForAgentItem = async (item: AgentPlanItem): Promise<MailMessage | null> => {
     const messages = await window.electronAPI.listMessagesForThread(item.accountId, item.threadId);
     return (item.payload?.sourceMessageId
@@ -871,7 +875,11 @@ export function useAIState({
           return;
         }
         await openThread(thread);
-        const draft = startReplyWithBody(sourceMessage, item.payload?.bodyPlain || '');
+        const { draft, kept } = openSuggestedReply(replyDraftsRef.current, sourceMessage, item.payload?.bodyPlain || '');
+        if (kept) {
+          emitToast({ type: 'info', message: 'You already have a reply here. It was opened unchanged.' });
+          return;
+        }
         if (draft) {
           accepted = (await executeMailAction(
             'applyAIDraftPreview',
@@ -962,6 +970,11 @@ export function useAIState({
     if (requiresThread && !askThread) {
       setAskScope('thread');
       setPendingAsk({ scope: 'thread', question, prepared: true, forKey: scopeThreadKey });
+      return;
+    }
+    if (!requiresThread && askThread) {
+      setAskScope('mailbox');
+      setPendingAsk({ scope: 'mailbox', question, prepared: true, forKey: scopeThreadKey });
       return;
     }
     await askModel(question);
@@ -1080,7 +1093,7 @@ export function useAIState({
       if (!requestIsCurrent()) return false;
       console.error('Daily briefing failed:', error);
       if (!behavior.preserveOnError) setDailyBriefing(null);
-      if (!behavior.silent) emitToast({ type: 'error', message: "Couldn't build the daily briefing. Details are in Settings → Logging." });
+      if (!behavior.silent) emitToast({ type: 'error', message: "Couldn't build the daily briefing. Details are in Settings → Privacy & data → Diagnostics." });
       return false;
     } finally {
       if (requestIsCurrent()) setDailyBriefingLoading(false);

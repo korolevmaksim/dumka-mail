@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { ArrowUp, ShieldCheck, Square } from 'lucide-react';
 import { isAIProviderUnavailable } from '../../../../shared/aiErrors';
 import type { MailboxSearchSource, MailThread } from '../../../../shared/types';
-import { messagesOfThread } from '../../lib/askDumka';
+import { askPrivacyNote, messagesOfThread } from '../../lib/askDumka';
 import { useAppStore } from '../../stores/AppStore';
 import { revealThread } from '../panel/panelNavigation';
 import { IconButton } from '../ui';
@@ -122,10 +122,9 @@ export function AICopilotPanel({ autoFocus = true }: { autoFocus?: boolean }) {
     input.style.overflowY = input.scrollHeight > maxHeight ? 'auto' : 'hidden';
   }, [aiInput]);
 
-  const from = access.accountIds.length === 1 ? access.accountIds[0] : `${access.accountIds.length} accounts`;
   const privacy = access.status !== 'ready' ? 'No mail is shared with AI'
     : noProvider ? 'Nothing is sent until AI is set up'
-      : `${thread ? 'Only this conversation' : 'Only relevant excerpts'} from ${from}`;
+      : askPrivacyNote(view.scope, access, Boolean(store.settings.ai.externalToolsEnabled));
 
   return (
     <div ref={panelRef} data-ask-dumka-panel role="region" aria-label="Ask Dumka" className="ask-panel">

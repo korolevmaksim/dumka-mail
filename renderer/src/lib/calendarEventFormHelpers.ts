@@ -33,6 +33,7 @@ function recurrenceLabel(recurrence: CalendarEventRecurrence): string | null {
 
 export function conflictTimeLabel(conflict: CalendarConflict, now: Date = new Date()): string {
   const anchor = new Date(conflict.occurrenceStartAt || conflict.overlapStartAt);
+  if (conflict.event.isAllDay) return `${formatWeekdayDay(anchor, now)} · All day`;
   return `${formatWeekdayDay(anchor, now)} · ${formatTimeRange(conflict.overlapStartAt, conflict.overlapEndAt, now)}`;
 }
 

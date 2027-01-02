@@ -209,19 +209,20 @@ export function MailboxIdlePane() {
   const view = store.mailboxView;
   const icon = MAILBOX_ICONS[view];
   if (view === 'drafts') {
+    if (store.draftsList.length === 0) return <div className="ml-idle" aria-hidden="true" />;
     return (
       <section className="ml-idle" aria-label="Drafts">
-        <EmptyState icon={icon} title={store.draftsList.length > 0 ? 'Pick a draft to keep writing' : 'No drafts open'} />
+        <EmptyState icon={icon} title="Pick a draft to keep writing" />
       </section>
     );
   }
   if (store.mailboxListStatus !== 'ready') return <div className="ml-idle" aria-hidden="true" />;
   const first = firstListedThread(store.mailboxListItems);
+  // The list already explains an empty mailbox.
+  if (!first) return <div className="ml-idle" aria-hidden="true" />;
   return (
     <section className="ml-idle" aria-label={MAILBOX_VIEW_LABELS[view]}>
-      {first
-        ? <EmptyState icon={icon} title="No conversation open" actions={<Button onClick={() => void store.openThread(first)}>Open first</Button>}>Choose a conversation from the list.</EmptyState>
-        : <EmptyState icon={icon} title={MAILBOX_VIEW_LABELS[view]} />}
+      <EmptyState icon={icon} title="No conversation open" actions={<Button onClick={() => void store.openThread(first)}>Open first</Button>}>Choose a conversation from the list.</EmptyState>
     </section>
   );
 }

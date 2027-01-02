@@ -240,7 +240,7 @@ export async function completeAI(
   }
   // There is no built-in model to fall back to.
   if (!descriptor.model.trim()) {
-    throw new Error(`No model is chosen for ${descriptor.displayName}. Choose one in Settings → AI model.`);
+    throw new Error(`No model is chosen for ${descriptor.displayName}. Choose one in Settings → AI assistant.`);
   }
 
   const env = await loadAIConfigAsync();

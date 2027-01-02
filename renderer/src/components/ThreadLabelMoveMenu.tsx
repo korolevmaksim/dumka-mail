@@ -4,6 +4,7 @@ import {
   filterLabelTree,
   flattenLabelTree,
   labelDotColor,
+  normalizeLabelTree,
   selectableLabeledNodes,
   type LabelPresence,
   type LabelTreeNode,
@@ -43,7 +44,7 @@ export function ThreadLabelMoveMenu({
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const currentLabelSet = new Set(currentLabelIds);
-  const visibleNodes = useMemo(() => filterLabelTree(nodes, query), [nodes, query]);
+  const visibleNodes = useMemo(() => filterLabelTree(normalizeLabelTree(nodes), query), [nodes, query]);
   const renderedNodes = useMemo(() => flattenLabelTree(visibleNodes), [visibleNodes]);
   const labeledNodes = useMemo(() => selectableLabeledNodes(visibleNodes), [visibleNodes]);
   const index = Math.min(activeIndex, Math.max(0, labeledNodes.length - 1));

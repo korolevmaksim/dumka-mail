@@ -81,8 +81,8 @@ describe('shortcutGuideSections', () => {
       expect(keysFor(sections, 'Undo')).toBe('Z');
       expect(keysFor(sections, 'Open conversation')).toBe('↩ / O');
       expect(keysFor(sections, 'Archive')).toBe('⌘⇧E / E');
-      expect(keysFor(sections, 'Move to trash')).toBe('Backspace');
-      expect(keysFor(sections, 'Move to spam')).toBe('!');
+      expect(keysFor(sections, 'Move to Trash')).toBe('Backspace');
+      expect(keysFor(sections, 'Report spam')).toBe('!');
       expect(keysFor(sections, 'Mute')).toBe('M');
       expect(keysFor(sections, 'Snooze…')).toBe('⌘⇧H / H');
       expect(keysFor(sections, 'Command palette')).toBe('⌘K');

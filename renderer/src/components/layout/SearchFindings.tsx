@@ -38,7 +38,7 @@ export function SearchFindings() {
           actions={<>
             {open}{ask}
             {canAsk && count > 0 && (
-              <Button variant="aiGhost" disabled={store.aiPanelLoading}
+              <Button variant="ghost" icon={Sparkles} disabled={store.aiPanelLoading}
                 onClick={() => askAboutMailboxText(store, `Find mail matching "${query}". What was requested and by when? Cite the messages and flag any uncertainty.`)}>
                 What was requested?
               </Button>

@@ -25,7 +25,7 @@ import { useQuickReply } from './reply/useQuickReply';
 import { READER_PANE_ID, scrollPaneTo, type SourceFocus } from './source/sourceFocus';
 import { actionKeyHints, hintLabel } from '../../lib/actionKeyHints';
 import { activeReplyDock } from '../../lib/replyDockBridge';
-import { canDraftOnRequest } from '../../lib/replyDockState';
+import { canDraftOnRequest, unloadedMessageId } from '../../lib/replyDockState';
 import { useMessageJump } from '../../lib/messageJump';
 import { closeSideTab, onShellRequest, requestShell, showContact, showSchedule, useShellState } from '../../lib/shellState';
 import { listedAttachments, primaryAction } from '../../lib/threadHeader';
@@ -279,6 +279,11 @@ export function ThreadReader({ thread, readerReplacesList, find, onOpenReminder,
   const followUpWithAI = aiAllowed && !hasDraft && !flow.unsafe;
   const followUp = () => {
     if (flow.openExisting()) return;
+    if (unloadedMessageId(thread.signals?.lastMessageId, messages, agent.getAgentDraft(thread))) {
+      void store.openThread(thread);
+      emitToast({ type: 'info', message: 'This conversation has a new message. Read it before following up.' });
+      return;
+    }
     if (followUpWithAI && activeReplyDock()?.draft()) return;
     flow.fill(replyWith(awaited?.name || '', FOLLOW_UP_TEXT));
   };
@@ -413,6 +418,7 @@ export function ThreadReader({ thread, readerReplacesList, find, onOpenReminder,
       {unsubscribeTargets && (
         <UnsubscribeConfirmSheet
           targets={unsubscribeTargets}
+          showAccounts={store.activeAccount?.id === 'unified'}
           busy={unsubscribing}
           onConfirm={(options) => {
             setUnsubscribing(true);

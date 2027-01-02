@@ -43,6 +43,17 @@ export interface OpenedThreadRef {
   id: string;
 }
 
+/** True when an inline reply has no reader to appear in: another conversation, or none, is open. */
+export function inlineDraftIsOrphaned(input: {
+  layout: 'inline' | 'floating' | undefined;
+  draft: { accountId: string; threadId?: string | null } | null | undefined;
+  opened: OpenedThreadRef | null | undefined;
+}): boolean {
+  if (input.layout !== 'inline' || !input.draft) return false;
+  const { draft, opened } = input;
+  return !opened || !draft.threadId || opened.id !== draft.threadId || opened.accountId !== draft.accountId;
+}
+
 /**
  * When the undo window ends, the reader closes only if it still shows the very
  * thread that was sent (compared against the *current* opened thread, never a

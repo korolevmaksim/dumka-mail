@@ -144,3 +144,38 @@ export function draftPreview(bodyPlain: string, signature = ''): string {
   if (signed && line.endsWith(signed)) line = line.slice(0, line.length - signed.length).trim();
   return line.slice(0, 200);
 }
+
+/**
+ * The message a sync stored that the open reader does not show yet, or null.
+ * The reader keeps its messages while the conversation's signals move on, and
+ * an AI draft is written for the stored ones. Only an id missing from the
+ * loaded messages counts: Gmail's order and the stored order may differ.
+ */
+export function unloadedMessageId(
+  signalledId: string | null | undefined,
+  loaded: readonly { id: string }[],
+  draft: AgentDraftState,
+): string | null {
+  if (loaded.length === 0) return null;
+  const known = (id: string) => loaded.some(message => message.id === id);
+  if (signalledId && !known(signalledId)) return signalledId;
+  if (draft.status === 'ready' && draft.sourceMessageId && !known(draft.sourceMessageId)) return draft.sourceMessageId;
+  return null;
+}
+
+/** A ready AI draft may only be attached to the very message it answers. */
+export function draftAnswers(draft: AgentDraftState, message: { id: string } | null | undefined): boolean {
+  return draft.status === 'ready' && Boolean(message) && Boolean(draft.sourceMessageId) && draft.sourceMessageId === message?.id;
+}
+
+/**
+ * The message a reply draft answers, when that is certain. A draft records it
+ * only by RFC Message-ID; without one, only a conversation of a single message
+ * leaves no doubt.
+ */
+export function answeredMessage<T extends { rfcMessageId?: string | null }>(messages: readonly T[], replyMessageId: string | null | undefined): T | null {
+  const id = replyMessageId?.trim();
+  if (!id) return messages.length === 1 && !messages[0].rfcMessageId?.trim() ? messages[0] : null;
+  const matches = messages.filter(message => message.rfcMessageId?.trim() === id);
+  return matches.length === 1 ? matches[0] : null;
+}

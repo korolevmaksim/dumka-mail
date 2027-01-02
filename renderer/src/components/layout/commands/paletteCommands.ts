@@ -96,7 +96,6 @@ export function buildPaletteCommands(store: Store, handlers: PaletteHandlers): P
   };
   const showSettings = (tab?: SettingsTabId) => () => {
     if (tab) requestSettingsTab(tab);
-    store.setWorkspaceView('mail');
     store.setCleanupOpen(false);
     store.setSettingsOpen(true);
   };
@@ -191,7 +190,7 @@ export function buildPaletteCommands(store: Store, handlers: PaletteHandlers): P
       inList(() => void store.runClearGroupAction()), key('archiveClearSection')),
     command('inbox', 'remind-later-section', 'Snooze everything that can wait', ['later', 'remind', 'snooze', 'group', 'section', INBOX_GROUP_LABELS.updates],
       inList(() => void store.remindLaterGroup()), key('remindLaterSection')),
-    command('inbox', 'undo-last-action', 'Undo', ['undo', 'undo last action'], () => store.undoLastAction(), key('undo')),
+    command('inbox', 'undo-last-action', 'Undo', ['undo', 'undo last action'], () => { if (!mailVisible) showMail(); void store.undoLastAction(); }, key('undo')),
     command('inbox', 'toggle-inbox-order', newest ? 'Order inbox by priority' : 'Order inbox newest first', ['sort', 'order', 'groups', 'priority', 'newest', 'chronological'], () => {
       void store.updateSettings(next => { next.appearance.inboxOrder = newest ? 'priority' : 'newest'; });
     }),

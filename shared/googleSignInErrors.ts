@@ -119,7 +119,7 @@ export function googleSignInErrorCopy(error: GoogleSignInError): GoogleSignInErr
     default:
       return {
         title: 'Sign-in failed',
-        body: 'Google sign-in did not complete. Try again; details are in Settings → Logging.',
+        body: 'Google sign-in did not complete. Try again; details are in Settings → Privacy & data → Diagnostics.',
       };
   }
 }
