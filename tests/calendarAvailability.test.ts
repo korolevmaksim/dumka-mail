@@ -220,3 +220,28 @@ describe('recurring calendar create conflicts', () => {
     expect(occurrences.map(occurrence => new Date(occurrence.startAt).getMonth())).toEqual([0, 2, 4]);
   });
 });
+
+describe('events that take no time', () => {
+  const busy = event(localIso(9), localIso(10));
+  const free: CalendarEvent = { ...event(localIso(9), localIso(10)), id: 'free', transparency: 'transparent' };
+  const declined: CalendarEvent = { ...event(localIso(9), localIso(10)), id: 'declined', selfResponseStatus: 'declined' };
+
+  it('are not conflicts', () => {
+    expect(findCalendarConflicts([free, declined], localIso(9), localIso(10))).toEqual([]);
+    expect(findRecurringCalendarConflicts([free, declined], localIso(9), localIso(10), 'daily')).toEqual([]);
+    const invite = { uid: 'other', summary: 'Other', startAt: localIso(9, 30), endAt: localIso(10), isAllDay: false, attendees: [] } as CalendarInvite;
+    expect(findCalendarInviteConflicts([free, declined], invite)).toEqual([]);
+    expect(findCalendarInviteConflicts([free, { ...busy, transparency: 'opaque', selfResponseStatus: 'tentative' }], invite)).toHaveLength(1);
+  });
+
+  it('leave the slot available', () => {
+    expect(localTime(findAvailabilitySlots([free, declined], settings, localDate(8), 1)[0].startAt)).toBe('09:00');
+    expect(localTime(findAvailabilitySlots([busy], settings, localDate(8), 1)[0].startAt)).toBe('10:00');
+  });
+
+  it('labels slots in the shared 24-hour form', () => {
+    const [slot] = findAvailabilitySlots([], settings, localDate(8), 1);
+    expect(slot.timeLabel).toBe('09:00–09:30');
+    expect(slot.dayLabel).toMatch(/^Wed, Jul 1/);
+  });
+});

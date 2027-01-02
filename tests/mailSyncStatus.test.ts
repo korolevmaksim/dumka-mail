@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeMailSync } from '../renderer/src/components/layout/MailSyncStatus';
+import { describeMailSync, plainSyncText } from '../renderer/src/components/layout/MailSyncStatus';
 
 const idle = {
   syncHealth: 'ready', syncStatusText: 'Ready', backfillProgress: 'All mail indexed',
@@ -25,4 +25,9 @@ describe('toolbar sync activity', () => {
     expect(describeMailSync({ ...loading, syncHealth: 'failed' }, true, 2)?.label).toBe('Sync failed');
     expect(describeMailSync({ ...loading, syncHealth: 'reconnect' }, true, 1)?.detail).toContain('waiting for Gmail');
   });
+});
+
+it('words sync progress plainly', () => {
+  expect(plainSyncText('Indexing older mail, 1,210 threads')).toBe('Indexing older mail, 1,210 conversations');
+  expect(plainSyncText('Gmail Reconciliation...')).toBe('Checking Gmail for changes…');
 });

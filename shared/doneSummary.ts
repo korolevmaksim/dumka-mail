@@ -114,7 +114,7 @@ export function doneSummaryLines(summary: DoneSummary): DoneSummaryLine[] {
   const lines: DoneSummaryLine[] = [
     { id: 'repliesSent', count: summary.repliesSent, text: plural(summary.repliesSent, 'reply sent', 'replies sent') },
     { id: 'archived', count: summary.archived, text: plural(summary.archived, 'conversation archived', 'conversations archived') },
-    { id: 'movedToLater', count: summary.movedToLater, text: 'moved to Later' },
+    { id: 'movedToLater', count: summary.movedToLater, text: plural(summary.movedToLater, 'conversation snoozed', 'conversations snoozed') },
     { id: 'unsubscribed', count: summary.unsubscribed, text: plural(summary.unsubscribed, 'sender unsubscribed', 'senders unsubscribed') },
   ];
   return lines.filter(line => line.count > 0);

@@ -31,7 +31,7 @@ import { MailboxList } from './components/mailbox/MailboxList';
 import { ListResizeHandle } from './components/mailbox/ListResizeHandle';
 import { resolveListWidth, type ListWidthMode } from '../../shared/listLayout';
 import { MailboxListHeader } from './components/mailbox/MailboxListHeader';
-import { ClearGroupPane, DoneSummaryPane, FetchingInboxPane, PreparedPane } from './components/mailbox/ReadingAreaPanes';
+import { ClearGroupPane, DoneSummaryPane, FetchingInboxPane, MailboxIdlePane, PreparedPane } from './components/mailbox/ReadingAreaPanes';
 import { MoveToSectionPopover } from './components/mailbox/MoveToSectionPopover';
 import { senderSectionAvailability } from '../../shared/senderSections';
 import { senderSectionSenderName } from './stores/useSenderSections';
@@ -340,10 +340,7 @@ function AppContent() {
       case 'commands': setCommandPaletteOpen(true); return true;
       case 'shortcuts': setShortcutGuideOpen(true); return true;
       case 'search': shellRef.current.focusSearch(); return true;
-      case 'ask':
-        closeSideTab();
-        shellRef.current.store.setAiPanelOpen(true);
-        return true;
+      // 'ask' belongs to SidePanel, whose handler is registered before this one.
       default: return false;
     }
   }), []);
@@ -445,7 +442,8 @@ function AppContent() {
   // While the list is not known yet, the reading area must not call the inbox
   // clear; it stays blank until the list says what is there.
   const idleReadingPane = store.searchQuery.trim() && store.mailboxView !== 'drafts' ? <SearchFindings />
-    : !inboxHome || store.mailboxListStatus === 'failed' ? null
+    : store.mailboxListStatus === 'failed' && store.mailboxView !== 'drafts' ? null
+    : !inboxHome ? <MailboxIdlePane />
     : store.mailboxListStatus === 'loading' ? <div data-reading-pane-pending aria-hidden="true" className="flex-1 bg-[var(--panel-bg)]" />
     : store.groupViewStates.clear?.expanded ? <ClearGroupPane />
     : store.fetchingInbox ? <FetchingInboxPane />
@@ -453,7 +451,7 @@ function AppContent() {
     : <DoneSummaryPane />;
 
   return (
-    <div data-compact-nav={collapsed} data-bare={!hasAccounts} data-side-panel={Boolean(store.aiPanelOpen || sideTab)}
+    <div data-compact-nav={collapsed} data-bare={!hasAccounts} data-side-panel={Boolean(store.aiPanelOpen || sideTab) && !compactByDefault}
       className="dm-app-shell flex flex-col h-screen w-full overflow-hidden select-none text-[calc(13px*var(--font-scale))]">
       {!hasAccounts && <div className="shell-bare-drag" aria-hidden="true" />}
       <div className="dm-app-layout flex flex-row flex-1 min-h-0 overflow-hidden relative">

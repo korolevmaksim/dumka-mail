@@ -1,76 +1,40 @@
-import { Toggle } from './SettingsControls';
+// The older drafting pass (`generateDraftForThread` in main/agentic.ts). It
+// still runs beside the main one and writes to the same drafts.
 import { useAppStore } from '../../stores/AppStore';
 import type { AgentRulesSettings } from '../../../../shared/types';
+import { NumberInput } from './SettingsControls';
+import { SettingRow, SettingSelectRow, SettingToggleRow, SettingsCard, SettingsGroup } from './tabs/SettingsPageParts';
 
-function normalizeWords(value: number): number {
-  if (!Number.isFinite(value)) return 6000;
-  return Math.max(200, Math.min(20000, Math.round(value)));
-}
+const TRIGGERS: Array<{ value: AgentRulesSettings['proactiveDraftTrigger']; label: string }> = [
+  { value: 'directOrActionRequest', label: 'Sent to me or asking for something' },
+  { value: 'directOnly', label: 'Only mail sent directly to me' },
+];
+
+export const AGENT_RULE_ROWS = ['suggestDrafts', 'proactiveDraftTrigger', 'blockBulkAndAutomated', 'maxDraftSourceWords'];
 
 export function AgentRulesPanel() {
   const store = useAppStore();
   const rules = store.settings.ai.agentRules;
-
-  const updateRules = (patch: Partial<AgentRulesSettings>) => {
-    store.updateSettings(settings => {
-      settings.ai.agentRules = {
-        ...settings.ai.agentRules,
-        ...patch,
-      };
-    });
+  const on = store.settings.ai.suggestDrafts;
+  const update = (patch: Partial<AgentRulesSettings>) => {
+    void store.updateSettings(settings => { settings.ai.agentRules = { ...settings.ai.agentRules, ...patch }; });
   };
-
   return (
-    <div className="border border-[var(--border)] rounded-[var(--panel-radius)] p-4 bg-[var(--rail-bg)] flex flex-col gap-3">
-      <div className="flex flex-col gap-0.5">
-        <span className="text-[calc(12px*var(--font-scale))] font-semibold text-[var(--text-primary)]">Agent Rules</span>
-        <span className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">Controls for proactive background drafting decisions</span>
-      </div>
-
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex flex-col gap-0.5">
-          <span className="text-[calc(12px*var(--font-scale))] font-medium text-[var(--text-primary)]">Draft Trigger</span>
-          <span className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">Which inbound threads can receive a background draft</span>
-        </div>
-        <select
-          aria-label="Draft Trigger"
-          value={rules.proactiveDraftTrigger}
-          onChange={(event) => updateRules({ proactiveDraftTrigger: event.target.value as AgentRulesSettings['proactiveDraftTrigger'] })}
-          className="bg-[var(--panel-bg)] border border-[var(--control-border)] rounded-[var(--control-radius)] px-2 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none cursor-pointer"
-        >
-          <option value="directOrActionRequest">Direct or action request</option>
-          <option value="directOnly">Direct recipient only</option>
-        </select>
-      </div>
-
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex flex-col gap-0.5">
-          <span className="text-[calc(12px*var(--font-scale))] font-medium text-[var(--text-primary)]">Block Bulk and Automated Senders</span>
-          <span className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">Skips newsletters, promotions, list mail, noreply, and notification senders</span>
-        </div>
-        <Toggle
-          checked={rules.blockBulkAndAutomated}
-          onChange={(value) => updateRules({ blockBulkAndAutomated: value })}
-          ariaLabel="Block Bulk and Automated Senders"
-        />
-      </div>
-
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex flex-col gap-0.5">
-          <span className="text-[calc(12px*var(--font-scale))] font-medium text-[var(--text-primary)]">Max Source Words</span>
-          <span className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">Longer messages are skipped by proactive drafts</span>
-        </div>
-        <input
-          type="number"
-          aria-label="Max Source Words"
-          min={200}
-          max={20000}
-          step={100}
-          value={rules.maxDraftSourceWords}
-          onChange={(event) => updateRules({ maxDraftSourceWords: normalizeWords(Number(event.target.value)) })}
-          className="w-[100px] bg-[var(--panel-bg)] border border-[var(--control-border)] rounded-[var(--control-radius)] px-2.5 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none"
-        />
-      </div>
-    </div>
+    <SettingsGroup title="Extra drafts in advance" note="An older way of preparing drafts. It runs only while drafts in advance are on.">
+      <SettingsCard>
+        <SettingToggleRow rowKey="suggestDrafts" title="Also draft for recent mail"
+          description="Prepares drafts for recent inbox mail that matches the rules below, even outside the conversations sorted as needing a reply"
+          checked={on} onChange={value => { void store.updateSettings(settings => { settings.ai.suggestDrafts = value; }); }} />
+        <SettingSelectRow rowKey="proactiveDraftTrigger" title="Which mail" disabled={!on} value={rules.proactiveDraftTrigger} options={TRIGGERS}
+          onChange={value => update({ proactiveDraftTrigger: value })} />
+        <SettingToggleRow rowKey="blockBulkAndAutomated" title="Skip newsletters and automated mail" disabled={!on}
+          checked={rules.blockBulkAndAutomated} onChange={value => update({ blockBulkAndAutomated: value })} />
+        <SettingRow rowKey="maxDraftSourceWords" title="Longest message" description="Longer messages are skipped" labelForControl disabled={!on}
+          control={({ controlId, descriptionId }) => (
+            <NumberInput id={controlId} aria-describedby={descriptionId} min={200} max={20000} step={100} unit="words" disabled={!on}
+              value={rules.maxDraftSourceWords} onChange={value => update({ maxDraftSourceWords: value })} />
+          )} />
+      </SettingsCard>
+    </SettingsGroup>
   );
 }

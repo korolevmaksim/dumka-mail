@@ -1,12 +1,14 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MailMessage, MailThread } from '../shared/types';
-import { AssistPanel } from '../renderer/src/components/reader/AssistPanel';
+import { Brief } from '../renderer/src/components/reader/Brief';
 import { ReplyDock } from '../renderer/src/components/reader/ReplyDock';
-import { answerKey, clearAnswers, getAnswers, setAnswer, updateAnswers } from '../renderer/src/components/reader/reply/answers';
-import { useAnswerReply } from '../renderer/src/components/reader/reply/useAnswerReply';
-import { MessageCard } from '../renderer/src/components/MessageCard';
+import { ThreadHeader } from '../renderer/src/components/reader/ThreadHeader';
+import { ReaderToolbar } from '../renderer/src/components/reader/ReaderToolbar';
+import { useQuickReply } from '../renderer/src/components/reader/reply/useQuickReply';
+import { MessageCard, messageMenu } from '../renderer/src/components/MessageCard';
 import { ThreadMessageList } from '../renderer/src/components/ThreadMessageList';
+import { actionKeyHints } from '../renderer/src/lib/actionKeyHints';
 
 const { useStore, useAgent } = vi.hoisted(() => ({ useStore: vi.fn(), useAgent: vi.fn() }));
 vi.mock('../renderer/src/stores/AppStore', () => ({ useAppStore: useStore }));
@@ -25,8 +27,9 @@ const message = (patch: Partial<MailMessage> = {}): MailMessage => ({
   to: [{ name: 'Me', email: ACCOUNT }], cc: [{ name: 'Sam Lee', email: 'sam@example.test' }], bcc: [],
   bodyPlain: 'Can you join on Monday?\n\nWho will call the customers?', attachments: [], ...patch,
 });
-const key = answerKey(ACCOUNT, 't1', 'm1');
 const saved = { id: 'd1', accountId: ACCOUNT, threadId: 't1', updatedAt: '2027-01-01T11:00:00Z', to: [], cc: [], bcc: [], subject: '', bodyPlain: 'Mine', attachments: [] };
+const idle = { status: 'idle', bodyPlain: '' };
+const nothing = () => {};
 
 function setup(patch: Record<string, unknown> = {}, agentDraft: { status: string; bodyPlain: string } = { status: 'ready', bodyPlain: DRAFT }) {
   useStore.mockReturnValue({
@@ -42,120 +45,146 @@ function setup(patch: Record<string, unknown> = {}, agentDraft: { status: string
 }
 
 function Reader({ messages }: { messages: MailMessage[] }) {
-  const flow = useAnswerReply(thread, messages.at(-1) ?? null, 'reply');
-  const nothing = () => {};
+  const flow = useQuickReply(thread, messages.at(-1) ?? null, 'people');
   return (
     <>
-      <AssistPanel
-        thread={thread} messages={messages} flow={flow} currentQuestion={null} planning={false} onPlanningChange={nothing}
-        decision={{ decision: 'reply', reason: 'Needs an answer', source: 'model', protected: false }}
-        onQuestionSource={nothing} onSource={nothing} onMove={nothing}
-      />
-      <ReplyDock thread={thread} messages={messages} decision="reply" flow={flow} onShowQuestion={nothing} onShowReview={nothing} />
+      <Brief thread={thread} messages={messages} decision="people" flow={flow} planning={false} onPlanningChange={nothing} onSource={nothing} />
+      <ReplyDock thread={thread} messages={messages} decision="people" flow={flow} onArchive={nothing} />
     </>
   );
 }
 const render = (messages = [message()]) => renderToStaticMarkup(<Reader messages={messages} />);
 
-beforeEach(() => {
-  clearAnswers(key);
-  setup();
-});
+beforeEach(() => setup());
 
-describe('questions and the reply dock', () => {
-  it('asks first and keeps a draft nobody asked for unseen and unsendable', () => {
+describe('the reply dock', () => {
+  it('offers quick replies and an AI draft in one step, with nothing to send', () => {
+    setup({}, idle);
     const html = render();
-    expect(html).toContain('2 questions');
-    expect(html).toContain('data-reply-step="choose"');
-    expect(html).toContain('See draft');
-    expect(html).not.toContain(DRAFT);
+    expect(html).toContain('Draft with AI');
+    expect(html).toContain('data-quick-reply="yes"');
+    expect(html).toContain('Reply to Jo…');
+    expect(html).toContain('aria-label="Forward"');
+    expect(html).toContain('aria-label="Reply all"');
     expect(html).not.toContain('data-reply-send');
-    expect(html).toContain('AI · Needs an answer');
+    expect(html).not.toContain('Choose answers');
   });
 
-  it('shows the prepared draft with its recipients when the message asks nothing', () => {
-    const html = render([message({ bodyPlain: 'The launch is done.' })]);
+  it('shows the prepared draft with its recipients', () => {
+    const html = render();
     expect(html).toContain(DRAFT);
     expect(html).toContain('sam@example.test');
     expect(html).toContain('data-reply-send="primary"');
-  });
-
-  it('reviews the recipient and the exact text before there is a draft', () => {
-    setAnswer(key, '0', { kind: 'choice', id: 'yes', text: 'Yes.' });
-    expect(render()).toContain('data-reply-step="next"');
-    setAnswer(key, '1', { kind: 'skip' });
-    expect(render()).toContain('data-reply-step="review"');
-    updateAnswers(key, state => ({ ...state, reviewing: true }));
-    const html = render();
-    expect(html).toContain('data-reply-review');
-    expect(html).toContain('Jo Park &lt;jo@example.test&gt;');
-    expect(html).toContain('Reply to everyone (1 more)');
-    expect(html).toContain('Yes.');
-    expect(html).toContain('1 skipped question is not mentioned.');
-    expect(html).toContain('data-reply-step="edit"');
-    expect(html).not.toContain('data-reply-send');
+    expect(html).toContain('Send and archive');
+    expect(html).toContain('aria-label="Remind me if no reply"');
   });
 
   it('offers a saved draft instead of a second reply', () => {
     setup({ draftsList: [saved] });
     const html = render();
-    expect(html).toContain('Resume draft');
-    expect(html).toContain('You already have a draft');
-    expect(html).not.toContain('data-reply-step');
-    expect(html).not.toContain('aria-pressed="false" title="Writes');
+    expect(html).toContain('Continue draft');
+    expect(html).toContain('Mine');
+    expect(html).not.toContain('data-quick-reply');
   });
 
   it('ignores a draft of the same conversation id on another account', () => {
-    setup({ draftsList: [{ ...saved, accountId: 'other@example.test' }] });
-    expect(render()).toContain('data-reply-step="choose"');
+    setup({ draftsList: [{ ...saved, accountId: 'other@example.test' }] }, idle);
+    expect(render()).toContain('data-quick-reply');
   });
 
-  it('turns quick answers and the unseen draft off under a serious safety warning', () => {
+  it('turns quick replies and the unseen draft off under a serious safety warning', () => {
     setup({ threadAgentInsights: { securityInsights: [{ messageId: 'm1', warnings: [{ kind: 'x', severity: 'danger', title: 'Suspicious', detail: '' }] }] } });
     const html = render();
-    expect(html).toContain('quick answers are off');
-    expect(html).not.toContain('data-reply-step');
+    expect(html).toContain('quick replies are off');
+    expect(html).not.toContain('data-quick-reply');
+    expect(html).not.toContain(DRAFT);
     expect(html).not.toContain('data-reply-send');
+  });
+
+  it('is a quiet bar for senders that read no replies', () => {
+    setup({}, idle);
+    const html = render([message({ senderName: 'Trackline', senderEmail: 'noreply@trackline.test', cc: [], bodyPlain: 'Done.' })]);
+    expect(html).toContain('Trackline doesn’t read replies');
+    expect(html).toContain('Archive');
+    expect(html).not.toContain('data-reply-start');
   });
 });
 
-describe('handing the answers to the editor', () => {
+describe('the overview', () => {
+  it('is absent when it adds nothing', () => {
+    expect(render([message({ bodyPlain: 'The launch is done.' })])).not.toContain('reader-brief');
+  });
+
+  it('shows a deadline with a way to block time', () => {
+    const html = render([message({ bodyPlain: 'Please send the numbers by January 20, 2099.' })]);
+    expect(html).toContain('Due ');
+    expect(html).toContain('Block time');
+  });
+
+  it('claims no availability without a loaded calendar', () => {
+    const html = render([message({ receivedAt: new Date().toISOString(), bodyPlain: 'Are you free tomorrow at 2pm?' })]);
+    expect(html).toContain('data-availability="unknown"');
+    expect(html).toContain('data-slot-answer="accept"');
+    expect(html).not.toContain('free<');
+  });
+});
+
+describe('filling the editor', () => {
   function flowFor(patch: Record<string, unknown>) {
-    const calls = { startReplyWithBody: vi.fn(() => saved), setActiveDraft: vi.fn(), setComposeLayout: vi.fn() };
+    const calls = { startReplyWithBody: vi.fn(() => saved), setActiveDraft: vi.fn(), setComposeLayout: vi.fn(), sendDraftWithUndo: vi.fn() };
     setup({ ...calls, ...patch });
-    let flow!: ReturnType<typeof useAnswerReply>;
+    let flow!: ReturnType<typeof useQuickReply>;
     function Probe() {
-      flow = useAnswerReply(thread, message(), 'reply');
+      flow = useQuickReply(thread, message(), 'reply');
       return null;
     }
     renderToStaticMarkup(<Probe />);
     return { flow, calls };
   }
-  beforeEach(() => {
-    setAnswer(key, '0', { kind: 'choice', id: 'yes', text: 'Yes.' });
-    setAnswer(key, '1', { kind: 'skip' });
-  });
 
-  it('creates one draft with the reviewed text and recipients', () => {
+  it('creates one draft and sends nothing', () => {
     const { flow, calls } = flowFor({});
-    flow.edit();
-    expect(calls.startReplyWithBody).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'm1' }), 'Hi Jo,\n\n> Can you join on Monday?\nYes.', false);
-    expect(render()).not.toContain('data-reply-step');
+    flow.answer('Yes.');
+    expect(calls.startReplyWithBody).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'm1' }), 'Hi Jo,\n\nYes.', false);
+    expect(calls.sendDraftWithUndo).not.toHaveBeenCalled();
   });
 
   it('opens a draft that appeared meanwhile and never writes over it', () => {
     const { flow, calls } = flowFor({ draftsList: [saved] });
-    flow.edit();
+    flow.fill('Yes.');
     expect(calls.startReplyWithBody).not.toHaveBeenCalled();
     expect(calls.setActiveDraft).toHaveBeenCalledWith(saved);
-    expect(getAnswers(key).answers['0']).toMatchObject({ id: 'yes' });
   });
 
   it('keeps the text of a draft that is already open', () => {
     const { flow, calls } = flowFor({ activeDraft: saved, getActiveDraft: () => saved });
-    flow.edit();
+    flow.fill('Yes.');
     expect(calls.startReplyWithBody).not.toHaveBeenCalled();
     expect(calls.setActiveDraft).not.toHaveBeenCalled();
+  });
+});
+
+describe('header and toolbar', () => {
+  it('names the group and who chose it', () => {
+    const html = renderToStaticMarkup(<ThreadHeader subject="Plan" attachments={2} placement={{
+      placement: { group: 'needsYou', reason: 'Asks for numbers' },
+      decision: { decision: 'reply', reason: 'Asks for numbers', source: 'model', protected: true }, onMove: nothing,
+    }} />);
+    expect(html).toContain('ui-heading');
+    expect(html).toContain('Needs you');
+    expect(html).toContain('>Sorted by AI<');
+    expect(html).toContain('2 attachments');
+  });
+
+  it('shows Back only when the list is hidden', () => {
+    const hints = actionKeyHints({ mode: 'superhuman', singleKeyShortcuts: true } as Parameters<typeof actionKeyHints>[0]);
+    const bar = (showBack: boolean) => renderToStaticMarkup(<ReaderToolbar title={null} showBack={showBack} backLabel="Back to list" onClose={nothing}
+      primary="notSpam" onPrimary={nothing} onSnooze={nothing} reminderAt={null} labelMenuOpen={false} onLabels={nothing} unread={false}
+      onToggleRead={nothing} onTrash={nothing} panelOpen={false} onTogglePanel={nothing} hints={hints} moreItems={[]} />);
+    expect(bar(true)).toContain('Back to list');
+    expect(bar(false)).not.toContain('Back to list');
+    for (const label of ['Not spam', 'Snooze', 'Label', 'Mark unread', 'Move to trash', 'More actions', 'Side panel']) expect(bar(false)).toContain(`aria-label="${label}"`);
+    expect(bar(false)).not.toContain('Summarize');
   });
 });
 
@@ -164,12 +193,17 @@ describe('messages', () => {
     const quotes = ['Can you join on Monday?'];
     const html = renderToStaticMarkup(<MessageCard msg={message()} defaultLoadImages={false} quotes={quotes} onQuote={() => {}} onReply={() => {}} />);
     expect(html).toMatch(/role="button"[^>]*>Can you join on Monday\?<\/span>/);
-    expect(html).toContain('aria-label="Show original"');
-    expect(html).toContain('aria-label="Reply to Jo Park"');
+    expect(html).toContain('aria-label="Actions for the message from Jo Park"');
+    expect(html).toContain('title="About Jo Park"');
     expect(renderToStaticMarkup(<MessageCard msg={message()} defaultLoadImages={false} currentQuote="Never written" />)).toContain('could not be marked');
   });
 
-  it('tucks read messages behind one line, and reveals one that is asked for', () => {
+  it('keeps every per-message action in its menu', () => {
+    const items = messageMenu(message(), { onReply: nothing, actions: { replyAll: nothing, forward: nothing }, onCopy: nothing, onOriginal: nothing });
+    expect(items.map(item => item.id)).toEqual(['reply', 'replyAll', 'forward', 'copy', 'original']);
+  });
+
+  it('folds earlier messages, and reveals one that is asked for', () => {
     const messages = [1, 2, 3, 4, 5, 6, 7].map(index => message({ id: `m${index}` }));
     const list = (collapse: boolean, focus: string | null) => renderToStaticMarkup(
       <ThreadMessageList
@@ -178,9 +212,12 @@ describe('messages', () => {
       />,
     );
     const shown = (html: string) => Array.from(html.matchAll(/data-message-id="(\w+)"/g), match => match[1]);
+    const folded = (html: string) => Array.from(html.matchAll(/data-message-id="(\w+)" data-collapsed/g), match => match[1]);
     expect(shown(list(true, null))).toEqual(['m7']);
     expect(list(true, null)).toContain('6 earlier messages');
     expect(shown(list(false, null))).toEqual(['m5', 'm6', 'm7']);
+    expect(folded(list(false, null))).toEqual(['m5', 'm6']);
     expect(shown(list(true, 'm4'))).toEqual(['m4', 'm5', 'm6', 'm7']);
+    expect(folded(list(true, 'm4'))).toEqual(['m5', 'm6']);
   });
 });

@@ -20,8 +20,6 @@ export interface UnsubscribeTarget {
   method: UnsubscribeMethod;
 }
 
-export const UNSUBSCRIBE_IRREVERSIBLE_NOTICE = 'This sends a request to each sender and cannot be undone from Dumka Mail.';
-
 export function unsubscribeTargetFromCandidate(candidate: UnsubscribeCandidate | null | undefined): UnsubscribeTarget | null {
   if (!candidate?.recommendedMethod) return null;
   return {
@@ -49,6 +47,27 @@ export function unsubscribeSheetTitle(targets: readonly UnsubscribeTarget[]): st
 
 export function senderKey(accountId: string, senderEmail: string): string {
   return `${accountId.trim().toLowerCase()}:${senderEmail.trim().toLowerCase()}`;
+}
+
+/** What the confirmation sheet hands back. */
+export interface UnsubscribeConfirmOptions {
+  archive: boolean;
+  /** The senders left checked. Absent means every reviewed sender. */
+  targets?: UnsubscribeTarget[];
+}
+
+export function unsubscribeTargetKey(target: Pick<UnsubscribeTarget, 'accountId' | 'senderEmail' | 'threadId'>): string {
+  return `${senderKey(target.accountId, target.senderEmail)}:${target.threadId}`;
+}
+
+/** The reviewed senders a confirmation covers. A target that was not reviewed never joins. */
+export function confirmedUnsubscribeTargets(
+  reviewed: readonly UnsubscribeTarget[],
+  options: Pick<UnsubscribeConfirmOptions, 'targets'>,
+): UnsubscribeTarget[] {
+  if (!options.targets) return [...reviewed];
+  const chosen = new Set(options.targets.map(unsubscribeTargetKey));
+  return reviewed.filter(target => chosen.has(unsubscribeTargetKey(target)));
 }
 
 const ARCHIVABLE_AFTER_UNSUBSCRIBE = new Set(['clear', 'unsubscribe']);

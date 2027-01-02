@@ -1,6 +1,7 @@
 // Time held for a reply: free slots from the account's own calendars and the
 // record that lets "Remove hold" delete that one event and nothing else.
 import {
+  eventBlocksAvailability,
   findAvailabilitySlotsFromBusyIntervals,
   type CalendarAvailabilitySlot,
 } from '../../../../../shared/calendarAvailability';
@@ -33,7 +34,7 @@ export function holdCalendarId(calendars: readonly CalendarListEntry[], settings
 }
 
 export function blocksTime(event: CalendarEvent): boolean {
-  return event.status !== 'cancelled' && event.transparency !== 'transparent' && event.selfResponseStatus !== 'declined';
+  return eventBlocksAvailability(event);
 }
 
 /** Names of own calendars whose availability could not be read; a slot must not be offered as free then. */

@@ -4,7 +4,7 @@ import { EMPTY_THREAD_SIGNALS } from '../shared/threadSignals';
 import {
   isArchivableAfterUnsubscribe,
   planArchiveAfterUnsubscribe,
-  UNSUBSCRIBE_IRREVERSIBLE_NOTICE,
+  confirmedUnsubscribeTargets,
   describeUnsubscribeMethod,
   selectThreadsToArchiveAfterUnsubscribe,
   unsubscribeOutcomeFeedback,
@@ -67,10 +67,18 @@ describe('unsubscribe confirmation', () => {
     expect(describeUnsubscribeMethod({ kind: 'httpGet', url: 'https://x.example', isOneClick: false })).toBe('Web link');
   });
 
-  it('titles the sheet for one or several senders and states it cannot be undone', () => {
+  it('confirms only the checked senders that were reviewed', () => {
+    const one = target();
+    const two = target({ senderEmail: 'news@other.example', threadId: 'other' });
+    const stranger = target({ senderEmail: 'x@stranger.example', threadId: 'x' });
+    expect(confirmedUnsubscribeTargets([one, two], {})).toEqual([one, two]);
+    expect(confirmedUnsubscribeTargets([one, two], { targets: [two, stranger] })).toEqual([two]);
+    expect(confirmedUnsubscribeTargets([one, two], { targets: [] })).toEqual([]);
+  });
+
+  it('titles the sheet for one or several senders', () => {
     expect(unsubscribeSheetTitle([target()])).toBe('Unsubscribe from Brightcart Deals?');
     expect(unsubscribeSheetTitle([target(), target({ senderEmail: 'news@other.example' })])).toBe('Unsubscribe from 2 senders?');
-    expect(UNSUBSCRIBE_IRREVERSIBLE_NOTICE).toBe('This sends a request to each sender and cannot be undone from Dumka Mail.');
   });
 
   it('archives every cached inbox thread of the unsubscribed sender in that account only', () => {

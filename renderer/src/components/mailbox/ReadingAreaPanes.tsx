@@ -1,35 +1,30 @@
-import React, { useMemo } from 'react';
-import { ChevronRight, History, LoaderCircle, RotateCcw, ShieldCheck } from 'lucide-react';
+import { useMemo} from 'react';
+import { Archive, CircleCheck, Clock, History, Hourglass, Inbox, ListFilter, LoaderCircle, MailX, ShieldCheck, Sparkles } from 'lucide-react';
+import { withKey } from '../../../../shared/appKeymap';
+import { buildDoneSummary, doneSummaryLines } from '../../../../shared/doneSummary';
+import { conversationsLabel, explainClearBatch, hasDecisionModel, idleInboxCopy, threadEntryKey } from '../../../../shared/inboxSections';
+import { MAILBOX_VIEW_LABELS } from '../../../../shared/mailboxNavigation';
+import { actionKeyHints, hintLabel } from '../../lib/actionKeyHints';
+import { resolveAskAccess } from '../../lib/askDumka';
+import { firstListedThread } from '../../lib/inboxListItems';
+import { NO_LIST_FILTER, entriesOf } from '../../lib/inboxView';
+import { requestShell } from '../../lib/shellState';
 import { useAppStore } from '../../stores/AppStore';
-import { retryModel } from '../../stores/useAgentPrep';
-import {
-  PREPARED_UNDO_SENTENCE,
-  PREPARED_UNTOUCHED_SENTENCE,
-  explainClearBatch,
-  preparedLines,
-  threadEntryKey,
-} from '../../../../shared/inboxSections';
-import { buildDoneSummary, doneSummaryLines, hasDoneSummaryActivity } from '../../../../shared/doneSummary';
-import { DecisionSourceBadge, Kbd, KeyHint } from './SectionRows';
+import { goToMailbox, goToPage } from '../shell/navigation';
+import { Button, EmptyState, Kbd, Tag } from '../ui';
+import { MAILBOX_ICONS } from './mailboxIcons';
 import { decisionAttribution } from './decisionAttribution';
-import { HarborWave } from './HarborWave';
-import { boundSectionKeys, actionKeyHints, type ActionKeyHints } from '../../lib/actionKeyHints';
-import { activeSectionJump } from '../../lib/sectionJumpBridge';
-import './harborMailbox.css';
+import './mailbox.css';
 
-function useActionKeyHints(): ActionKeyHints {
-  const store = useAppStore();
-  return useMemo(() => actionKeyHints(store.settings.shortcuts), [store.settings.shortcuts]);
+type Store = ReturnType<typeof useAppStore>;
+
+/** Ask Dumka can answer about the mailbox in scope. */
+export function canAskAboutMailbox(store: Store): boolean {
+  return hasDecisionModel(store.aiProviderDesc) && resolveAskAccess({ settings: store.settings, accounts: store.accounts, activeAccount: store.activeAccount, openedThread: null }).status === 'ready';
 }
 
-/** A hint line item; omitted when its key is not bound in this shortcut mode. */
-function HintItem({ keys, children }: { keys: readonly string[]; children: React.ReactNode }) {
-  if (keys.length === 0) return null;
-  return (
-    <span className="inline-flex items-center gap-1">
-      {keys.map((key, index) => <Kbd key={`${key}-${index}`}>{key}</Kbd>)} {children}
-    </span>
-  );
+export function askAboutMailboxText(store: Store, text?: string): void {
+  if (!requestShell({ type: 'ask', scope: 'mailbox', text })) store.setAiPanelOpen(true);
 }
 
 /** Today's totals for the active account (every account in Unified). */
@@ -37,246 +32,123 @@ function useTodaySummary() {
   const store = useAppStore();
   const account = store.activeAccount;
   const scopeEmail = !account ? '' : account.id === 'unified' ? null : account.email;
-  return useMemo(
-    () => buildDoneSummary(store.actionLog, scopeEmail === null ? {} : { accountIds: [scopeEmail] }),
-    [store.actionLog, scopeEmail],
-  );
+  return useMemo(() => buildDoneSummary(store.actionLog, scopeEmail === null ? {} : { accountIds: [scopeEmail] }), [store.actionLog, scopeEmail]);
 }
 
-const countClass = 'w-8 shrink-0 text-[calc(16px*var(--font-scale))] font-semibold tabular-nums text-[var(--accent-solid)]';
-const bodyText = 'text-[calc(13.5px*var(--font-scale))] leading-relaxed text-[var(--text-secondary)]';
-
-export function preparedStatusPrefix(options: {
-  hasTodayActivity: boolean;
-  handledCount: number;
-  hasPendingActions?: boolean;
-}): string {
-  if (options.handledCount > 0 || options.hasTodayActivity || options.hasPendingActions) {
-    return '';
-  }
-  return PREPARED_UNTOUCHED_SENTENCE;
+function useHints() {
+  const { shortcuts } = useAppStore().settings;
+  return useMemo(() => actionKeyHints(shortcuts), [shortcuts]);
 }
 
-/** No thread open, inbox not empty: what the sections hold and the key for each. */
+/** No conversation open and the inbox is not empty. */
 export function PreparedPane() {
   const store = useAppStore();
-  const summary = useTodaySummary();
-  const lines = preparedLines(store.decisionSections);
-  const hints = useActionKeyHints();
-  const undoKey = hints.undo.keys[0];
-  const handledCount = store.handledItems.length;
-  const hasPendingActions = store.actionLog.some(action => action.status === 'pending_sync' || action.status === 'running');
-  const statusPrefix = preparedStatusPrefix({
-    hasTodayActivity: hasDoneSummaryActivity(summary),
-    handledCount,
-    hasPendingActions,
+  const listed = store.listedThreads;
+  const first = firstListedThread(store.mailboxListItems);
+  const closed = first ? undefined : store.mailboxListItems.find(item => item.kind === 'collapsedGroup');
+  const copy = idleInboxCopy({
+    total: store.listFiltered ? listed.length : store.mailboxCounts.inbox || listed.length,
+    unread: listed.filter(thread => thread.isUnread).length,
+    needsYou: store.inboxGroupSections.find(section => section.group === 'needsYou')?.entries.length || 0,
+    filtered: store.listFiltered,
   });
-
   return (
-    <section data-prepared-pane aria-labelledby="prepared-title" className="dm-reading-pane dm-harbor-idle">
-      <div className="flex max-w-[600px] flex-col gap-5">
-        <div className="flex flex-col gap-2">
-          <HarborWave className="h-5 w-7 text-[var(--accent-solid)]" />
-          <h2 id="prepared-title" className="dm-harbor-idle-title">
-            Prepared for you
-          </h2>
-          {store.modelSortingPaused ? (
-            <div className="flex flex-wrap items-center gap-2 text-[calc(13px*var(--font-scale))] text-[var(--text-secondary)]">
-              <span>Model not answering — sections come from local rules for now.</span>
-              <button type="button" onClick={() => retryModel()} className="dm-harbor-btn-secondary dm-harbor-btn-compact">
-                <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
-                Retry
-              </button>
-            </div>
-          ) : (
-            <p className={bodyText}>
-              {store.hasModel
-                ? 'Local rules protect people, invitations and security notices. AI refines the order and adds reasons. Your moves always win.'
-                : 'Sorted locally by rules on this computer. Choose any section below or open a conversation to read and reply.'}
-            </p>
-          )}
-        </div>
-
-        <ul className="dm-harbor-idle-list" aria-label="Sections">
-          {lines.map(line => (
-            <li key={line.decision} data-prepared-line={line.decision} className="dm-harbor-idle-row">
-              {/* The line is a link to its section in the list; the key beside it acts on the section. */}
-              <button
-                type="button"
-                title="Show this section in the list"
-                onClick={(event) => {
-                  activeSectionJump()?.jumpTo(line.decision);
-                  // After a pointer click the keyboard goes back to the list.
-                  if (event.detail > 0) event.currentTarget.blur();
-                }}
-                className="-mx-2 -my-2 flex min-w-0 flex-1 cursor-pointer items-center gap-3 self-stretch rounded-[var(--row-radius)] px-2 py-2 text-left transition-colors hover:bg-[var(--hover-row)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
-              >
-                <span className={countClass}>{line.count}</span>
-                <span className="min-w-0 flex-1 text-[calc(13.5px*var(--font-scale))] text-[var(--text-primary)]">{line.text}</span>
-                <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--text-tertiary)]" />
-              </button>
-              <KeyHint keys={boundSectionKeys(line.keys, hints)} />
-            </li>
-          ))}
-        </ul>
-
-        {handledCount > 0 && (
-          <div
-            data-prepared-handled-notice
-            className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--row-radius)] border border-[var(--border)] bg-[color-mix(in_srgb,var(--rail-bg)_55%,var(--panel-bg))] px-3.5 py-2.5"
-          >
-            <span className="flex min-w-0 items-center gap-2 text-[calc(13px*var(--font-scale))] text-[var(--text-secondary)]">
-              <History aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--accent-solid)]" />
-              <span>
-                {handledCount} {handledCount === 1 ? 'conversation was' : 'conversations were'} archived by your sender rules — inspect before bringing {handledCount === 1 ? 'it' : 'them'} back.
-              </span>
-            </span>
-            <button
-              type="button"
-              data-prepared-inspect-handled
-              onClick={() => store.toggleHandledExpanded(true)}
-              className="dm-harbor-section-action cursor-pointer"
-            >
-              Inspect handled
-            </button>
-          </div>
-        )}
-
-        <p className={bodyText}>
-          {statusPrefix ? `${statusPrefix} ` : ''}
-          {undoKey
-            ? PREPARED_UNDO_SENTENCE.split('Z').map((part, index, parts) => (
-              <span key={index}>
-                {part}
-                {index < parts.length - 1 ? <Kbd>{undoKey}</Kbd> : null}
-              </span>
-            ))
-            // No undo key in this mode: the toast's Undo button still works.
-            : PREPARED_UNDO_SENTENCE.replace(' with Z', '')}
-        </p>
-
-        <p className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[calc(12px*var(--font-scale))] text-[var(--text-tertiary)]">
-          <HintItem keys={hints.move.keys}>move</HintItem>
-          <HintItem keys={hints.jumpSection.keys}>previous or next section</HintItem>
-          <HintItem keys={hints.archive.keys}>archive</HintItem>
-          <HintItem keys={hints.later.keys}>later</HintItem>
-          <HintItem keys={hints.archiveClearSection.keys}>archive Clear</HintItem>
-          <HintItem keys={hints.moveToSection.keys}>move to another section</HintItem>
-        </p>
-      </div>
+    <section data-prepared-pane aria-label="Inbox overview" className="ml-idle">
+      <EmptyState icon={listed.length === 0 ? ListFilter : Inbox} title={copy.title} actions={<>
+        {first && <Button onClick={() => { store.setWorkspaceView('mail'); void store.openThread(first); }}>Open first</Button>}
+        {closed?.kind === 'collapsedGroup' && <Button onClick={() => store.toggleSectionGroup(closed.decision, true)}>Show {closed.label}</Button>}
+        {listed.length === 0 && <Button onClick={() => store.setListFilter(NO_LIST_FILTER)}>Clear filter</Button>}
+        {canAskAboutMailbox(store) && <Button variant="ai" icon={Sparkles} onClick={() => askAboutMailboxText(store)}>Ask Dumka</Button>}
+      </>}>{copy.body}</EmptyState>
     </section>
   );
 }
 
-/** Clear group opened (first `⇧E`): what the second `⇧E` will do. */
+/** Low priority opened (first `⇧E`): what the second `⇧E` will do. */
 export function ClearGroupPane() {
   const store = useAppStore();
+  const hints = useHints();
   const count = store.clearBatchThreads.length;
-  const clearEntries = store.decisionSections.find(section => section.decision === 'clear')?.entries;
-  const first = clearEntries?.[0]?.thread;
+  const clearEntries = entriesOf(store.decisionSections, 'clear');
+  const groupEntries = store.inboxGroupSections.find(section => section.group === 'lowPriority')?.entries || [];
+  const first = clearEntries[0]?.thread || groupEntries[0]?.thread;
+  const kept = clearEntries.filter(entry => entry.decision.protected).length;
+  const senders = new Set(store.unsubscribeBatchEntries.map(entry => `${entry.thread.accountId}:${entry.thread.senderEmail.toLowerCase()}`)).size;
   // Explains exactly the rows the button will archive, in list order.
-  const { explanation, attributionByKey } = useMemo(() => {
-    const inBatch = new Set(store.clearBatchThreads.map(thread => threadEntryKey(thread)));
-    const batchEntries = (clearEntries || []).filter(entry => inBatch.has(threadEntryKey(entry.thread)));
-    const byKey = new Map(batchEntries.map(entry => [threadEntryKey(entry.thread), decisionAttribution(entry.decision)] as const));
-    return { explanation: explainClearBatch(batchEntries), attributionByKey: byKey };
-  }, [clearEntries, store.clearBatchThreads]);
-  const conversations = `${count} conversation${count === 1 ? '' : 's'}`;
-  const hints = useActionKeyHints();
+  const { explanation, sourceByKey } = useMemo(() => {
+    const inBatch = new Set(store.clearBatchThreads.map(threadEntryKey));
+    const batch = entriesOf(store.decisionSections, 'clear').filter(entry => inBatch.has(threadEntryKey(entry.thread)));
+    return {
+      explanation: explainClearBatch(batch),
+      sourceByKey: new Map(batch.map(entry => [threadEntryKey(entry.thread), decisionAttribution(entry.decision)] as const)),
+    };
+  }, [store.decisionSections, store.clearBatchThreads]);
+  const moveKey = hintLabel(hints.moveToSection);
+  const undoKey = hintLabel(hints.undo);
+  const collapse = <Button variant="ghost" onClick={() => store.toggleSectionGroup('clear', false)}>Collapse</Button>;
+  const unsubscribe = senders > 0 && (
+    <Button icon={MailX} variant={clearEntries.length === 0 ? 'primary' : 'secondary'} disabled={store.unsubscribeReviewBusy}
+      onClick={() => void store.reviewUnsubscribeGroup()}>Unsubscribe…</Button>
+  );
+  const openOne = first && <Button onClick={() => { store.setWorkspaceView('mail'); void store.openThread(first); }}>Open one by one</Button>;
+
+  if (clearEntries.length === 0) {
+    return (
+      <section data-clear-confirm-pane aria-label="Low priority" className="ml-idle">
+        <EmptyState icon={MailX} title={senders > 0 ? `${senders} ${senders === 1 ? 'sender' : 'senders'} you can unsubscribe from` : 'Low priority'}
+          actions={<>{unsubscribe}{openOne}{collapse}</>}>
+          {senders > 0 ? 'Promotional mailing lists. Nothing is sent until you confirm.' : 'Nothing here can be archived together.'}
+        </EmptyState>
+      </section>
+    );
+  }
 
   return (
-    <section data-clear-confirm-pane aria-labelledby="clear-confirm-title" className="dm-reading-pane dm-harbor-idle">
-      <div className="flex max-w-[600px] flex-col gap-5">
-        <div className="flex flex-col gap-2">
-          <h2 id="clear-confirm-title" className="dm-harbor-idle-title">
-            Archive {conversations}
-          </h2>
-          <p className={bodyText}>They leave the inbox and stay in All mail. Nothing is deleted and nothing is sent to these senders.</p>
-        </div>
-
-        <ul className="dm-harbor-idle-list">
-          <li className="dm-harbor-idle-row">
-            <span className="min-w-0 flex-1 text-[calc(13.5px*var(--font-scale))] leading-relaxed text-[var(--text-primary)]">
-              <strong className="font-semibold">Why these.</strong> {explanation.summary}
-            </span>
-          </li>
+    <section data-clear-confirm-pane aria-labelledby="clear-confirm-title" className="ml-idle">
+      <div className="ml-review">
+        <header>
+          <h2 id="clear-confirm-title" className="ui-heading">Archive {conversationsLabel(count)}</h2>
+          <p>They leave the inbox and stay in All mail. Nothing is deleted and nothing is sent to these senders.</p>
+        </header>
+        <div className="ui-card">
+          {count > 0 && <div className="ui-row"><span><strong>Why these.</strong> {explanation.summary}</span></div>}
           {explanation.reasons.length > 0 && (
-            <li className="dm-harbor-idle-row !items-start" data-clear-reasons>
-              <ul className="flex min-w-0 flex-1 flex-col gap-2">
+            <div className="ui-row" data-clear-reasons>
+              <ul className="ml-reasons">
                 {explanation.reasons.map(item => {
-                  const attr = attributionByKey.get(item.key);
+                  const source = sourceByKey.get(item.key);
                   return (
-                    <li key={item.key} className="flex min-w-0 items-baseline gap-2.5 text-[calc(13px*var(--font-scale))]">
-                      {attr ? (
-                        <DecisionSourceBadge source={attr.source} label={attr.badge} tooltip={attr.tooltip} compact />
-                      ) : null}
-                      <span className="w-[136px] shrink-0 truncate font-semibold text-[var(--text-primary)]">{item.sender}</span>
-                      <span className="min-w-0 flex-1 text-[var(--text-secondary)]">{item.reason}</span>
+                    <li key={item.key}>
+                      <Tag tone={source?.source === 'model' ? 'ai' : 'neutral'} title={source?.tooltip}>{source?.badge === 'Rule' ? 'Rules' : source?.badge}</Tag>
+                      <strong>{item.sender}</strong>
+                      <span>{item.reason}</span>
                     </li>
                   );
                 })}
-                {explanation.more > 0 && (
-                  <li className="text-[calc(12px*var(--font-scale))] text-[var(--text-tertiary)]">
-                    and {explanation.more} more, each checked in the list
-                  </li>
-                )}
+                {explanation.more > 0 && <li className="ui-meta block">and {explanation.more} more, each checked in the list</li>}
               </ul>
-            </li>
+            </div>
           )}
-          <li className="dm-harbor-idle-row">
-            <ShieldCheck aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--accent-solid)]" />
-            <span className={bodyText}>Kept out of this group: anything from a person, security notices, invitations.</span>
-          </li>
-          <li className="dm-harbor-idle-row">
-            <span className={bodyText}>
-              Uncheck a row to keep it.{' '}
-              {hints.moveToSection.keys.length > 0
-                ? <><Kbd>V</Kbd> moves it to another section. The move is remembered for that conversation only.</>
-                : 'Move to another section (row menu) to remember the correction.'}
+          <div className="ui-row">
+            <ShieldCheck aria-hidden="true" />
+            <span>
+              Mail from people, security notices and invitations is never archived this way.
+              {kept > 0 && ` ${conversationsLabel(kept)} here ${kept === 1 ? 'stays' : 'stay'} in the inbox.`}
+              {senders > 0 && ` Mail from ${senders} ${senders === 1 ? 'sender' : 'senders'} you can unsubscribe from is not included.`}
             </span>
-          </li>
-        </ul>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            className="dm-harbor-btn-primary"
-            disabled={count === 0}
-            aria-keyshortcuts={hints.archiveClearSection.aria}
-            onClick={() => void store.runClearGroupAction()}
-          >
-            Archive {count}
-            {hints.archiveClearSection.keys.length > 0 && (
-              <span aria-hidden="true" className="inline-flex items-center gap-0.5 opacity-90">
-                {hints.archiveClearSection.keys.map((key, index) => (
-                  <kbd key={`${key}-${index}`} className="rounded border border-current/40 px-1 font-mono text-[calc(10.5px*var(--font-scale))] font-normal leading-[14px]">
-                    {key}
-                  </kbd>
-                ))}
-              </span>
-            )}
-          </button>
-          {first && (
-            <button
-              type="button"
-              className="dm-harbor-btn-secondary"
-              onClick={() => {
-                store.setWorkspaceView('mail');
-                void store.openThread(first);
-              }}
-            >
-              Open one by one
-            </button>
-          )}
-          <button type="button" className="dm-harbor-btn-secondary" onClick={() => store.toggleSectionGroup('clear', false)}>
-            Collapse
-          </button>
+          </div>
+          <div className="ui-row">
+            <span>Uncheck a row to keep it. {moveKey ? <><Kbd>{moveKey}</Kbd> moves it</> : 'Move to group in its menu moves it'} to another group.</span>
+          </div>
         </div>
-        <p className="text-[calc(12px*var(--font-scale))] text-[var(--text-tertiary)]">
-          {hints.undo.keys.length > 0
-            ? <>One <Kbd>Z</Kbd> brings all {count} back.</>
-            : <>One Undo brings all {count} back.</>}
-        </p>
+        <div className="ml-review-actions">
+          <Button variant="primary" icon={Archive} disabled={count === 0} aria-keyshortcuts={hints.archiveClearSection.aria}
+            title={withKey('Archive', hintLabel(hints.archiveClearSection))} onClick={() => void store.runClearGroupAction()}>Archive {count}</Button>
+          {unsubscribe}
+          {openOne}
+          {collapse}
+        </div>
+        {count > 0 && <p className="ui-meta">One {undoKey ? <Kbd>{undoKey}</Kbd> : 'Undo'} brings {count === 1 ? 'it' : `all ${count}`} back.</p>}
       </div>
     </section>
   );
@@ -285,59 +157,35 @@ export function ClearGroupPane() {
 /** Inbox empty after the first sync: today's work for the active account. */
 export function DoneSummaryPane() {
   const store = useAppStore();
-  const summary = useTodaySummary();
-  const lines = doneSummaryLines(summary);
-  const laterCount = store.mailboxCounts.later || 0;
-  const waitingCount = store.mailboxCounts.waiting || 0;
-  const handledCount = store.handledItems.length;
-  const openMailbox = (view: 'later' | 'waiting') => {
-    store.setWorkspaceView('mail');
-    store.setMailboxView(view);
-  };
-
+  const lines = doneSummaryLines(useTodaySummary());
+  const snoozed = store.mailboxCounts.later || 0;
+  const waiting = store.mailboxCounts.waiting || 0;
+  const handled = store.handledItems.length;
+  const ahead = [
+    snoozed > 0 ? `${conversationsLabel(snoozed)} snoozed` : null,
+    waiting > 0 ? `${waiting} waiting for a reply` : null,
+  ].filter(Boolean).join(' · ');
+  const actions = (snoozed > 0 || waiting > 0 || handled > 0) && <>
+    {snoozed > 0 && <Button icon={Clock} data-open-mailbox="later" onClick={() => goToMailbox(store, 'later')}>Open Snoozed</Button>}
+    {waiting > 0 && <Button icon={Hourglass} data-open-mailbox="waiting" onClick={() => goToMailbox(store, 'waiting')}>Open Waiting</Button>}
+    {handled > 0 && <Button icon={History} data-done-inspect-handled onClick={() => goToPage(store, 'activity')}>Review {handled} archived by rules</Button>}
+  </>;
   return (
-    <section data-done-summary aria-labelledby="done-summary-title" className="dm-reading-pane dm-harbor-idle">
-      <div className="flex max-w-[600px] flex-col gap-5">
-        <div className="flex flex-col gap-2">
-          <HarborWave className="h-5 w-7 text-[var(--accent-solid)]" />
-          <h2 id="done-summary-title" className="dm-harbor-idle-title">
-            {lines.length > 0 ? 'Done today' : 'Inbox is clear'}
-          </h2>
-          {lines.length === 0 ? <p className={bodyText}>Nothing needs you right now.</p> : null}
-        </div>
-        {lines.length > 0 ? (
-          <ul className="dm-harbor-idle-list" aria-label="Today">
-            {lines.map(line => (
-              <li key={line.id} data-done-line={line.id} className="dm-harbor-idle-row">
-                <span className={countClass}>{line.count}</span>
-                <span className="min-w-0 flex-1 text-[calc(13.5px*var(--font-scale))] text-[var(--text-primary)]">{line.text}</span>
-                {line.id === 'unsubscribed' && <span className="text-[calc(12px*var(--font-scale))] text-[var(--text-tertiary)]">cannot be undone</span>}
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        {(laterCount > 0 || waitingCount > 0) && (
-          <p className={bodyText}>
-            {[
-              laterCount > 0 ? `${laterCount} conversation${laterCount === 1 ? ' is' : 's are'} waiting in Later` : null,
-              waitingCount > 0 ? `${waitingCount} sent conversation${waitingCount === 1 ? ' is' : 's are'} waiting for an answer` : null,
-            ].filter(Boolean).join(' and ')}.
-          </p>
-        )}
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button type="button" data-open-mailbox="later" className="dm-harbor-btn-secondary" onClick={() => openMailbox('later')}>Open Later</button>
-          <button type="button" data-open-mailbox="waiting" className="dm-harbor-btn-secondary" onClick={() => openMailbox('waiting')}>Open Waiting</button>
-          {handledCount > 0 && (
-            <button
-              type="button"
-              data-done-inspect-handled
-              className="dm-harbor-btn-secondary"
-              onClick={() => store.toggleHandledExpanded(true)}
-            >
-              <History aria-hidden="true" className="h-4 w-4 text-[var(--accent-solid)]" />
-              Inspect {handledCount} rule {handledCount === 1 ? 'archive' : 'archives'}
-            </button>
+    <section data-done-summary aria-label="Inbox is clear" className="ml-idle">
+      <div className="m-auto flex w-full max-w-[400px] flex-col items-center px-6 py-10">
+        <EmptyState icon={CircleCheck} title="Inbox is clear" className="!p-0">{ahead || 'Nothing needs you right now.'}</EmptyState>
+        <div className="ml-idle-extra w-full">
+          {lines.length > 0 && (
+            <ul className="ui-card ml-done" aria-label="Done today">
+              {lines.map(line => (
+                <li key={line.id} data-done-line={line.id}>
+                  <b>{line.count}</b><span className="ml-grow">{line.text}</span>
+                  {line.id === 'unsubscribed' && <span className="ui-meta">can’t be undone</span>}
+                </li>
+              ))}
+            </ul>
           )}
+          {actions && <div className="ui-empty-actions !mt-1">{actions}</div>}
         </div>
       </div>
     </section>
@@ -347,15 +195,33 @@ export function DoneSummaryPane() {
 /** First sync still running and nothing has arrived yet. */
 export function FetchingInboxPane() {
   return (
-    <section data-fetching-pane aria-labelledby="fetching-title" className="dm-reading-pane dm-harbor-idle">
-      <div className="flex max-w-[600px] flex-col gap-3">
-        <div className="flex items-center gap-2.5 text-[var(--accent-solid)]">
-          <HarborWave className="h-5 w-7" />
-          <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin motion-reduce:animate-none" />
-        </div>
-        <h2 id="fetching-title" className="dm-harbor-idle-title">Getting your inbox</h2>
-        <p className={bodyText}>The first conversations appear as they arrive. You can open and answer them while the rest comes in. Nothing changes in Gmail until you act.</p>
-      </div>
+    <section data-fetching-pane aria-label="Getting your inbox" className="ml-idle">
+      <EmptyState icon={LoaderCircle} title="Getting your inbox" className="ml-spin">
+        The first conversations appear as they arrive. You can open and answer them while the rest comes in. Nothing changes in Gmail until you act.
+      </EmptyState>
+    </section>
+  );
+}
+
+/** No conversation open in any other mailbox. */
+export function MailboxIdlePane() {
+  const store = useAppStore();
+  const view = store.mailboxView;
+  const icon = MAILBOX_ICONS[view];
+  if (view === 'drafts') {
+    return (
+      <section className="ml-idle" aria-label="Drafts">
+        <EmptyState icon={icon} title={store.draftsList.length > 0 ? 'Pick a draft to keep writing' : 'No drafts open'} />
+      </section>
+    );
+  }
+  if (store.mailboxListStatus !== 'ready') return <div className="ml-idle" aria-hidden="true" />;
+  const first = firstListedThread(store.mailboxListItems);
+  return (
+    <section className="ml-idle" aria-label={MAILBOX_VIEW_LABELS[view]}>
+      {first
+        ? <EmptyState icon={icon} title="No conversation open" actions={<Button onClick={() => void store.openThread(first)}>Open first</Button>}>Choose a conversation from the list.</EmptyState>
+        : <EmptyState icon={icon} title={MAILBOX_VIEW_LABELS[view]} />}
     </section>
   );
 }

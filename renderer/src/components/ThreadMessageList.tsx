@@ -1,14 +1,16 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, History } from 'lucide-react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MailMessage } from '../../../shared/types';
+import { EMAIL_BODY_READY_EVENT } from '../lib/emailSearchHighlights';
 import type { ThreadHeaderMessagesStatus } from '../lib/threadHeader';
-import { DeferredMessageCard } from './DeferredMessageCard';
 import {
   EARLIER_MESSAGE_BATCH_SIZE,
   initialCollapsedReadWindowStart,
+  initiallyExpanded,
   initialMessageWindowStart,
   revealEarlierMessageWindowStart,
 } from '../lib/threadMessageWindow';
+import { DeferredMessageCard } from './DeferredMessageCard';
+import type { MessageActions } from './MessageCard';
 import { READER_PANE_ID, useFocusedMessage, useOpenAtNewest, windowStartFor, type SourceFocus } from './reader/source/sourceFocus';
 
 interface ThreadMessageListProps {
@@ -20,38 +22,51 @@ interface ThreadMessageListProps {
   /** A message, or words in it, that someone asked to see. */
   focus?: SourceFocus | null;
   onFocusMissing?: () => void;
-  /** Sentences to mark in one message. */
+  /** Words to mark in one message. */
   marked?: { messageId: string; quotes: readonly string[] } | null;
+  /** Words marked while the pointer rests on what refers to them. */
+  preview?: { messageId: string; quote: string } | null;
   onQuote?: (quote: string) => void;
   onReply?: (message: MailMessage) => void;
+  actions?: MessageActions;
+  automated?: boolean;
+  /** Open at the top, where a summary or overview is shown. */
+  keepTop?: boolean;
+  /** Find in the conversation is active: every rendered message opens. */
+  expandAll?: boolean;
 }
 
 export const ThreadMessageList = memo(function ThreadMessageList({
-  threadKey,
-  messages,
-  status,
-  defaultLoadImages,
-  collapseReadMessages,
-  focus = null,
-  onFocusMissing,
-  marked = null,
-  onQuote,
-  onReply,
+  threadKey, messages, status, defaultLoadImages, collapseReadMessages, focus = null, onFocusMissing,
+  marked = null, preview = null, onQuote, onReply, actions, automated, keepTop = false, expandAll = false,
 }: ThreadMessageListProps) {
   const listRef = useRef<HTMLDivElement>(null);
-  const [visibleStart, setVisibleStart] = useState(() => (
-    collapseReadMessages
-      ? initialCollapsedReadWindowStart(messages)
-      : initialMessageWindowStart(messages.length)
-  ));
+  const initialStart = () => (collapseReadMessages ? initialCollapsedReadWindowStart(messages) : initialMessageWindowStart(messages.length));
+  const [visibleStart, setVisibleStart] = useState(initialStart);
+  const [expanded, setExpanded] = useState(() => initiallyExpanded(messages));
   const [isExpanding, setIsExpanding] = useState(false);
 
   useEffect(() => {
-    setVisibleStart(collapseReadMessages
-      ? initialCollapsedReadWindowStart(messages)
-      : initialMessageWindowStart(messages.length));
+    setVisibleStart(initialStart());
+    setExpanded(initiallyExpanded(messages));
     setIsExpanding(false);
+    // Only a different set of messages resets what is open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages.length, threadKey, collapseReadMessages]);
+
+  const expand = useCallback((id: string) => setExpanded(current => (current.has(id) ? current : new Set(current).add(id))), []);
+  const collapse = useCallback((id: string) => setExpanded(current => {
+    const next = new Set(current);
+    next.delete(id);
+    return next;
+  }), []);
+  const [dismissed, setDismissed] = useState(0);
+  useEffect(() => { if (focus) expand(focus.messageId); }, [expand, focus, messages.length]);
+
+  useEffect(() => {
+    // Find counts matches in what is rendered.
+    if (expandAll) window.dispatchEvent(new Event(EMAIL_BODY_READY_EVENT));
+  }, [expandAll, visibleStart]);
 
   const focusIndex = focus ? messages.findIndex(message => message.id === focus.messageId) : -1;
   // Lowered while rendering, so a reset of the window cannot hide the message that was asked for.
@@ -59,8 +74,10 @@ export const ThreadMessageList = memo(function ThreadMessageList({
   const visibleMessages = useMemo(() => messages.slice(start), [messages, start]);
   const earlierCount = start;
   useFocusedMessage({ focus, ready: status === 'ready', index: focusIndex, list: listRef, onMissing: onFocusMissing });
+  useOpenAtNewest(threadKey, status === 'ready' && messages.length > 0, listRef, focus !== null || keepTop);
 
-  useOpenAtNewest(threadKey, status === 'ready' && messages.length > 0, listRef, focus !== null);
+  const nonce = focus?.nonce ?? 0;
+  const fold = useCallback((id: string) => { setDismissed(nonce); collapse(id); }, [collapse, nonce]);
 
   const revealEarlierMessages = () => {
     const reader = document.getElementById(READER_PANE_ID);
@@ -81,55 +98,51 @@ export const ThreadMessageList = memo(function ThreadMessageList({
 
   if (status === 'loading' || (status !== 'ready' && messages.length === 0)) {
     return (
-      <div aria-busy="true" aria-label="Loading conversation" className="flex flex-col gap-4">
-        {[0, 1, 2].map(index => (
-          <div
-            key={index}
-            className="h-32 animate-pulse rounded-[var(--control-radius)] bg-[var(--hover-row)] motion-reduce:animate-none"
-          />
-        ))}
+      <div aria-busy="true" aria-label="Loading conversation" className="reader-loading">
+        <div><i /><b /></div><b /><b /><b />
       </div>
     );
   }
 
   if (messages.length === 0) {
-    return (
-      <div role="status" className="py-10 text-center text-[var(--text-secondary)]">
-        No cached message content is available for this conversation.
-      </div>
-    );
+    return <div role="status" className="reader-nothing">No cached message content is available for this conversation.</div>;
   }
 
+  const newestId = messages[messages.length - 1].id;
   return (
     <div ref={listRef} className="reader-messages select-text" aria-busy={isExpanding}>
       {earlierCount > 0 && (
-        <button
-          type="button"
-          onClick={revealEarlierMessages}
-          title="Show earlier messages"
-          className="reader-quiet reader-earlier print-hidden"
-        >
-          <History aria-hidden="true" />
-          {isExpanding
-            ? 'Rendering messages…'
-            : earlierCount <= EARLIER_MESSAGE_BATCH_SIZE
-              ? `${earlierCount} earlier ${earlierCount === 1 ? 'message' : 'messages'}`
-              : `Show ${EARLIER_MESSAGE_BATCH_SIZE} more of ${earlierCount} earlier messages`}
-          <ChevronDown aria-hidden="true" />
+        <button type="button" onClick={revealEarlierMessages} title="Show earlier messages" className="reader-earlier print-hidden" data-email-search-skip="">
+          <span aria-hidden="true"><i>{earlierCount}</i></span>
+          {earlierCount <= EARLIER_MESSAGE_BATCH_SIZE
+            ? `Show ${earlierCount} earlier ${earlierCount === 1 ? 'message' : 'messages'}`
+            : `Show ${EARLIER_MESSAGE_BATCH_SIZE} of ${earlierCount} earlier messages`}
         </button>
       )}
-      {visibleMessages.map(message => (
-        <DeferredMessageCard
-          key={message.id}
-          message={message}
-          defaultLoadImages={defaultLoadImages}
-          eager={focus?.messageId === message.id}
-          quotes={marked?.messageId === message.id ? marked.quotes : undefined}
-          currentQuote={focus?.messageId === message.id ? focus.quote : null}
-          onQuote={onQuote}
-          onReply={onReply}
-        />
-      ))}
+      {visibleMessages.map(message => {
+        const focused = focus?.messageId === message.id;
+        const newest = message.id === newestId;
+        const open = newest || expandAll || expanded.has(message.id) || (focused && dismissed !== nonce);
+        return (
+          <DeferredMessageCard
+            key={message.id}
+            message={message}
+            defaultLoadImages={defaultLoadImages}
+            eager={focused || expandAll}
+            flash={focused && !focus.quote ? focus.nonce : undefined}
+            collapsed={!open}
+            onExpand={expand}
+            onCollapse={newest || expandAll ? undefined : fold}
+            newest={newest}
+            automated={automated}
+            quotes={marked?.messageId === message.id ? marked.quotes : undefined}
+            currentQuote={preview?.messageId === message.id ? preview.quote : focused ? focus.quote : null}
+            onQuote={onQuote}
+            onReply={onReply}
+            actions={actions}
+          />
+        );
+      })}
     </div>
   );
 });

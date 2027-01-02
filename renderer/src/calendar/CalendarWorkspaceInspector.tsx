@@ -1,57 +1,44 @@
-import { useId, useState, type ReactNode } from 'react';
-import { CalendarClock, Clock, Download, ExternalLink, MailPlus, MapPin, Repeat, Route, Users, Video, X } from 'lucide-react';
+import { useId, useRef, useState, type ReactNode } from 'react';
+import { Calendar, Clock, Copy, Download, ExternalLink, MapPin, Pencil, Repeat, Route, TextAlignStart, Trash2, Users, Video, type LucideIcon } from 'lucide-react';
 import type { CalendarAttendeeResponse, CalendarEvent, CalendarEventCreateInput, CalendarEventUpdateInput, CalendarInvite, CalendarListEntry, CalendarMutationScope, CalendarSettings, MailThread } from '../../../shared/types';
 import { CALENDAR_DELETE_SCOPE_OPTIONS, calendarDeleteButtonLabel } from '../../../shared/calendarDeleteCopy';
 import { useAppStore } from '../stores/AppStore';
+import { Banner, Button, buttonClass, Dialog, IconButton, Tag } from '../components/ui';
 import { CalendarEventParticipants } from './CalendarEventParticipants';
 import { CalendarRsvpActions } from './CalendarRsvpActions';
 import { CalendarRelatedMail } from './CalendarRelatedMail';
 import { CalendarEventEditor } from './CalendarEventEditor';
 import { calendarEventTimeZoneNote, calendarEventWhenLabel } from './calendarDateLabels';
 import { calendarEventColor } from './calendarEventColors';
-import {
-  CAL_ACCENT_BUTTON,
-  CAL_BUTTON,
-  CAL_DANGER_BUTTON,
-  CAL_DANGER_FILL_BUTTON,
-  CAL_FIELD_LABEL,
-  CAL_FOCUS,
-  CAL_LINK,
-  CAL_PRIMARY_BUTTON,
-  CAL_SELECT,
-  CAL_SMALL_ICON_BUTTON,
-} from './calendarUi';
+import { calendarOtherParticipants } from './calendarParticipants';
+import { eventColorStyle } from './CalendarEventChip';
+import type { CalendarDraftPreview } from './CalendarTimeGrid';
+import { CalendarPanelHeader } from './calendarUi';
 
-const UI_TEXT = 'text-[calc(13px*var(--font-scale))]';
-const READING_TEXT = 'text-[calc(14px*var(--font-scale))] leading-[1.55]';
-const META_TEXT = 'text-[calc(12px*var(--font-scale))]';
-const ACTION_ROW = `flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-[var(--row-radius)] px-2 py-1.5 text-left ${UI_TEXT} font-medium text-[var(--cal-accent-text)] transition-colors hover:bg-[var(--hover-row)] ${CAL_FOCUS}`;
-
-function PanelHeader({ id, title, onClose, children }: { id: string; title: string; onClose: () => void; children?: ReactNode }) {
+function DetailRow({ icon: Icon, action, children }: { icon: LucideIcon; action?: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex shrink-0 items-start justify-between gap-2.5 border-b border-[var(--border)] bg-[var(--panel-bg)] px-4 py-3.5">
-      <div className="min-w-0 flex-1">
-        <h2 id={id} className="dm-calendar-title break-words text-[calc(19px*var(--font-scale))] font-semibold leading-[1.22] text-[var(--text-primary)]">{title}</h2>
-        {children}
-      </div>
-      <button type="button" onClick={onClose} title="Close" aria-label="Close" className={`${CAL_SMALL_ICON_BUTTON} -mr-1 mt-0.5`}>
-        <X aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
-      </button>
-    </div>
-  );
-}
-
-function DetailRow({ icon, children }: { icon: ReactNode; children: ReactNode }) {
-  return (
-    <div className={`flex min-w-0 items-start gap-2.5 ${UI_TEXT} text-[var(--text-primary)]`}>
-      <span aria-hidden="true" className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center text-[var(--text-secondary)]">{icon}</span>
-      <div className="min-w-0 flex-1">{children}</div>
+    <div className="cal-detail" data-action={action ? 'true' : undefined}>
+      <Icon aria-hidden="true" />
+      <div>{children}</div>
+      {action}
     </div>
   );
 }
 
 function isWebLink(value: string): boolean {
   return /^https?:\/\/\S+$/i.test(value.trim());
+}
+
+function conferenceName(url: string): string {
+  try {
+    const host = new URL(url).hostname;
+    if (host === 'meet.google.com') return 'Google Meet';
+    if (host === 'zoom.us' || host.endsWith('.zoom.us')) return 'Zoom';
+    if (host.endsWith('teams.microsoft.com') || host === 'teams.live.com') return 'Microsoft Teams';
+    return host;
+  } catch {
+    return 'Video call';
+  }
 }
 
 interface CalendarImportPreviewProps {
@@ -69,43 +56,70 @@ export function CalendarImportPreview({ preview, calendarId, calendars, isSaving
   const writable = calendars.filter(calendar => calendar.accessRole === 'owner' || calendar.accessRole === 'writer');
   const guests = preview.invite.attendees.length;
   return (
-    <section className="flex h-full min-h-0 flex-col bg-[var(--panel-bg)]" aria-labelledby={`${id}-title`}>
-      <PanelHeader id={`${id}-title`} title={preview.invite.summary || '(no title)'} onClose={onClose}>
-        <p className={`${META_TEXT} mt-1 text-[var(--text-secondary)]`}>Import from {preview.filename}</p>
-      </PanelHeader>
-      <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-4 py-4">
-        <DetailRow icon={<CalendarClock className="h-4 w-4" strokeWidth={1.75} />}>
-          <span className="font-medium tabular-nums">{calendarEventWhenLabel(preview.invite)}</span>
-        </DetailRow>
-        {preview.invite.location && (
-          <DetailRow icon={<MapPin className="h-4 w-4" strokeWidth={1.75} />}>
-            <span className="break-words">{preview.invite.location}</span>
-          </DetailRow>
-        )}
-        {guests > 0 && (
-          <DetailRow icon={<Users className="h-4 w-4" strokeWidth={1.75} />}>
-            <span className="text-[var(--text-secondary)]">{guests} {guests === 1 ? 'guest' : 'guests'}</span>
-          </DetailRow>
-        )}
-        {preview.invite.description && (
-          <div className="border-t border-[var(--border)] pt-3">
-            <h3 className={`${UI_TEXT} mb-1.5 font-semibold text-[var(--text-primary)]`}>Notes</h3>
-            <p className={`${READING_TEXT} max-h-44 overflow-y-auto whitespace-pre-wrap break-words select-text text-[var(--text-primary)]`}>{preview.invite.description}</p>
+    <section className="cal-panel" aria-label="Import event">
+      <CalendarPanelHeader title="Import event" onClose={onClose} />
+      <div className="cal-panel-body">
+        <div className="cal-event-title mt-2">
+          <div>
+            <h2 id={`${id}-title`} className="ui-display">{preview.invite.summary || '(No title)'}</h2>
+            <p>{calendarEventWhenLabel(preview.invite)}</p>
+            <p className="ui-meta">Import from {preview.filename}</p>
           </div>
+        </div>
+        {preview.invite.location && <DetailRow icon={MapPin}>{preview.invite.location}</DetailRow>}
+        {guests > 0 && <DetailRow icon={Users}>{guests} {guests === 1 ? 'guest' : 'guests'}</DetailRow>}
+        {preview.invite.description && (
+          <DetailRow icon={TextAlignStart}><p className="cal-notes max-h-44 overflow-y-auto">{preview.invite.description}</p></DetailRow>
         )}
-        <label className="flex flex-col gap-1.5 border-t border-[var(--border)] pt-3">
-          <span className={CAL_FIELD_LABEL}>Add to calendar</span>
-          <select value={calendarId} onChange={event => onChangeCalendar(event.target.value)} className={`${CAL_SELECT} w-full`}>
+        <label className="cal-field cal-section">
+          <span className="cal-field-label">Add to calendar</span>
+          <select value={calendarId} onChange={event => onChangeCalendar(event.target.value)} className="ui-input">
             {writable.map(calendar => <option key={calendar.id} value={calendar.id}>{calendar.summary}</option>)}
           </select>
         </label>
-        <p className={`${META_TEXT} text-[var(--text-secondary)]`}>Nothing is added until you press Import. Guests are not emailed.</p>
+        <p className="ui-meta mt-2">
+          {writable.length === 0 ? 'No calendar you can add events to is connected.' : 'Nothing is added until you press Import. Guests are not emailed.'}
+        </p>
       </div>
-      <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--border)] bg-[var(--panel-bg)] px-4 py-3">
-        <button type="button" onClick={onClose} className={CAL_BUTTON}>Cancel</button>
-        <button type="button" disabled={isSaving || writable.length === 0} onClick={onConfirm} className={CAL_PRIMARY_BUTTON}>{isSaving ? 'Importing…' : 'Import'}</button>
+      <div className="cal-panel-foot">
+        <Button variant="ghost" onClick={onClose}>Cancel</Button>
+        <Button variant="primary" disabled={isSaving || writable.length === 0} onClick={onConfirm}>{isSaving ? 'Importing…' : 'Import'}</Button>
       </div>
     </section>
+  );
+}
+
+export function CalendarDeleteDialog({ event, isDeleting, onCancel, onDelete }: {
+  event: CalendarEvent; isDeleting: boolean; onCancel: () => void; onDelete: (scope: CalendarMutationScope) => void;
+}) {
+  const name = useId();
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const [deleteScope, setDeleteScope] = useState<CalendarMutationScope>('single');
+  const recurring = Boolean(event.recurringEventId);
+  const close = () => { if (!isDeleting) onCancel(); };
+  return (
+    <Dialog title={recurring ? 'Delete repeating event?' : 'Delete event?'} onClose={close} initialFocus={cancelRef} width={420}
+      footer={<>
+        <Button ref={cancelRef} variant="ghost" onClick={close} disabled={isDeleting}>Cancel</Button>
+        <Button variant="dangerSolid" onClick={() => onDelete(deleteScope)} disabled={isDeleting}>
+          {calendarDeleteButtonLabel(recurring, deleteScope, isDeleting ? 'deleting' : 'confirm')}
+        </Button>
+      </>}>
+      <p>
+        <strong className="font-semibold">{event.summary || '(No title)'}</strong> will be removed from your calendar.
+        {calendarOtherParticipants(event).length > 0 && event.attendees.length > 0 ? ' Guests will be told.' : ''}
+      </p>
+      {recurring && (
+        <div className="ui-card cal-choices" role="radiogroup" aria-label="Which events to delete">
+          {CALENDAR_DELETE_SCOPE_OPTIONS.map(option => (
+            <label key={option.value}>
+              <input type="radio" name={name} checked={deleteScope === option.value} onChange={() => setDeleteScope(option.value)} />
+              {option.label}
+            </label>
+          ))}
+        </div>
+      )}
+    </Dialog>
   );
 }
 
@@ -147,129 +161,72 @@ export function CalendarEventDetails({
 }: CalendarEventDetailsProps) {
   const id = useId();
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [deleteScope, setDeleteScope] = useState<CalendarMutationScope>('single');
   const recurring = Boolean(event.recurringEventId);
   const timeZoneNote = calendarEventTimeZoneNote(event);
-  const color = calendarEventColor(event, calendar);
   const location = event.location?.trim() || '';
+  const notes = event.description?.trim();
+  const canEmail = event.attendees.some(attendee => attendee.email.toLowerCase() !== event.accountId.toLowerCase());
 
   return (
-    <section className="flex h-full min-h-0 flex-col bg-[var(--panel-bg)]" aria-labelledby={`${id}-title`}>
-      <PanelHeader id={`${id}-title`} title={event.summary || '(no title)'} onClose={onClose}>
-        <p className={`${META_TEXT} mt-1.5 flex min-w-0 items-center gap-1.5 text-[var(--text-secondary)]`}>
-          <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ backgroundColor: color }} />
-          <span className="min-w-0 truncate" title={`${calendar?.summary || 'Calendar'} · ${event.accountId}`}>
-            {calendar?.summary ? `${calendar.summary} · ` : ''}{event.accountId}
-          </span>
-          {!writable && (
-            <span className="shrink-0 rounded-[4px] border border-[var(--border)] bg-[var(--rail-bg)] px-1.5 py-0.5 text-[calc(11px*var(--font-scale))] font-medium text-[var(--text-secondary)]">
-              View only
-            </span>
-          )}
-        </p>
-      </PanelHeader>
+    <section className="cal-panel" aria-labelledby={`${id}-title`}>
+      <CalendarPanelHeader onClose={onClose}>
+        {writable && <IconButton icon={Pencil} label="Edit" title="Edit event" onClick={onEdit} />}
+        <IconButton icon={Copy} label="Duplicate" title={writable ? 'Duplicate event' : 'Copy this event to one of your calendars'} onClick={onDuplicate} />
+        {writable && <IconButton icon={Trash2} label="Delete" title="Delete event" onClick={() => setConfirmDelete(true)} />}
+      </CalendarPanelHeader>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-4 py-4">
-        <DetailRow icon={<CalendarClock className="h-4 w-4" strokeWidth={1.75} />}>
-          <div className="font-medium tabular-nums">{calendarEventWhenLabel(event)}</div>
-          {timeZoneNote && <div className={`${META_TEXT} mt-0.5 tabular-nums text-[var(--text-secondary)]`}>{timeZoneNote}</div>}
-        </DetailRow>
-        {recurring && (
-          <DetailRow icon={<Repeat className="h-4 w-4" strokeWidth={1.75} />}>
-            <span>Repeats</span>
-          </DetailRow>
-        )}
-        {location && (
-          <DetailRow icon={<MapPin className="h-4 w-4" strokeWidth={1.75} />}>
-            {isWebLink(location)
-              ? <a href={location} target="_blank" rel="noreferrer" className={`${CAL_LINK} min-h-0 break-all`}>{location}</a>
-              : <span className="break-words select-text">{location}</span>}
-          </DetailRow>
-        )}
-        {event.conferenceUrl && (
-          <a href={event.conferenceUrl} target="_blank" rel="noreferrer" className={`${CAL_ACCENT_BUTTON} self-start`}>
-            <Video aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
-            Join video call
-          </a>
-        )}
-        {event.status === 'pending' && (
-          <p className={`dm-calendar-callout-warn flex items-center gap-2 px-2.5 py-2 ${META_TEXT} text-[var(--warning-solid)]`}>
-            <Clock aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-            Saved here; waiting to reach Google Calendar.
-          </p>
-        )}
-
-        {event.selfResponseStatus && (
-          <div className="border-t border-[var(--border)] pt-3">
-            <CalendarRsvpActions currentStatus={event.selfResponseStatus} disabled={isResponding} onRespond={onRespond} />
+      <div className="cal-panel-body">
+        <div className="cal-event-title">
+          <i aria-hidden="true" style={eventColorStyle(calendarEventColor(event, calendar))} />
+          <div>
+            <h2 id={`${id}-title`} className="ui-display">{event.summary || '(No title)'}</h2>
+            <p>{calendarEventWhenLabel(event)}</p>
+            {timeZoneNote && <p className="ui-meta">{timeZoneNote}</p>}
+            {event.transparency === 'transparent' && <p className="ui-meta">Shown as free</p>}
           </div>
-        )}
-
-        <div className="border-t border-[var(--border)] pt-3">
-          <CalendarEventParticipants event={event} />
         </div>
 
-        {event.description?.trim() && (
-          <section aria-labelledby={`${id}-notes`} className="border-t border-[var(--border)] pt-3">
-            <h3 id={`${id}-notes`} className={`${UI_TEXT} mb-1.5 font-semibold text-[var(--text-primary)]`}>Notes</h3>
-            <p className={`${READING_TEXT} whitespace-pre-wrap break-words select-text text-[var(--text-primary)]`}>{event.description}</p>
-          </section>
-        )}
+        {event.status === 'pending' && <Banner tone="warning" icon={Clock}>Saved here; waiting to reach Google Calendar.</Banner>}
 
+        {event.conferenceUrl && (
+          <DetailRow icon={Video} action={
+            <a href={event.conferenceUrl} target="_blank" rel="noreferrer" className={buttonClass('primary', 'sm')} aria-label="Join video call" title={event.conferenceUrl}>Join</a>
+          }>{conferenceName(event.conferenceUrl)}</DetailRow>
+        )}
+        {location && (
+          <DetailRow icon={MapPin}>
+            {isWebLink(location)
+              ? <a href={location} target="_blank" rel="noreferrer" className="ui-link">{location}</a>
+              : <span className="cal-selectable">{location}</span>}
+          </DetailRow>
+        )}
+        <DetailRow icon={Calendar}>
+          <span title={`${calendar?.summary || 'Calendar'} · ${event.accountId}`}>{calendar?.summary || event.accountId}</span>
+          {!writable && <Tag>View only</Tag>}
+          {calendar?.summary && calendar.summary !== event.accountId && <span className="ui-meta block truncate">{event.accountId}</span>}
+        </DetailRow>
+        {recurring && <DetailRow icon={Repeat}>Repeats</DetailRow>}
+        {notes && <DetailRow icon={TextAlignStart}><p className="cal-notes">{notes}</p></DetailRow>}
+
+        {event.selfResponseStatus && <CalendarRsvpActions currentStatus={event.selfResponseStatus} disabled={isResponding} onRespond={onRespond} />}
+
+        <CalendarEventParticipants event={event} onEmailAll={canEmail ? onDraftFollowUp : undefined} />
         <CalendarRelatedMail event={event} threads={threads} onOpen={onOpenThread} />
 
-        <div className="flex flex-col gap-0.5 border-t border-[var(--border)] pt-2.5">
-          {event.attendees.length > 0 && (
-            <button type="button" onClick={onDraftFollowUp} className={ACTION_ROW}>
-              <MailPlus aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-              Write a follow-up
-            </button>
-          )}
+        <div className="cal-actions">
           {writable && !event.isAllDay && travelTimeMinutes > 0 && (
-            <button type="button" onClick={onAddTravel} className={ACTION_ROW}>
-              <Route aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-              Block {travelTimeMinutes} min of travel before
-            </button>
+            <Button variant="ghost" size="sm" icon={Route} onClick={onAddTravel}>Block {travelTimeMinutes} min of travel before</Button>
           )}
-          <button type="button" onClick={() => void window.electronAPI.exportCalendarEventIcs(event)} className={ACTION_ROW}>
-            <Download aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-            Save as .ics file
-          </button>
+          <Button variant="ghost" size="sm" icon={Download} onClick={() => void window.electronAPI.exportCalendarEventIcs(event)}>Save as .ics file</Button>
           {event.htmlLink && (
-            <a href={event.htmlLink} target="_blank" rel="noreferrer" className={ACTION_ROW}>
-              <ExternalLink aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-              Open in Google Calendar
+            <a href={event.htmlLink} target="_blank" rel="noreferrer" className={buttonClass('ghost', 'sm')}>
+              <ExternalLink aria-hidden="true" />Open in Google Calendar
             </a>
           )}
         </div>
       </div>
 
-      <div className="shrink-0 border-t border-[var(--border)] bg-[var(--panel-bg)] px-4 py-3">
-        {confirmDelete ? (
-          <div className="dm-calendar-callout-danger flex flex-col gap-2.5 p-3" role="group" aria-label="Delete event">
-            <p className={`${UI_TEXT} font-medium text-[var(--text-primary)]`}>
-              Delete this event?{event.attendees.length > 0 ? ' Guests will be told.' : ''}
-            </p>
-            {recurring && (
-              <select value={deleteScope} onChange={change => setDeleteScope(change.target.value as CalendarMutationScope)} aria-label="Which events to delete" className={`${CAL_SELECT} w-full`}>
-                {CALENDAR_DELETE_SCOPE_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-              </select>
-            )}
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setConfirmDelete(false)} disabled={isDeleting} className={CAL_BUTTON}>Cancel</button>
-              <button type="button" onClick={() => onDelete(deleteScope)} disabled={isDeleting} autoFocus className={CAL_DANGER_FILL_BUTTON}>
-                {calendarDeleteButtonLabel(recurring, deleteScope, isDeleting ? 'deleting' : 'confirm')}
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="flex items-center gap-2">
-            {writable && <button type="button" onClick={onEdit} className={CAL_BUTTON}>Edit</button>}
-            <button type="button" onClick={onDuplicate} title={writable ? 'Make a copy of this event' : 'Copy this event to one of your calendars'} className={CAL_BUTTON}>Duplicate</button>
-            {writable && <button type="button" onClick={() => setConfirmDelete(true)} className={`${CAL_DANGER_BUTTON} ml-auto`}>Delete</button>}
-          </div>
-        )}
-      </div>
+      {confirmDelete && <CalendarDeleteDialog event={event} isDeleting={isDeleting} onCancel={() => setConfirmDelete(false)} onDelete={onDelete} />}
     </section>
   );
 }
@@ -286,6 +243,7 @@ interface CalendarWorkspaceEventFormProps {
   onClose: () => void;
   onSubmit: (input: CalendarEventCreateInput | CalendarEventUpdateInput, accountId: string) => Promise<void>;
   onSaveTemplate: (template: Omit<CalendarSettings['eventTemplates'][number], 'id'>) => void;
+  onPreview?: (preview: CalendarDraftPreview | null) => void;
 }
 
 export function CalendarWorkspaceEventForm({
@@ -300,6 +258,7 @@ export function CalendarWorkspaceEventForm({
   onClose,
   onSubmit,
   onSaveTemplate,
+  onPreview,
 }: CalendarWorkspaceEventFormProps) {
   const store = useAppStore();
   const settings = store.settings.calendar;
@@ -319,6 +278,7 @@ export function CalendarWorkspaceEventForm({
     defaultAccountId={event?.accountId || defaultAccountId}
     eventTemplates={settings.eventTemplates}
     onSaveTemplate={onSaveTemplate}
+    onPreview={mode === 'create' ? onPreview : undefined}
     initialTitle={draftSeed?.summary}
     initialAttendees={draftSeed?.attendees}
     sourceMessageId={draftSeed?.sourceMessageId}

@@ -22,11 +22,14 @@ interface AskScope {
   accounts: readonly Account[];
   activeAccount: Account | null;
   openedThread: Pick<MailThread, 'id' | 'accountId'> | null;
+  /** The conversation questions are about. When given (the store gives it), it wins over `openedThread`. */
+  askThread?: Pick<MailThread, 'id' | 'accountId'> | null;
 }
 
-export function resolveAskAccess({ settings, accounts, activeAccount, openedThread }: AskScope): AskAccess {
-  const scope = openedThread
-    ? [openedThread.accountId]
+export function resolveAskAccess({ settings, accounts, activeAccount, openedThread, askThread }: AskScope): AskAccess {
+  const thread = askThread === undefined ? openedThread : askThread;
+  const scope = thread
+    ? [thread.accountId]
     : (activeAccount?.id === 'unified' ? accounts.map(account => account.email) : [activeAccount?.email ?? '']);
   const known = scope.filter(Boolean);
   const allows = (accountId: string) => resolveAccountSetting(settings, accountId, 'modelMayReadMail').value;
@@ -35,6 +38,47 @@ export function resolveAskAccess({ settings, accounts, activeAccount, openedThre
   const status = known.length === 0 ? 'noAccount'
     : accountIds.length === 0 ? 'off' : 'ready';
   return { status, accountIds, blocked };
+}
+
+// --- Chosen scope ----------------------------------------------------------------
+
+export type AskScopeKind = 'thread' | 'mailbox';
+
+/** What the person chose for one open conversation. Any other conversation starts with its own scope. */
+export interface AskScopeChoice { threadKey: string; scope: AskScopeKind }
+
+export function askThreadKey(thread: Pick<MailThread, 'id' | 'accountId'>): string {
+  return JSON.stringify([thread.accountId, thread.id]);
+}
+
+/** The conversation that can be asked about: only one that is on screen, so never behind Calendar or a page. */
+export function askableThread<T>(openedThread: T | null, mailVisible: boolean): T | null {
+  return mailVisible ? openedThread : null;
+}
+
+export function resolveAskScope(thread: Pick<MailThread, 'id' | 'accountId'> | null, choice: AskScopeChoice | null): AskScopeKind {
+  if (!thread) return 'mailbox';
+  return choice && choice.threadKey === askThreadKey(thread) ? choice.scope : 'thread';
+}
+
+/**
+ * A saved chat may be reopened only in the scope it was made in, because its
+ * text goes to the model again with the next question. A mailbox chat made
+ * over several accounts does not record which ones, so it stays closed while
+ * any account in scope is blocked.
+ */
+export function savedChatFitsScope(
+  chat: Pick<AIConversation, 'accountId' | 'threadId'>,
+  thread: Pick<MailThread, 'id' | 'accountId'> | null,
+  access: AskAccess,
+): boolean {
+  if (access.status !== 'ready' || !chat.accountId || !access.accountIds.includes(chat.accountId)) return false;
+  if (thread) return chat.threadId === thread.id && chat.accountId === thread.accountId;
+  return !chat.threadId && access.blocked.length === 0;
+}
+
+export function savedChatSourcesAllowed(messages: readonly AIChatMessage[], access: AskAccess): boolean {
+  return messages.every(message => (message.sources ?? []).every(source => access.accountIds.includes(source.accountId)));
 }
 
 /** An answer belongs to one workspace scope, one conversation (or the mailbox) and one set of permissions. */
@@ -124,7 +168,7 @@ export function answerNote(message: AIChatMessage | undefined): AnswerNote | nul
 
 let listener: ((question: string) => void) | null = null;
 
-/** Closes the open conversation first, so the question is about the mailbox and not about that conversation. */
+/** Switches Ask Dumka to all mail first, so the question is about the mailbox and not about the open conversation. */
 export function askAboutMailbox(question: string): void {
   listener?.(question);
 }

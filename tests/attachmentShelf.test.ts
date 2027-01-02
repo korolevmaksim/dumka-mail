@@ -4,7 +4,7 @@ import { listShelfFiles, readShelfFile, SHELF_ROWS_SQL } from '../main/attachmen
 import { runMigrations } from '../main/migrations';
 import { loadShelf, type ShelfSource } from '../renderer/src/components/files/loadShelf';
 import { registerMessageReader, requestMessageJump } from '../renderer/src/lib/messageJump';
-import { SHELF_FILE_LIMIT, SHELF_THREAD_BATCH, type ShelfRequest } from '../shared/attachmentShelf';
+import { SHELF_BROWSER_LIMIT, SHELF_FILE_LIMIT, SHELF_THREAD_BATCH, type ShelfRequest } from '../shared/attachmentShelf';
 import type { AttachmentMetadata, MailThread } from '../shared/types';
 
 const work = 'work@example.com';
@@ -100,6 +100,31 @@ describe('recent files in the published mailbox', () => {
     for (const change of [{ id: 'x' }, { index: 8 }, { accountId: home }, { threadId: 'x' }, { messageId: 'x' }]) {
       expect(readShelfFile(db, { ...files[0], ...change })).toBeNull();
     }
+  });
+
+  it('leaves out calendar invitations and signature images', async () => {
+    const png = { ...file, mimeType: 'image/png', filename: 'beach.png', sizeBytes: 400_000 };
+    save('a', { parts: [
+      { ...file, filename: 'invite.ics', mimeType: 'text/calendar' },
+      { ...file, filename: 'meeting', mimeType: 'text/calendar; method=REQUEST' },
+      { ...file, filename: 'EVENT.ICS', mimeType: 'application/octet-stream' },
+      { ...png, filename: 'image001.png', sizeBytes: 30_000 },
+      { ...png, filename: 'team.png', sizeBytes: 4_000, isInline: true, contentId: 'sig' },
+      { ...png, filename: 'banner.png', isInline: true, contentId: 'Hero@x' },
+      { ...png, isInline: true, contentId: 'f_abc' },
+      file,
+    ] });
+    db.prepare('UPDATE messages SET body_html = ?').run('<img src="cid:hero@x">');
+    expect((await load(scope())).map(item => [item.filename, item.index])).toEqual([['beach.png', 6], ['report.pdf', 7]]);
+  });
+
+  it('collects more files for the browser, within a fixed bound', async () => {
+    const rows = Array.from({ length: 300 }, (_, i) =>
+      thread(work, String(i), new Date(Date.parse(date) - i * 60_000).toISOString()));
+    rows.forEach(({ id, lastMessageAt }) => save(id, { conversation: id, received: lastMessageAt }));
+    const files = await loadShelf(scope('', rows), read, new AbortController().signal, 100_000);
+    expect(files).toHaveLength(SHELF_BROWSER_LIMIT + 1);
+    expect(files.at(-1)?.messageId).toBe(String(SHELF_BROWSER_LIMIT));
   });
 
   it('uses indexed pages with tie-breaking across a long thread, never reading mail bodies', async () => {

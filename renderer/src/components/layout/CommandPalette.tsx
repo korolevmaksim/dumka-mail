@@ -1,16 +1,13 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import {
-  Archive, ArrowRight, CalendarDays, CalendarPlus, Clock, Command, ContactRound, CornerDownLeft, CornerUpLeft, Keyboard, Mail, MailOpen,
-  Navigation, OctagonAlert, PenLine, RefreshCw, Search, Settings2, Sparkles, SunMoon, Tag, Trash2, Undo2, VolumeX,
-  type LucideIcon,
-} from 'lucide-react';
+import { Search } from 'lucide-react';
 import { useAppStore } from '../../stores/AppStore';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
-import { MAILBOX_VIEW_ORDER } from '../../../../shared/mailboxNavigation';
 import { DEFAULT_COMMAND_GROUP_ORDER, groupRankedCommands, rankCommands } from '../../../../shared/commandPalette';
-import { MAILBOX_ICONS } from '../mailbox/mailboxIcons';
+import { Kbd } from '../ui';
 import { buildPaletteCommands, paletteTarget, type PaletteCommandWithAction, type PaletteHandlers } from './commands/paletteCommands';
+import { isAICommand, paletteIcon } from './commands/paletteIcons';
+import { withPaletteSearch } from './commands/paletteSearch';
 import './commands/commands.css';
 
 export type { PaletteCommandWithAction } from './commands/paletteCommands';
@@ -22,18 +19,7 @@ interface CommandPaletteProps extends PaletteHandlers {
   extraCommands?: readonly PaletteCommandWithAction[];
 }
 
-const ICONS: Record<string, LucideIcon> = {
-  ...Object.fromEntries(MAILBOX_VIEW_ORDER.map(view => [`open-mailbox-${view}`, MAILBOX_ICONS[view]])),
-  'open-calendar': CalendarDays, 'search-mail': Search,
-  'mark-done': Archive, 'archive-clear-section': Archive, 'mark-read': MailOpen, 'mark-unread': Mail, 'move-trash': Trash2,
-  'move-spam': OctagonAlert, 'ignore-thread': VolumeX, 'set-reminder': Clock, 'remind-later-section': Clock, 'move-to-section': Tag,
-  'accept-invitation': CalendarDays, 'decline-invitation': CalendarDays, 'undo-last-action': Undo2,
-  reply: CornerUpLeft, 'create-calendar-event-from-thread': CalendarPlus,
-  'open-contacts': ContactRound, 'open-labels': Tag, 'keyboard-shortcuts': Keyboard, 'toggle-theme': SunMoon,
-  navigation: Navigation, mail: Mail, compose: PenLine, ai: Sparkles, sync: RefreshCw, settings: Settings2,
-};
-
-const optionId = (commandId: string) => `palette-option-${commandId}`;
+const optionId = (commandId: string) => `palette-option-${commandId.replace(/\s+/g, '-')}`;
 
 export function CommandPalette({ isOpen, ...props }: CommandPaletteProps) {
   return isOpen ? <OpenPalette {...props} /> : null;
@@ -43,20 +29,22 @@ function OpenPalette({ onClose, extraCommands = [], ...handlers }: Omit<CommandP
   const store = useAppStore();
   const [query, setQuery] = useState('');
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [group, setGroup] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const activeRowRef = useRef<HTMLButtonElement>(null);
   useEscapeLayer(true, onClose);
   useDialogFocus(dialogRef, inputRef, onClose);
 
-  const ranked = rankCommands(query, [...buildPaletteCommands(store, handlers), ...extraCommands]);
-  const sections = groupRankedCommands(ranked, query.trim() ? undefined : DEFAULT_COMMAND_GROUP_ORDER);
-  const shown = group ? sections.filter(section => section.group === group) : sections;
-  // Visual / keyboard order follows grouped sections so ↑↓ matches the list.
-  const ordered = shown.flatMap(section => section.commands);
-  const active = ordered.find(command => command.id === activeId) ?? ordered[0];
   const target = paletteTarget(store);
+  const searching = Boolean(query.trim());
+  const commands = [...buildPaletteCommands(store, handlers), ...extraCommands];
+  const ranked = searching
+    ? withPaletteSearch(store, query, rankCommands(query, commands))
+    : rankCommands('', commands.filter(command => !command.searchOnly));
+  const sections = groupRankedCommands(ranked, searching ? undefined : DEFAULT_COMMAND_GROUP_ORDER);
+  // Visual / keyboard order follows grouped sections so ↑↓ matches the list.
+  const ordered = sections.flatMap(section => section.commands);
+  const active = ordered.find(command => command.id === activeId) ?? ordered[0];
 
   useEffect(() => {
     activeRowRef.current?.scrollIntoView({ block: 'nearest' });
@@ -68,12 +56,6 @@ function OpenPalette({ onClose, extraCommands = [], ...handlers }: Omit<CommandP
     // After the palette has closed and given the focus back, so whatever the
     // command opens (an editor, a menu, Ask Dumka) keeps the focus it takes.
     window.setTimeout(command.action, 0);
-  };
-
-  const pickGroup = (next: string | null) => {
-    setGroup(next);
-    setActiveId(null);
-    inputRef.current?.focus();
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -93,7 +75,7 @@ function OpenPalette({ onClose, extraCommands = [], ...handlers }: Omit<CommandP
       setActiveId(ordered[(ordered.indexOf(active) + step + ordered.length) % ordered.length].id);
       return;
     }
-    // Enter on Esc or a group presses that button.
+    // Enter on Esc presses that button.
     if (event.key === 'Enter' && event.target === inputRef.current) {
       event.preventDefault();
       if (!event.repeat && !event.metaKey && !event.ctrlKey) run(active);
@@ -101,13 +83,13 @@ function OpenPalette({ onClose, extraCommands = [], ...handlers }: Omit<CommandP
   };
 
   return (
-    <div className="palette-shade absolute inset-0 z-[60] flex items-start justify-center bg-black/40 select-none" onClick={onClose}>
+    <div className="ui-scrim palette-scrim" onClick={onClose}>
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="Command palette"
-        className="dm-overlay palette"
+        className="ui-dialog palette"
         onClick={event => event.stopPropagation()}
         onKeyDown={handleKeyDown}
       >
@@ -117,72 +99,61 @@ function OpenPalette({ onClose, extraCommands = [], ...handlers }: Omit<CommandP
             ref={inputRef}
             type="text"
             role="combobox"
-            aria-label="Find an action or destination"
+            aria-label="Type a command or search"
             aria-expanded="true"
             aria-autocomplete="list"
             aria-controls="command-palette-results"
             aria-activedescendant={active ? optionId(active.id) : undefined}
-            placeholder="Find an action or destination"
+            placeholder="Type a command or search…"
+            autoComplete="off"
+            spellCheck={false}
             value={query}
             onChange={event => {
               setQuery(event.target.value);
-              setGroup(null);
               setActiveId(null);
             }}
           />
-          <button type="button" aria-label="Close the command palette" onClick={onClose}>Esc</button>
+          <button type="button" className="ui-kbd" aria-label="Close the command palette" title="Close" onClick={onClose}>Esc</button>
         </div>
 
-        <div className="palette-body">
-          <div className="palette-groups" role="group" aria-label="Show">
-            <button type="button" aria-pressed={!group} onClick={() => pickGroup(null)}>
-              <Command aria-hidden="true" /><span>All</span><small>{ranked.length}</small>
-            </button>
-            {sections.map(section => {
-              const Icon = ICONS[section.group] ?? ArrowRight;
-              return (
-                <button key={section.group} type="button" aria-pressed={group === section.group} onClick={() => pickGroup(section.group)}>
-                  <Icon aria-hidden="true" /><span>{section.label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          <div id="command-palette-results" role="listbox" aria-label="Commands" className="palette-results">
-            {shown.map(section => (
-              <div key={section.group} role="group" aria-label={section.label}>
-                <h3 aria-hidden="true">{section.label}</h3>
-                {section.commands.map(command => {
-                  const Icon = ICONS[command.id] ?? ICONS[command.group] ?? ArrowRight;
-                  const isActive = command === active;
-                  return (
-                    <button
-                      key={command.id}
-                      id={optionId(command.id)}
-                      type="button"
-                      role="option"
-                      tabIndex={-1}
-                      aria-selected={isActive}
-                      ref={isActive ? activeRowRef : undefined}
-                      // Moving, not entering: scrolling by keyboard slides rows under a resting pointer.
-                      onMouseMove={() => { if (!isActive) setActiveId(command.id); }}
-                      onClick={() => run(command)}
-                    >
-                      <Icon aria-hidden="true" />
-                      <span>{command.title}</span>
-                      {command.shortcut ? <kbd>{command.shortcut}</kbd> : isActive && <CornerDownLeft aria-hidden="true" />}
-                    </button>
-                  );
-                })}
-              </div>
-            ))}
-            {ordered.length === 0 && <p role="status">No commands found. Try “later” or “calendar”.</p>}
-          </div>
+        <div id="command-palette-results" role="listbox" aria-label="Commands" className="palette-results">
+          {sections.map(section => (
+            <div key={section.group} role="group" aria-label={section.label}>
+              <div className="ui-menu-label" aria-hidden="true">{section.label}</div>
+              {section.commands.map(command => {
+                const Icon = paletteIcon(command);
+                const isActive = command === active;
+                return (
+                  <button
+                    key={command.id}
+                    id={optionId(command.id)}
+                    type="button"
+                    role="option"
+                    tabIndex={-1}
+                    className="ui-menu-item"
+                    data-tone={isAICommand(command) ? 'ai' : undefined}
+                    data-active={isActive || undefined}
+                    aria-selected={isActive}
+                    ref={isActive ? activeRowRef : undefined}
+                    // Moving, not entering: scrolling by keyboard slides rows under a resting pointer.
+                    onMouseMove={() => { if (!isActive) setActiveId(command.id); }}
+                    onClick={() => run(command)}
+                  >
+                    <Icon aria-hidden="true" />
+                    <span className="palette-title">{command.title}</span>
+                    {command.subtitle && <span className="ui-meta palette-subtitle">{command.subtitle}</span>}
+                    {command.shortcut && <kbd aria-hidden="true">{command.shortcut}</kbd>}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+          {ordered.length === 0 && <p role="status" className="palette-empty">No commands found. Try “snooze” or “calendar”.</p>}
         </div>
 
         <footer>
           <span title={target?.subject}>{target ? target.subject.trim() || '(no subject)' : 'No conversation selected'}</span>
-          <kbd>↑ ↓</kbd> Choose <kbd>↵</kbd> Run
+          <span className="palette-keys" aria-hidden="true"><Kbd>↑↓</Kbd> Choose <Kbd>↵</Kbd> Run</span>
         </footer>
       </div>
     </div>

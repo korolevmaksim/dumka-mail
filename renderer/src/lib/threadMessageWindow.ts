@@ -20,3 +20,12 @@ export function initialCollapsedReadWindowStart(messages: readonly { isUnread: b
   const firstUnreadIndex = messages.findIndex(message => message.isUnread);
   return firstUnreadIndex === -1 ? lastIndex : Math.min(firstUnreadIndex, lastIndex);
 }
+
+/**
+ * Messages shown in full when a conversation opens: the newest and any unread
+ * ones among the latest few. The others are one-line rows.
+ */
+export function initiallyExpanded<T extends { id: string; isUnread: boolean }>(messages: readonly T[]): Set<string> {
+  const recent = messages.slice(initialMessageWindowStart(messages.length));
+  return new Set(recent.filter((message, index) => index === recent.length - 1 || message.isUnread).map(message => message.id));
+}

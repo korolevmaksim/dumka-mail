@@ -1,126 +1,71 @@
-// Answers chosen for the questions of one message. Kept in memory per account,
-// conversation and message, so moving between conversations loses nothing, and
-// never written anywhere: the reply becomes a draft only on "Edit draft".
-import { useCallback, useSyncExternalStore } from 'react';
-import type { MessageRequest } from './requests';
-
-export type Answer = { kind: 'skip' } | { kind: 'choice'; id: string; text: string } | { kind: 'custom'; text: string };
-
-export interface AnswerState {
-  answers: Readonly<Record<string, Answer>>;
-  reviewing: boolean;
-  /** null: follow the account's reply setting. */
-  replyAll: boolean | null;
-  /** The answers already became a draft; a second reply needs an explicit restart. */
-  handedOff: boolean;
-}
-
-export const EMPTY_ANSWERS: AnswerState = { answers: {}, reviewing: false, replyAll: null, handedOff: false };
-
-const LIMIT = 100;
-const states = new Map<string, AnswerState>();
-const listeners = new Set<() => void>();
-
-export function answerKey(accountId: string, threadId: string, messageId: string): string {
-  return `${accountId}\u0000${threadId}\u0000${messageId}`;
-}
-
-export function getAnswers(key: string): AnswerState {
-  return states.get(key) ?? EMPTY_ANSWERS;
-}
-
-export function updateAnswers(key: string, change: (state: AnswerState) => AnswerState): void {
-  const next = change(getAnswers(key));
-  states.delete(key);
-  if (next !== EMPTY_ANSWERS) states.set(key, next);
-  while (states.size > LIMIT) {
-    const oldest = states.keys().next().value;
-    if (oldest === undefined) break;
-    states.delete(oldest);
-  }
-  listeners.forEach(listener => listener());
-}
-
-/** Any change of an answer leaves the review: what was reviewed is no longer what would be written. */
-export function setAnswer(key: string, requestId: string, answer: Answer | null): void {
-  updateAnswers(key, state => {
-    const answers = { ...state.answers };
-    if (answer) answers[requestId] = answer;
-    else delete answers[requestId];
-    return { ...state, answers, reviewing: false };
-  });
-}
-
-export function clearAnswers(key: string): void {
-  updateAnswers(key, () => EMPTY_ANSWERS);
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => { listeners.delete(listener); };
-}
-
-export function useAnswers(key: string): AnswerState {
-  const read = useCallback(() => getAnswers(key), [key]);
-  return useSyncExternalStore(subscribe, read, read);
-}
-
-export function answerText(answer: Answer | undefined): string {
-  return !answer || answer.kind === 'skip' ? '' : answer.text.trim();
-}
-
-export type AnswerStep = 'none' | 'choose' | 'next' | 'review' | 'edit' | 'write';
-
-export interface AnswerProgress {
-  step: AnswerStep;
-  /** Answered with words of the reply (skipped ones are not). */
-  answered: number;
-  skipped: number;
-  /** The first question without an answer or a skip. */
-  nextId: string | null;
-}
-
-export function answerProgress(requests: readonly MessageRequest[], state: AnswerState): AnswerProgress {
-  const isSkipped = (id: string) => state.answers[id]?.kind === 'skip';
-  const open = requests.filter(request => !isSkipped(request.id) && !answerText(state.answers[request.id]));
-  const skipped = requests.filter(request => isSkipped(request.id)).length;
-  const answered = requests.length - open.length - skipped;
-  const step: AnswerStep = requests.length === 0 || state.handedOff
-    ? 'none'
-    : open.length > 0
-      ? (answered + skipped > 0 ? 'next' : 'choose')
-      : answered === 0 ? 'write' : state.reviewing ? 'edit' : 'review';
-  return { step, answered, skipped, nextId: open[0]?.id ?? null };
-}
+// Ready-made replies offered above the reply field. Choosing one only fills
+// the editor; nothing is sent from here.
+import { formatWeekdayDay } from '../../../../../shared/dateFormat';
+import type { MessageRequests } from './requests';
 
 const NOT_A_PERSON = /\b(?:team|support|sales|info|billing|service|services|office|hr|admin|notifications?|no-?reply|inc|ltd|llc|gmbh|group|bank|club)\b/i;
 
+/** "John" only when the name clearly is a person's. */
+export function firstName(name: string | null | undefined): string | null {
+  const clean = (name || '').trim();
+  const words = clean.split(/\s+/);
+  const plain = words.length >= 2 && words.length <= 3 && words.every(word => /^\p{Lu}[\p{L}'’.-]*$/u.test(word));
+  return plain && words[0].length > 1 && !words[0].endsWith('.') && !NOT_A_PERSON.test(clean) ? words[0] : null;
+}
+
 /** "Hi John," only when the sender's name clearly is one; "Hello," otherwise. */
 export function greeting(senderName: string): string {
-  const words = senderName.trim().split(/\s+/);
-  const plain = words.length >= 2 && words.length <= 3 && words.every(word => /^\p{Lu}[\p{L}'’.-]*$/u.test(word));
-  return plain && words[0].length > 1 && !words[0].endsWith('.') && !NOT_A_PERSON.test(senderName) ? `Hi ${words[0]},` : 'Hello,';
+  const first = firstName(senderName);
+  return first ? `Hi ${first},` : 'Hello,';
 }
 
-/**
- * The reply body. With several questions in the message each answer sits under
- * the question it belongs to, so a bare "Yes." cannot be misread.
- */
-export function buildAnswerReply(senderName: string, requests: readonly MessageRequest[], answers: AnswerState['answers']): string {
-  const answered = requests.filter(request => answerText(answers[request.id]));
-  if (answered.length === 0) return '';
-  const parts = answered.map(request => (
-    requests.length > 1 ? `> ${request.quote}\n${answerText(answers[request.id])}` : answerText(answers[request.id])
-  ));
-  return [greeting(senderName), ...parts].join('\n\n');
+export function replyWith(name: string, text: string): string {
+  return `${greeting(name)}\n\n${text}`;
 }
 
+export const FOLLOW_UP_TEXT = 'Just following up on this. Is there any update?';
+
+export interface QuickReply {
+  id: string;
+  label: string;
+  /** The whole text that goes into the editor. */
+  body: string;
+  /** The sentence it answers. */
+  quote: string;
+}
+
+const QUICK_REPLY_LIMIT = 3;
+
 /**
- * Text handed to the draft builder. The builder removes a last line that equals
- * the person's own name (a doubled sign-off); an answer that is just that name
- * must survive it, so a closing line is put below it.
+ * At most three replies to the first request that has a specific answer. When
+ * the message asks several things, the answer sits under its question so a
+ * bare "Yes." cannot be misread. Proposed times are answered where they are listed.
  */
-export function protectLastAnswer(reply: string, preview: (text: string) => string): string {
-  const last = reply.trimEnd().split('\n').pop()?.trim() || '';
-  return !last || preview(reply).includes(last) ? reply : `${reply.trimEnd()}\n\nThanks,`;
+export function quickReplies(senderName: string, requests: MessageRequests, now: Date = new Date()): QuickReply[] {
+  const slotQuotes = new Set(requests.slots.map(slot => slot.quote));
+  const open = requests.items.filter(request => !slotQuotes.has(request.quote));
+  const several = requests.items.length + requests.more > 1;
+  const make = (id: string, label: string, text: string, quote: string, attach: boolean): QuickReply => ({
+    id, label, quote, body: replyWith(senderName, attach && several ? `> ${quote}\n${text}` : text),
+  });
+
+  if (requests.slots.length > 0 && open.length === 0) {
+    const quote = requests.slots[0].quote;
+    return [requests.slots.length > 1
+      ? make('none', requests.slots.length === 2 ? 'Neither works' : 'None of these work', 'Unfortunately none of these times work for me. Could you suggest another time?', quote, false)
+      : make('none', 'Suggest another time', 'Unfortunately that time doesn’t work for me. Could you suggest another one?', quote, false)];
+  }
+
+  const target = open.find(request => request.choices.some(choice => choice.id !== 'needTime')) ?? open[0];
+  if (!target) return [];
+  const { deadline } = requests;
+  const due = deadline && deadline.quote === target.quote && !deadline.zoneStated && deadline.at > now ? deadline : null;
+  return target.choices.slice(0, QUICK_REPLY_LIMIT).map(choice => {
+    if (choice.id === 'willDo' && due) {
+      const day = formatWeekdayDay(due.at, now);
+      return make(choice.id, `Will do by ${day}`, `Will do. I’ll take care of it by ${day}.`, target.quote, true);
+    }
+    // Asking for time needs no question above it.
+    return make(choice.id, choice.label, choice.text, target.quote, choice.id !== 'needTime');
+  });
 }

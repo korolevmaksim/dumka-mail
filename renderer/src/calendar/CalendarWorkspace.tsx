@@ -1,29 +1,28 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle } from 'lucide-react';
-import type { CalendarAttendeeResponse, CalendarEvent, CalendarEventCreateInput, CalendarEventUpdateInput, CalendarLocalTask, CalendarMutationScope, CalendarSettings, CalendarWorkspaceView, MailActionLog } from '../../../shared/types';
+import { createPortal } from 'react-dom';
+import { Plus } from 'lucide-react';
+import type { CalendarAttendeeResponse, CalendarEvent, CalendarEventCreateInput, CalendarEventUpdateInput, CalendarInvite, CalendarLocalTask, CalendarMutationScope, CalendarSettings, CalendarWorkspaceView, MailActionLog } from '../../../shared/types';
 import { calendarDeleteSuccessMessage } from '../../../shared/calendarDeleteCopy';
-import {
-  calendarNavigationDate,
-  calendarViewRange,
-  filterCalendarEvents,
-} from '../../../shared/calendarWorkspace';
+import { calendarNavigationDate, calendarViewRange, filterCalendarEvents, pendingCalendarInvitations } from '../../../shared/calendarWorkspace';
 import { parseIcsInvite } from '../../../shared/calendar';
-import type { CalendarInvite } from '../../../shared/types';
 import { useAppStore } from '../stores/AppStore';
 import { emitToast } from '../lib/toastBus';
+import { requestSettingsTab } from '../lib/settingsNavigation';
 import { CalendarMonthView } from './CalendarMonthView';
-import { CalendarTimeGrid } from './CalendarTimeGrid';
+import { CalendarTimeGrid, type CalendarDraftPreview } from './CalendarTimeGrid';
 import { CalendarAgendaView, CalendarOverviewView } from './CalendarOverviewViews';
-import { CalendarSidebar } from './CalendarSidebar';
-import { calendarDuplicateInput, calendarEventFormKey, calendarEventUpdateInput, localCalendarDateKey, resolveCalendarAccountScope, restoredCalendarAnchor, secondaryCalendarTimeLabel } from './calendarWorkspaceUtils';
-import { CalendarHeader, CALENDAR_VIEW_OPTIONS } from './CalendarHeader';
+import { CalendarSidebar, type CalendarSidebarProps } from './CalendarSidebar';
+import { calendarDuplicateInput, calendarEventFormKey, calendarEventUpdateInput, calendarMailTasks, localCalendarDateKey, resolveCalendarAccountScope, restoredCalendarAnchor, secondaryCalendarTimeLabel } from './calendarWorkspaceUtils';
+import { CalendarHeader } from './CalendarHeader';
 import { CalendarEventDetails, CalendarImportPreview, CalendarWorkspaceEventForm } from './CalendarWorkspaceInspector';
+import { CalendarConflictBanner, CalendarConnectState, CalendarSyncBanner } from './CalendarNotices';
+import { CalendarSyncIssuesDialog, describeSyncIssue } from './CalendarSyncIssues';
 import { calendarEventKey } from './calendarTimeLayout';
-import { CAL_FOCUS } from './calendarUi';
+import { calendarInspectorOverlays } from './calendarLayout';
+import { calendarCommandForKey, calendarOwnsKey } from './calendarShortcuts';
+import { useCalendarShell } from './useCalendarShell';
 import { useElementSize } from './useElementSize';
-
-/** Below this workspace width an open event panel hides the sidebar, so all day columns stay visible. */
-const NARROW_WORKSPACE_WIDTH = 1200;
+import './calendarUi';
 
 export function CalendarWorkspace() {
   const store = useAppStore();
@@ -41,9 +40,9 @@ export function CalendarWorkspace() {
   const [initialRange, setInitialRange] = useState<{ startAt: string; endAt: string } | null>(null);
   const [query, setQuery] = useState('');
   const [searchResults, setSearchResults] = useState<CalendarEvent[]>([]);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-  /** Sidebar shown on request although a narrow window hid it for the event panel. */
-  const [sidebarOverride, setSidebarOverride] = useState(false);
+  const [issuesOpen, setIssuesOpen] = useState(false);
+  const [draftPreview, setDraftPreview] = useState<CalendarDraftPreview | null>(null);
+  const shell = useCalendarShell();
   const [isSyncing, setIsSyncing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -81,19 +80,18 @@ export function CalendarWorkspace() {
     && (action.status === 'failed' || action.status === 'pending_sync')
     && (accountEmail === 'unified' || action.accountId === accountEmail)
   ).slice(0, 5), [accountEmail, store.actionLog]);
-  const mailTasks = useMemo<CalendarLocalTask[]>(() => {
-    const inScope = (candidateAccountId: string) => accountEmail === 'unified' || candidateAccountId === accountEmail;
-    const reminders: CalendarLocalTask[] = store.threads
-      .filter(thread => inScope(thread.accountId) && thread.reminderAt)
-      .map(thread => ({ kind: 'task', id: `reminder:${thread.accountId}:${thread.id}`, accountId: thread.accountId, threadId: thread.id, title: thread.subject, dueAt: thread.reminderAt as string, priority: 50, source: 'threadReminder', status: 'pending' }));
-    const pipeline: CalendarLocalTask[] = store.replyPipelineItems
-      .filter(item => inScope(item.accountId) && (item.dueAt || item.snoozedUntil) && !['resolved', 'suppressed'].includes(item.status))
-      .map(item => {
-        const thread = store.threads.find(candidate => candidate.accountId === item.accountId && candidate.id === item.threadId);
-        return { kind: 'task', id: `pipeline:${item.accountId}:${item.threadId}`, accountId: item.accountId, threadId: item.threadId, title: thread?.subject || 'Reply follow-up', dueAt: item.dueAt || item.snoozedUntil as string, priority: item.priority, source: 'replyPipeline', status: 'pending' };
-      });
-    return [...reminders, ...pipeline].sort((left, right) => Date.parse(left.dueAt) - Date.parse(right.dueAt));
-  }, [accountEmail, store.replyPipelineItems, store.threads]);
+  const mailTasks = useMemo(
+    () => calendarMailTasks(store.threads, store.replyPipelineItems, accountEmail),
+    [accountEmail, store.replyPipelineItems, store.threads],
+  );
+  const invitations = useMemo(() => pendingCalendarInvitations(
+    filterCalendarEvents(accountEvents, accountCalendars, settings.hiddenCalendarIds || [], ''),
+    accountEvents,
+    accountEmail === 'unified' ? store.threads : store.threads.filter(thread => thread.accountId === accountEmail),
+    Date.now(),
+  ), [accountCalendars, accountEmail, accountEvents, settings.hiddenCalendarIds, store.threads]);
+  const conflictCount = useMemo(() => syncIssues.filter(action => describeSyncIssue(action).conflict).length, [syncIssues]);
+  useEffect(() => { if (syncIssues.length === 0) setIssuesOpen(false); }, [syncIssues.length]);
   useEffect(() => {
     if (!accountEmail) return;
     let active = true;
@@ -110,8 +108,8 @@ export function CalendarWorkspace() {
         if (failures.length === 0) return;
         console.error(`Calendar workspace sync failed for ${failures.length} of ${emails.length} accounts.`);
         setSyncError(failures.length === emails.length
-          ? 'Offline cache is shown. Reconnect or reauthorize Calendar to refresh.'
-          : 'Some accounts could not refresh. Select one in the sidebar to reconnect Calendar.');
+          ? 'Showing saved events. Reconnect Google Calendar to refresh.'
+          : 'Some accounts could not refresh. Choose one under Calendars to reconnect it.');
       })
       .finally(() => { if (active) setIsSyncing(false); });
     return () => { active = false; };
@@ -140,64 +138,63 @@ export function CalendarWorkspace() {
   }, [query, scopedAccountIds]);
 
   useEffect(() => {
-    if (formMode === null && selectedEvent === null && icsPreview === null) setSidebarOverride(false);
-  }, [formMode, icsPreview, selectedEvent]);
-  useEffect(() => {
     const dateKey = localCalendarDateKey(anchor);
     if (settings.lastAnchorDate === dateKey) return;
     void store.updateSettings(draft => { draft.calendar.lastAnchorDate = dateKey; });
   }, [anchor, settings.lastAnchorDate, store.updateSettings]);
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (store.workspaceView !== 'calendar') return;
-      if (event.defaultPrevented || event.metaKey || event.ctrlKey) return;
-      const target = event.target as HTMLElement | null;
-      const isEditing = target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.tagName === 'SELECT' || target?.isContentEditable
-        || Boolean(target?.closest?.('[data-calendar-editor], [role="dialog"]'));
-      if (isEditing && event.key !== 'Escape') return;
-      if (event.altKey && selectedEvent && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
-        event.preventDefault();
-        const start = new Date(selectedEvent.startAt);
-        const end = new Date(selectedEvent.endAt);
-        if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-          const delta = event.key === 'ArrowLeft' ? -15 : 15;
-          void moveEvent(selectedEvent, new Date(start.getTime() + delta * 60_000).toISOString(), new Date(end.getTime() + delta * 60_000).toISOString());
-        } else {
-          const delta = event.key === 'ArrowUp' ? -15 : 15;
-          const nextEnd = new Date(Math.max(start.getTime() + 15 * 60_000, end.getTime() + delta * 60_000));
-          void moveEvent(selectedEvent, selectedEvent.startAt, nextEnd.toISOString());
+      if (store.workspaceView !== 'calendar' || store.settingsOpen) return;
+      const overlayOpen = Array.from(document.querySelectorAll('[role="dialog"][aria-modal="true"], .ui-pop:not(.cal-results)'))
+        .some(element => !element.closest('[inert]'));
+      if (!calendarOwnsKey(event, [event.target as HTMLElement | null, document.activeElement as HTMLElement | null], overlayOpen)) return;
+      const command = calendarCommandForKey(event, Boolean(selectedEvent));
+      if (!command) return;
+      switch (command.type) {
+        case 'shift':
+        case 'resize': {
+          if (!selectedEvent) return;
+          event.preventDefault();
+          const start = Date.parse(selectedEvent.startAt);
+          const end = Date.parse(selectedEvent.endAt);
+          const delta = command.minutes * 60_000;
+          if (command.type === 'shift') void moveEvent(selectedEvent, new Date(start + delta).toISOString(), new Date(end + delta).toISOString());
+          else void moveEvent(selectedEvent, selectedEvent.startAt, new Date(Math.max(start + 15 * 60_000, end + delta)).toISOString());
+          return;
         }
-      } else if (event.key === '/') {
-        event.preventDefault();
-        searchRef.current?.focus();
-      } else if (event.key.toLocaleLowerCase() === 't') {
-        setAnchor(new Date());
-        setSelectedDate(new Date());
-      } else if (event.key.toLocaleLowerCase() === 'n' || event.key.toLocaleLowerCase() === 'c') {
-        event.preventDefault();
-        openCreate(selectedDate);
-      } else if (event.key === 'ArrowLeft') {
-        setAnchor(current => calendarNavigationDate(current, view, -1));
-      } else if (event.key === 'ArrowRight') {
-        setAnchor(current => calendarNavigationDate(current, view, 1));
-      } else if (event.key === 'Escape') {
-        if (query) {
-          setQuery('');
-          searchRef.current?.blur();
-        } else if (formMode === 'edit' && selectedEvent) {
-          setFormMode(null);
-        } else {
-          closePanel();
+        case 'search':
+          event.preventDefault();
+          if (searchRef.current) searchRef.current.focus();
+          else workspaceRef.current?.querySelector<HTMLElement>('[data-calendar-search-toggle]')?.click();
+          return;
+        case 'today': goToday(); return;
+        case 'create': event.preventDefault(); openCreate(selectedDate); return;
+        case 'previous': step(-1); return;
+        case 'next': step(1); return;
+        case 'view': changeView(command.view); return;
+        case 'escape':
+          // With nothing of its own to close, Escape is left to the app (a docked side panel).
+          if (!query && !inspectorOpen) return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (query) {
+            setQuery('');
+            searchRef.current?.blur();
+          } else if (formMode === 'edit' && selectedEvent) {
+            setFormMode(null);
+          } else {
+            closePanel();
+          }
+          return;
+        default: {
+          const never: never = command;
+          return never;
         }
-      } else if (event.altKey) {
-        return;
-      } else {
-        const option = CALENDAR_VIEW_OPTIONS.find(item => item.shortcut === event.key);
-        if (option) changeView(option.id);
       }
     }
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    // On the document, so the calendar answers Escape before the app's window listener.
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
   });
 
   useEffect(() => {
@@ -216,6 +213,36 @@ export function CalendarWorkspace() {
     openEvent(event);
     store.clearCalendarFocusRequest();
   }, [store.calendarEvents, store.calendarFocusRequest]);
+  function goToday() {
+    setAnchor(new Date());
+    setSelectedDate(new Date());
+  }
+
+  function step(direction: -1 | 1) {
+    setAnchor(current => calendarNavigationDate(current, view, direction));
+  }
+
+  function openSettings() {
+    requestSettingsTab('calendar');
+    store.setSettingsOpen(true);
+  }
+
+  function authorize() {
+    store.authorizeGoogleIntegration('calendar', mutationAccount)
+      .then(() => setSyncError(null))
+      .catch(error => {
+        console.error('Calendar authorization failed:', error);
+        emitToast({ type: 'error', message: 'Could not connect Google Calendar.' });
+      });
+  }
+
+  function exportEvent(event: CalendarEvent) {
+    window.electronAPI.exportCalendarEventIcs(event).catch(error => {
+      console.error('Calendar export failed:', error);
+      emitToast({ type: 'error', message: 'Could not export the event.' });
+    });
+  }
+
   function changeView(next: CalendarWorkspaceView) {
     setViewState(next);
     void store.updateSettings(draft => { draft.calendar.defaultView = next; });
@@ -292,7 +319,7 @@ export function CalendarWorkspace() {
       console.error(`Calendar refresh failed for ${failures.length} of ${emails.length} accounts.`);
       setSyncError(failures.length === emails.length
         ? 'Refresh failed. Cached events remain available.'
-        : 'Some accounts could not refresh. Select one in the sidebar to reconnect Calendar.');
+        : 'Some accounts could not refresh. Choose one under Calendars to reconnect it.');
     }
     setIsSyncing(false);
   }
@@ -586,73 +613,96 @@ export function CalendarWorkspace() {
   }
 
   const inspectorOpen = formMode !== null || selectedEvent !== null || icsPreview !== null;
-  const narrow = workspaceWidth > 0 && workspaceWidth < NARROW_WORKSPACE_WIDTH;
-  const sidebarAutoHidden = inspectorOpen && narrow && !sidebarOverride;
-  const showSidebar = sidebarOpen && !sidebarAutoHidden;
-
-  function toggleSidebar() {
-    if (sidebarOpen && sidebarAutoHidden) setSidebarOverride(true);
-    else if (sidebarOpen && inspectorOpen && narrow) { setSidebarOverride(false); setSidebarOpen(false); }
-    else setSidebarOpen(value => !value);
-  }
   const selectedEventKey = selectedEvent ? calendarEventKey(selectedEvent) : null;
   const selectedCalendar = selectedEvent ? calendarFor(selectedEvent) : undefined;
+  const needsConnection = store.accounts.length === 0
+    || (Boolean(syncError) && accountCalendars.length === 0 && accountEvents.length === 0);
+
+  const navigation: CalendarSidebarProps = {
+    accounts: store.accounts, accountEmail, anchor, view, selectedDate, selectedEventKey, events: visibleEvents,
+    invitations, calendars: accountCalendars, mutationAccount, settings, mailTasks, threads: store.threads, syncIssues, isSyncing,
+    onAccountChange: changeAccountScope,
+    onSelectDate: selectDate,
+    onSelectEvent: event => { setAnchor(new Date(event.startAt)); openEvent(event); },
+    onNavigateMonth: delta => { const next = calendarNavigationDate(anchor, 'month', delta); setAnchor(next); setSelectedDate(next); },
+    onCreate: date => openCreate(date),
+    onAuthorize: authorize,
+    onApplyCalendarSet: applyCalendarSet,
+    onCreateCalendarSet: createCalendarSet,
+    onDeleteCalendarSet: deleteActiveCalendarSet,
+    onToggleCalendar: toggleCalendar,
+    onToggleCalendarAlerts: toggleCalendarAlerts,
+    onCompleteTask: task => void completeMailTask(task),
+    onSnoozeTask: task => void snoozeMailTask(task),
+    onOpenThread: thread => void store.openThreadFromCalendar(thread),
+    onResolveConflict: (action, strategy) => void resolveConflict(action, strategy),
+  };
+  const navInShell = shell.placement === 'shell' && shell.navSlot;
 
   return (
-    <div ref={workspaceRef} className="dm-calendar-workspace flex h-full min-h-0 flex-col bg-[var(--panel-bg)]" aria-label="Calendar" aria-busy={isSyncing}>
+    <div ref={workspaceRef} className="dm-calendar-workspace" aria-label="Calendar" aria-busy={isSyncing}>
+      {shell.actionSlot && createPortal(
+        <button type="button" className="shell-primary" title="New event (N)" aria-label="New event" aria-keyshortcuts="N" onClick={() => openCreate(selectedDate)}>
+          <Plus aria-hidden="true" /><span>New event</span><kbd aria-hidden="true">N</kbd>
+        </button>,
+        shell.actionSlot,
+      )}
+      {navInShell && createPortal(<CalendarSidebar {...navigation} />, navInShell)}
       <CalendarHeader
         anchor={anchor}
         view={view}
         weekStartsOn={settings.weekStartsOn}
-        sidebarOpen={showSidebar}
+        width={workspaceWidth}
+        fontScale={store.settings.appearance.fontScale}
+        navigation={navInShell ? undefined : close => (
+          <CalendarSidebar
+            {...navigation}
+            onSelectDate={date => { close(); selectDate(date); }}
+            onSelectEvent={event => { close(); navigation.onSelectEvent(event); }}
+            onCreate={date => { close(); openCreate(date); }}
+            onOpenThread={thread => { close(); navigation.onOpenThread(thread); }}
+            onAuthorize={() => { close(); authorize(); }}
+          />
+        )}
+        navigationAttention={invitations.length > 0 || syncIssues.length > 0}
         secondaryTime={secondaryTime}
         secondaryTimeZone={settings.secondaryTimeZone}
         query={query}
         searchInputRef={searchRef}
         searchResults={visibleSearchResults}
+        calendars={accountCalendars}
         isSyncing={isSyncing}
-        onToggleSidebar={toggleSidebar}
-        onPrevious={() => setAnchor(current => calendarNavigationDate(current, view, -1))}
-        onToday={() => { setAnchor(new Date()); setSelectedDate(new Date()); }}
-        onNext={() => setAnchor(current => calendarNavigationDate(current, view, 1))}
+        onPrevious={() => step(-1)}
+        onToday={goToday}
+        onNext={() => step(1)}
         onChangeView={changeView}
         onChangeQuery={setQuery}
         onSelectSearchResult={event => { setAnchor(new Date(event.startAt)); setQuery(''); openEvent(event); }}
         onRefresh={() => void refresh()}
         onImport={() => void chooseIcsImport()}
-        onCreate={() => openCreate(selectedDate)}
+        onExport={selectedEvent ? () => exportEvent(selectedEvent) : undefined}
+        onOpenSettings={openSettings}
+        onCreate={shell.actionSlot ? undefined : () => openCreate(selectedDate)}
       />
-      {syncError && (
-        <div role="status" className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--cal-warn-border)] bg-[var(--cal-warn-bg)] px-4 py-2 text-[calc(13px*var(--font-scale))] text-[var(--warning-solid)]">
-          <span className="flex min-w-0 items-center gap-2">
-            <AlertTriangle aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-            <span className="truncate">{syncError}</span>
-          </span>
-          <button
-            type="button"
-            disabled={isSyncing}
-            onClick={() => void refresh()}
-            className={`shrink-0 cursor-pointer rounded-[var(--control-radius)] border border-[var(--cal-warn-border)] bg-[var(--panel-bg)] px-2.5 py-1 text-[calc(12px*var(--font-scale))] font-semibold text-[var(--text-primary)] hover:bg-[var(--hover-row)] disabled:opacity-45 ${CAL_FOCUS}`}
-          >
-            Try again
-          </button>
-        </div>
+      {syncError && !needsConnection && (
+        <CalendarSyncBanner message={syncError} isSyncing={isSyncing} onRetry={() => void refresh()}
+          onReconnect={accountEmail !== 'unified' || store.accounts.length === 1 ? authorize : undefined} />
       )}
-      {!syncError && store.accounts.length === 0 && (
-        <div role="status" className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--rail-bg)] px-4 py-2 text-[calc(13px*var(--font-scale))] text-[var(--text-secondary)]">
-          <span>No Gmail accounts connected yet. Connect an account in Settings to sync Google Calendar.</span>
-        </div>
+      {conflictCount > 0 && <CalendarConflictBanner count={conflictCount} onReview={() => setIssuesOpen(true)} />}
+      {issuesOpen && syncIssues.length > 0 && (
+        <CalendarSyncIssuesDialog issues={syncIssues} onResolve={(action, strategy) => void resolveConflict(action, strategy)} onClose={() => setIssuesOpen(false)} />
       )}
-      <div className="dm-calendar-body flex min-h-0 flex-1">
-        {showSidebar && <CalendarSidebar accounts={store.accounts} accountEmail={accountEmail} anchor={anchor} selectedDate={selectedDate} selectedEventKey={selectedEventKey} events={visibleEvents} calendars={accountCalendars} mutationAccount={mutationAccount} settings={settings} mailTasks={mailTasks} threads={store.threads} syncIssues={syncIssues} onAccountChange={changeAccountScope} onSelectDate={selectDate} onSelectEvent={openEvent} onNavigateMonth={delta => { const next = calendarNavigationDate(anchor, 'month', delta); setAnchor(next); setSelectedDate(next); }} onCreate={openCreate} onAuthorize={() => void store.authorizeGoogleIntegration('calendar', mutationAccount)} onApplyCalendarSet={applyCalendarSet} onCreateCalendarSet={createCalendarSet} onDeleteCalendarSet={deleteActiveCalendarSet} onToggleCalendar={toggleCalendar} onToggleCalendarAlerts={toggleCalendarAlerts} onCompleteTask={task => void completeMailTask(task)} onSnoozeTask={task => void snoozeMailTask(task)} onOpenThread={thread => void store.openThreadFromCalendar(thread)} onResolveConflict={(action, strategy) => void resolveConflict(action, strategy)} />}
-        <main className="dm-calendar-canvas min-w-0 flex-1 overflow-hidden bg-[var(--panel-bg)]" aria-label="Calendar view">
+      <div className="dm-calendar-body">
+        <main className="dm-calendar-canvas" aria-label="Calendar view">
+          {needsConnection ? <CalendarConnectState account={mutationAccount} onConnect={mutationAccount ? authorize : openSettings} onRetry={mutationAccount ? () => void refresh() : undefined} /> : <>
           {view === 'month' && <CalendarMonthView anchor={anchor} selectedDate={selectedDate} events={visibleEvents} calendars={accountCalendars} weekStartsOn={settings.weekStartsOn} showWeekends={settings.showWeekends} selectedEventKey={selectedEventKey} onSelectDate={selectDate} onOpenDay={openDay} onCreate={openCreate} onSelectEvent={openEvent} onMoveEvent={(event, update) => void moveEvent(event, update.startAt, update.endAt, update.startDate, update.endDate)} />}
-          {(view === 'day' || view === 'week') && <CalendarTimeGrid anchor={anchor} mode={view} events={visibleEvents} calendars={accountCalendars} weekStartsOn={settings.weekStartsOn} showWeekends={settings.showWeekends} workingDays={settings.workingDays} workingHoursStart={settings.availabilityStartTime} workingHoursEnd={settings.availabilityEndTime} selectedEventKey={selectedEventKey} onSelectDate={selectDate} onOpenDay={openDay} onCreateRange={(startAt, endAt) => openCreate(new Date(startAt), { startAt, endAt })} onSelectEvent={openEvent} onMoveEvent={(event, startAt, endAt) => void moveEvent(event, startAt, endAt)} onResizeEvent={(event, endAt) => void moveEvent(event, event.startAt, endAt)} />}
-          {view === 'agenda' && <CalendarAgendaView anchor={anchor} events={visibleEvents} calendars={accountCalendars} selectedEventKey={selectedEventKey} onSelectDate={selectDate} onSelectEvent={openEvent} onCreate={openCreate} />}
+          {(view === 'day' || view === 'week') && <CalendarTimeGrid anchor={anchor} mode={view} events={visibleEvents} calendars={accountCalendars} weekStartsOn={settings.weekStartsOn} showWeekends={settings.showWeekends} workingDays={settings.workingDays} workingHoursStart={settings.availabilityStartTime} workingHoursEnd={settings.availabilityEndTime} selectedEventKey={selectedEventKey} secondaryTimeZone={settings.secondaryTimeZone} draft={formMode === 'create' ? draftPreview : null} onSelectDate={selectDate} onOpenDay={openDay} onCreateRange={(startAt, endAt) => openCreate(new Date(startAt), { startAt, endAt })} onSelectEvent={openEvent} onMoveEvent={(event, startAt, endAt) => void moveEvent(event, startAt, endAt)} onResizeEvent={(event, endAt) => void moveEvent(event, event.startAt, endAt)} />}
+          {view === 'agenda' && <CalendarAgendaView anchor={anchor} events={visibleEvents} calendars={accountCalendars} selectedEventKey={selectedEventKey} onClearSearch={query.trim() ? () => setQuery('') : undefined} onSelectDate={selectDate} onSelectEvent={openEvent} onCreate={openCreate} />}
           {(view === 'quarter' || view === 'year') && <CalendarOverviewView anchor={anchor} events={visibleEvents} mode={view} weekStartsOn={settings.weekStartsOn} onSelectDate={selectDate} onCreate={openCreate} />}
+          </>}
         </main>
         {inspectorOpen && (
-          <aside className="dm-calendar-inspector flex w-[336px] xl:w-[368px] shrink-0 flex-col overflow-hidden border-l border-[var(--border)] bg-[var(--panel-bg)]" aria-label={formMode ? (formMode === 'edit' ? 'Edit event' : 'New event') : icsPreview ? 'Import event' : 'Event details'}>
+          <aside className="dm-calendar-inspector" data-overlay={calendarInspectorOverlays(workspaceWidth) || undefined} aria-label={formMode ? (formMode === 'edit' ? 'Edit event' : 'New event') : icsPreview ? 'Import event' : 'Event details'}>
             {icsPreview && !formMode && (
               <CalendarImportPreview preview={icsPreview} calendarId={icsCalendarId} calendars={mutationCalendars} isSaving={isSaving} onChangeCalendar={setIcsCalendarId} onClose={() => setIcsPreview(null)} onConfirm={() => void confirmIcsImport()} />
             )}
@@ -683,6 +733,7 @@ export function CalendarWorkspace() {
               selectedDate={selectedDate}
               defaultAccountId={selectedEvent?.accountId || mutationAccount}
               onSaveTemplate={saveEventTemplate}
+              onPreview={setDraftPreview}
               draftSeed={draftSeed}
               initialRange={initialRange}
               isSaving={isSaving}

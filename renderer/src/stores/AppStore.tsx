@@ -4,7 +4,7 @@ import { DEFAULT_ACCOUNT_DEFAULTS, normalizeAccountDefaults, normalizeAccountOve
 import type { GoogleSignInError } from '../../../shared/googleSignInErrors';
 import type { UnsubscribeTarget } from '../../../shared/unsubscribeConfirm';
 import type { ThreadDecisionMap } from '../../../shared/inboxSections';
-import type { AIRequestFailure } from './useAIState';
+import type { AIRequestFailure, AskScopeState } from './useAIState';
 import { useProductivityState, type ProductivityState } from './useProductivityState';
 import { useInboxSections, type InboxSectionsState } from './useInboxSections';
 import { useSenderRules, type SenderRulesState } from './useSenderRules';
@@ -423,7 +423,7 @@ interface CalendarFocusRequest {
   eventId: string;
 }
 
-interface AppStoreContextType extends ProductivityState, InboxSectionsState, SenderRulesState, SenderSectionsState {
+interface AppStoreContextType extends AskScopeState, ProductivityState, InboxSectionsState, SenderRulesState, SenderSectionsState {
   settingsLoaded: boolean;
   theme: 'light' | 'dark' | 'system';
   setTheme: (t: 'light' | 'dark' | 'system') => void;
@@ -494,6 +494,8 @@ interface AppStoreContextType extends ProductivityState, InboxSectionsState, Sen
   calendarDraftSeed: CalendarDraftSeed | null;
   clearCalendarDraftSeed: () => void;
   startCalendarEventFromThread: (thread?: MailThread | null) => void;
+  /** Opens the calendar's new-event form with these guests; nothing is created until it is saved. */
+  startCalendarEventWithGuests: (seed: Pick<CalendarDraftSeed, 'summary' | 'attendees'>) => void;
   calendarFocusRequest: CalendarFocusRequest | null;
   clearCalendarFocusRequest: () => void;
   openCalendarEvent: (event: CalendarEvent) => void;
@@ -759,7 +761,9 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     openThread: mailState.openThread,
     startReplyWithBody: draftsState.startReplyWithBody,
     executeMailAction: mailState.executeMailAction,
-    setSpeedProof: mailState.setSpeedProof
+    setSpeedProof: mailState.setSpeedProof,
+    workspaceView: settingsState.workspaceView,
+    openedThreadMessagesStatus: mailState.openedThreadMessagesStatus,
   });
 
   const sortingAllowedAccounts = useMemo(() => mailState.accounts.filter(account =>
@@ -773,6 +777,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   });
 
   const inboxSectionsState = useInboxSections({
+    inboxOrder: settingsState.settings.appearance.inboxOrder,
     senderSectionsFor: senderSectionsState.senderSectionsFor,
     senderSectionsRevision: senderSectionsState.senderSectionsRevision,
     alwaysSortSender: senderSectionsState.alwaysSortSender,
@@ -1151,6 +1156,12 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     calendarDraftSeed,
     clearCalendarDraftSeed: () => setCalendarDraftSeed(null),
     startCalendarEventFromThread,
+    startCalendarEventWithGuests: (seed) => {
+      setCalendarDraftSeed({ summary: seed.summary, attendees: seed.attendees });
+      settingsState.setWorkspaceView('calendar');
+      settingsState.setSettingsOpen(false);
+      settingsState.setCleanupOpen(false);
+    },
     calendarFocusRequest,
     clearCalendarFocusRequest: () => setCalendarFocusRequest(null),
     openCalendarEvent,

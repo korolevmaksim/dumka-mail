@@ -3,6 +3,8 @@ import { X } from 'lucide-react';
 import type { EmailAddressSuggestion, Recipient } from '../../../../../shared/types';
 import { filterEmailSuggestions } from '../../../../../shared/compose';
 import { normalizeRuleValues, parseRuleValueInput } from '../../../../../shared/classificationRules';
+import { useEscapeLayer } from '../../../hooks/useEscapeLayer';
+import { IconButton } from '../../ui';
 
 interface RuleValuesComboboxProps {
   values: string[];
@@ -75,32 +77,22 @@ export function RuleValuesCombobox({
     setSuggestionsOpen(false);
   };
 
+  useEscapeLayer(visibleSuggestions.length > 0, () => setSuggestionsOpen(false));
+
   return (
-    <div>
-      <label htmlFor={inputId} className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">
-        Match Values:
-      </label>
-      <div className="mt-1 flex min-h-[34px] flex-wrap items-center gap-1.5 rounded-[var(--control-radius)] border border-[var(--control-border)] bg-[var(--panel-bg)] px-2 py-1 focus-within:border-[var(--accent)]">
+    <div className="st-field">
+      <label htmlFor={inputId} className="st-field-label">People or addresses</label>
+      <div className="ui-input st-tokens">
         {values.map(value => (
-          <span
-            key={value.toLowerCase()}
-            className="inline-flex max-w-full items-center gap-1 rounded-[var(--control-radius)] border border-[var(--border)] bg-[var(--raised-surface)] px-2 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)]"
-          >
+          <span key={value.toLowerCase()} className="ui-tag">
             <span className="truncate">{value}</span>
-            <button
-              type="button"
-              onClick={() => onChange(values.filter(item => item !== value))}
-              aria-label={`Remove ${value}`}
-              className="rounded p-0.5 text-[var(--text-secondary)] hover:bg-[var(--hover-row)] hover:text-[var(--text-primary)]"
-            >
-              <X className="h-3 w-3" />
-            </button>
+            <IconButton icon={X} size="sm" label={`Remove ${value}`} onClick={() => onChange(values.filter(item => item !== value))} />
           </span>
         ))}
         <input
           id={inputId}
           value={inputValue}
-          placeholder={values.length === 0 ? 'Search people or type a value' : 'Add another value'}
+          placeholder={values.length === 0 ? 'Search people or type an address' : 'Add another'}
           role="combobox"
           aria-autocomplete="list"
           aria-expanded={visibleSuggestions.length > 0}
@@ -133,11 +125,6 @@ export function RuleValuesCombobox({
                 : filteredSuggestions.length - 1);
               return;
             }
-            if (event.key === 'Escape' && suggestionsOpen) {
-              event.preventDefault();
-              setSuggestionsOpen(false);
-              return;
-            }
             if (event.key === 'Enter') {
               event.preventDefault();
               const highlighted = visibleSuggestions[highlightedIndex];
@@ -154,7 +141,7 @@ export function RuleValuesCombobox({
               onChange(values.slice(0, -1));
             }
           }}
-          className="min-w-[190px] flex-1 bg-transparent py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)]"
+          spellCheck={false}
         />
       </div>
 
@@ -163,48 +150,26 @@ export function RuleValuesCombobox({
         role="listbox"
         aria-label="Email suggestions"
         hidden={visibleSuggestions.length === 0}
-        className="dm-overlay mt-1 max-h-52 overflow-auto rounded-[var(--row-radius)] border border-[var(--strong-border)] bg-[var(--panel-bg)] py-1 shadow-lg"
+        className="st-listbox"
       >
         {visibleSuggestions.map((suggestion, index) => {
-            const highlighted = index === highlightedIndex;
-            return (
-              <button
-                id={`${listboxId}-option-${index}`}
-                key={suggestion.email.toLowerCase()}
-                type="button"
-                role="option"
-                aria-selected={highlighted}
-                onMouseEnter={() => setHighlightedIndex(index)}
-                onMouseDown={event => {
-                  event.preventDefault();
-                  commitSuggestion(suggestion);
-                }}
-                className={`flex w-full items-center justify-between gap-3 px-3 py-2 text-left ${
-                  highlighted ? 'bg-[var(--hover-row)]' : ''
-                }`}
-              >
-                <span className="min-w-0">
-                  <span className="block truncate text-[calc(12px*var(--font-scale))] font-medium text-[var(--text-primary)]">
-                    {suggestion.name || suggestion.email}
-                  </span>
-                  {suggestion.name && (
-                    <span className="block truncate text-[calc(12px*var(--font-scale))] text-[var(--text-tertiary)]">
-                      {suggestion.email}
-                    </span>
-                  )}
-                </span>
-                <span className="shrink-0 text-[calc(12px*var(--font-scale))] text-[var(--text-tertiary)]">
-                  {suggestion.kind === 'contact' ? 'Contact' : 'Mail'}
-                </span>
-              </button>
-            );
-          })}
+          const highlighted = index === highlightedIndex;
+          return (
+            <button key={suggestion.email.toLowerCase()} id={`${listboxId}-option-${index}`} type="button" role="option" tabIndex={-1}
+              aria-selected={highlighted} data-active={highlighted || undefined} className="ui-menu-item"
+              onMouseEnter={() => setHighlightedIndex(index)}
+              onMouseDown={event => { event.preventDefault(); commitSuggestion(suggestion); }}>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate">{suggestion.name || suggestion.email}</span>
+                {suggestion.name && <span className="ui-meta block truncate">{suggestion.email}</span>}
+              </span>
+              <span className="ui-meta shrink-0">{suggestion.kind === 'contact' ? 'Contact' : 'From mail'}</span>
+            </button>
+          );
+        })}
       </div>
-
-      <p id={helpId} className="mt-1 text-[calc(12px*var(--font-scale))] text-[var(--text-tertiary)]">
-        {suggestionsLoading
-          ? 'Loading local contacts and mail history…'
-          : 'Choose suggestions or type names, fragments, or addresses. Any value can match.'}
+      <p id={helpId} className="st-desc">
+        {suggestionsLoading ? 'Loading contacts…' : 'Pick a suggestion or type a name, part of an address, or a full address. Any of them can match.'}
       </p>
     </div>
   );

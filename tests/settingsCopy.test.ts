@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   DENSITY_OPTIONS,
+  INBOX_ORDER_OPTIONS,
+  SIDEBAR_STYLE_OPTIONS,
   INTERFACE_STYLE_OPTIONS,
   MESSAGE_WIDTH_OPTIONS,
   PRIVACY_KEYS,
@@ -20,7 +22,7 @@ import {
 } from '../renderer/src/components/settings/tabs/settingsCopy';
 import { deriveShortcuts } from '../shared/keyboard';
 import { shortcutGuideSections } from '../shared/shortcutGuide';
-import { SETTINGS_NAV_ITEMS } from '../shared/settingsNav';
+import { SETTINGS_NAV_ITEMS, SETTINGS_PAGES } from '../shared/settingsNav';
 import type { AutoUpdateStatus } from '../shared/autoUpdate';
 import type { ShortcutSettings } from '../shared/types';
 
@@ -40,11 +42,11 @@ function shortcutSettings(overrides: Partial<ShortcutSettings> = {}): ShortcutSe
 
 function allVisibleCopy(): string[] {
   const texts: string[] = [];
-  for (const options of [INTERFACE_STYLE_OPTIONS, THEME_OPTIONS, DENSITY_OPTIONS, TEXT_SIZE_OPTIONS, MESSAGE_WIDTH_OPTIONS] as const) {
+  for (const options of [INTERFACE_STYLE_OPTIONS, THEME_OPTIONS, SIDEBAR_STYLE_OPTIONS, INBOX_ORDER_OPTIONS, DENSITY_OPTIONS, TEXT_SIZE_OPTIONS, MESSAGE_WIDTH_OPTIONS] as const) {
     for (const option of options) texts.push(option.label, option.summary);
   }
   for (const on of [true, false]) {
-    for (const key of ['showAvatars', 'useTranslucentPanels', 'enablePreviewPane'] as const) {
+    for (const key of ['showAvatars', 'enablePreviewPane'] as const) {
       const copy = appearanceToggleCopy(key, on);
       texts.push(copy.title, copy.description);
     }
@@ -82,13 +84,13 @@ describe('settings copy', () => {
   it('uses sentence case for titles', () => {
     const titles = [
       ...PRIVACY_KEYS.map(key => privacyCopy(key, true).title),
-      ...(['showAvatars', 'useTranslucentPanels', 'enablePreviewPane'] as const).map(key => appearanceToggleCopy(key, true).title),
+      ...(['showAvatars', 'enablePreviewPane'] as const).map(key => appearanceToggleCopy(key, true).title),
       ...shortcutSwitches(shortcutSettings()).map(item => item.title),
     ];
     for (const title of titles) {
       const rest = title.split(/\s+/).slice(1);
       for (const word of rest) {
-        if (/^[A-Z][a-z]/.test(word)) expect(['Mac', 'Later'], title).toContain(word);
+        if (/^[A-Z][a-z]/.test(word)) expect(['Mac'], title).toContain(word);
       }
     }
   });
@@ -99,12 +101,11 @@ describe('settings copy', () => {
     expect(textSizeOption(1.12).value).toBe(1.1);
   });
 
-  it('page titles equal their names in the navigation', () => {
-    const names = Object.fromEntries(SETTINGS_NAV_ITEMS.map(item => [item.id, item.name]));
-    expect(names.privacy).toBe('Privacy and data');
-    expect(names.appearance).toBe('Appearance');
-    expect(names.shortcuts).toBe('Shortcuts');
-    expect(names.about).toBe('About');
+  it('uses the app vocabulary', () => {
+    const names = [...SETTINGS_PAGES.map(page => page.name), ...SETTINGS_NAV_ITEMS.map(item => item.name)];
+    for (const text of [...allVisibleCopy(), ...names]) {
+      expect(text, text).not.toMatch(/\bthreads?\b|the model|\bLater\b|remind me/i);
+    }
   });
 });
 
@@ -117,7 +118,9 @@ describe('shortcut switches', () => {
           const sc = deriveShortcuts(settings);
           const byKey = Object.fromEntries(shortcutSwitches(settings).map(item => [item.key, item]));
           expect(byKey.singleKeyShortcuts.checked).toBe(sc.singleKey);
-          expect(byKey.vimNavigation.checked).toBe(sc.vim);
+          // J and K always follow single-key shortcuts, so there is no switch for them.
+          expect(byKey.vimNavigation).toBeUndefined();
+          expect(sc.vim).toBe(sc.singleKey);
           expect(byKey.composeShortcutEnabled.checked).toBe(sc.composeKey);
           expect(byKey.reminderShortcutEnabled.checked).toBe(sc.reminderKey);
           expect(byKey.commandPaletteEnabled.checked).toBe(sc.commandPalette);
@@ -149,7 +152,7 @@ describe('shortcut switches', () => {
     expect(noSingle.some(item => item.keys.includes('J/K'))).toBe(false);
     expect(noSingle.find(item => item.label === 'Archive')?.keys).toBe('⌘⇧E');
     const noH = items(shortcutSettings({ reminderShortcutEnabled: false }));
-    expect(noH.find(item => item.label === 'Later…')?.keys).toBe('⌘⇧H');
+    expect(noH.find(item => /^(Snooze|Later)…$/.test(item.label))?.keys).toBe('⌘⇧H');
     const noPalette = items(shortcutSettings({ commandPaletteEnabled: false }));
     expect(noPalette.find(item => item.label === 'Command palette')).toBeUndefined();
   });

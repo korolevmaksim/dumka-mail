@@ -8,7 +8,8 @@ import { addCalendarDays, calendarMonthDays } from '../../../shared/calendarWork
 import { localDateInputValue } from '../../../shared/calendarCreate';
 import { parseClockInput, quarterHourTimes } from '../lib/calendarEventFormHelpers';
 import { monthYearLabel, spokenDayLabel, weekdayInitials } from './calendarDateLabels';
-import { CAL_FIELD_LABEL, CAL_FOCUS, CAL_INPUT, CAL_SMALL_ICON_BUTTON } from './calendarUi';
+import { IconButton, Popover } from '../components/ui';
+import './calendarUi';
 
 function dateFromInput(value: string): Date | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
@@ -28,140 +29,107 @@ interface CalendarDateFieldProps {
 
 export function CalendarDateField({ label, value, min, align = 'left', weekStartsOn, onChange }: CalendarDateFieldProps) {
   const id = useId();
-  const [open, setOpen] = useState(false);
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const selected = dateFromInput(value) || new Date();
   const [focused, setFocused] = useState<Date>(selected);
-  const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
-  const minDate = min ? dateFromInput(min) : null;
+  const minKey = min && dateFromInput(min) ? min : null;
   const days = calendarMonthDays(focused, weekStartsOn);
   const focusedKey = localDateInputValue(focused);
+  const open = anchor !== null;
 
+  // Focus follows the day while moving with the keyboard inside the grid. The
+  // month buttons keep their own focus so they can be pressed repeatedly.
   useEffect(() => {
-    if (!open) return;
-    const close = (event: MouseEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    window.addEventListener('mousedown', close);
-    return () => window.removeEventListener('mousedown', close);
-  }, [open]);
-
-  // Focus follows the day while moving with the keyboard inside the grid, and
-  // lands on it when the picker opens. The month buttons keep their own focus
-  // so they can be pressed repeatedly.
-  useEffect(() => {
-    if (!open) return;
     const active = document.activeElement;
-    const insideGrid = Boolean(active && gridRef.current?.contains(active));
-    const onTrigger = active === triggerRef.current || active === document.body;
-    if (!insideGrid && !onTrigger) return;
+    if (!open || !(gridRef.current?.contains(active) || active === document.body)) return;
     gridRef.current?.querySelector<HTMLElement>(`[data-date="${focusedKey}"]`)?.focus();
   }, [focusedKey, open]);
 
   function openPicker() {
     setFocused(selected);
-    setOpen(true);
+    setAnchor(triggerRef.current);
   }
 
-  function choose(date: Date) {
-    // Compared as calendar days: the grid's days are at midnight and `minDate`
-    // is at noon, so comparing instants would refuse the first allowed day.
-    if (minDate && localDateInputValue(date) < localDateInputValue(minDate)) return;
-    onChange(localDateInputValue(date));
-    setOpen(false);
+  function closePicker() {
+    setAnchor(null);
     triggerRef.current?.focus();
   }
 
+  function choose(date: Date) {
+    const key = localDateInputValue(date);
+    if (minKey && key < minKey) return;
+    onChange(key);
+    closePicker();
+  }
+
   function onGridKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    // The picker owns its keys: calendar shortcuts must not fire behind it.
-    event.stopPropagation();
     const moves: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
-    if (event.key in moves) {
-      event.preventDefault();
-      setFocused(current => addCalendarDays(current, moves[event.key]));
-    } else if (event.key === 'PageUp' || event.key === 'PageDown') {
-      event.preventDefault();
-      setFocused(current => new Date(current.getFullYear(), current.getMonth() + (event.key === 'PageUp' ? -1 : 1), Math.min(current.getDate(), 28), 12));
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      setOpen(false);
-      triggerRef.current?.focus();
+    const step = moves[event.key];
+    let next: Date | null = null;
+    if (step !== undefined) next = addCalendarDays(focused, step);
+    else if (event.key === 'PageUp' || event.key === 'PageDown') {
+      next = new Date(focused.getFullYear(), focused.getMonth() + (event.key === 'PageUp' ? -1 : 1), Math.min(focused.getDate(), 28), 12);
     }
+    if (!next) return;
+    event.preventDefault();
+    // A disabled day cannot take focus, so the keyboard stops at the first allowed one.
+    const floor = minKey && localDateInputValue(next) < minKey ? dateFromInput(minKey) : null;
+    setFocused(floor || next);
   }
 
   return (
-    <div ref={rootRef} className="relative flex min-w-0 flex-col gap-1.5">
-      <span id={`${id}-label`} className={CAL_FIELD_LABEL}>{label}</span>
+    <div className="cal-field">
+      <span id={`${id}-label`} className="cal-field-label">{label}</span>
       <button
         ref={triggerRef}
         type="button"
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-labelledby={`${id}-label ${id}-value`}
-        onClick={() => (open ? setOpen(false) : openPicker())}
+        onClick={() => (open ? setAnchor(null) : openPicker())}
         onKeyDown={event => { if (event.key === 'ArrowDown') { event.preventDefault(); openPicker(); } }}
-        className={`${CAL_INPUT} flex cursor-pointer items-center gap-2 text-left`}
+        className="ui-input cal-date-trigger"
       >
-        <CalendarDays aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} />
-        <span id={`${id}-value`} className="min-w-0 truncate tabular-nums">{formatWeekdayDay(selected)}</span>
+        <span id={`${id}-value`}>{formatWeekdayDay(selected)}</span>
+        <CalendarDays aria-hidden="true" />
       </button>
-      {open && (
-        <div
-          role="dialog"
-          aria-label={`Choose ${label.toLowerCase()}`}
-          className={`dm-calendar-popover dm-overlay absolute ${align === 'right' ? 'right-0' : 'left-0'} top-[calc(100%+6px)] z-50 w-[264px] p-3`}
-          onKeyDown={onGridKeyDown}
-        >
-          <div className="mb-1.5 flex items-center justify-between gap-2">
-            <span className="dm-calendar-section-title pl-1 text-[calc(13px*var(--font-scale))] font-semibold text-[var(--text-primary)]" aria-live="polite">
-              {monthYearLabel(focused)}
-            </span>
-            <span className="flex gap-0.5">
-              <button type="button" aria-label="Previous month" title="Previous month" onClick={() => setFocused(current => new Date(current.getFullYear(), current.getMonth() - 1, 1, 12))} className={CAL_SMALL_ICON_BUTTON}>
-                <ChevronLeft aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
-              </button>
-              <button type="button" aria-label="Next month" title="Next month" onClick={() => setFocused(current => new Date(current.getFullYear(), current.getMonth() + 1, 1, 12))} className={CAL_SMALL_ICON_BUTTON}>
-                <ChevronRight aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
-              </button>
-            </span>
+      {anchor && (
+        <Popover anchor={anchor} onClose={() => setAnchor(null)} label={`Choose ${label.toLowerCase()}`}
+          align={align === 'right' ? 'end' : 'start'} width={264} className="cal-date-pop">
+          <div className="cal-mini-head">
+            <span aria-live="polite">{monthYearLabel(focused)}</span>
+            <IconButton icon={ChevronLeft} size="sm" label="Previous month" onClick={() => setFocused(current => new Date(current.getFullYear(), current.getMonth() - 1, 1, 12))} />
+            <IconButton icon={ChevronRight} size="sm" label="Next month" onClick={() => setFocused(current => new Date(current.getFullYear(), current.getMonth() + 1, 1, 12))} />
           </div>
-          <div className="grid grid-cols-7 text-center" aria-hidden="true">
-            {weekdayInitials(weekStartsOn).map((initial, index) => (
-              <span key={`${initial}-${index}`} className="py-1 text-[calc(12px*var(--font-scale))] font-medium text-[var(--text-tertiary)]">
-                {initial}
-              </span>
-            ))}
+          <div className="cal-mini-row" aria-hidden="true">
+            {weekdayInitials(weekStartsOn).map((initial, index) => <span key={`${initial}-${index}`}>{initial}</span>)}
           </div>
-          <div ref={gridRef} className="grid grid-cols-7 gap-y-0.5">
+          <div ref={gridRef} className="cal-mini-row" onKeyDown={onGridKeyDown}>
             {days.map(day => {
               const key = localDateInputValue(day.date);
-              const isSelected = key === value;
-              const disabled = Boolean(minDate && day.date < new Date(minDate.getFullYear(), minDate.getMonth(), minDate.getDate()));
               return (
                 <button
                   key={day.key}
                   type="button"
+                  className="cal-mini-day"
                   data-date={key}
+                  data-autofocus={key === focusedKey || undefined}
+                  data-out={day.inMonth ? undefined : 'true'}
                   tabIndex={key === focusedKey ? 0 : -1}
-                  disabled={disabled}
-                  aria-pressed={isSelected}
+                  disabled={Boolean(minKey && key < minKey)}
+                  aria-pressed={key === value}
+                  aria-current={day.isToday ? 'date' : undefined}
                   aria-label={`${spokenDayLabel(day.date)}${day.isToday ? ', today' : ''}`}
                   onClick={() => choose(day.date)}
-                  className={`mx-auto flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[calc(12px*var(--font-scale))] tabular-nums transition-colors disabled:cursor-default disabled:opacity-35 ${CAL_FOCUS} ${
-                    isSelected
-                      ? 'bg-[var(--accent-fill)] font-semibold text-[var(--on-accent)]'
-                      : day.isToday
-                        ? 'bg-[var(--cal-accent-tint)] font-semibold text-[var(--cal-accent-text)] shadow-[inset_0_0_0_1.5px_var(--cal-accent-ring)] hover:opacity-90'
-                        : day.inMonth ? 'font-medium text-[var(--text-primary)] hover:bg-[var(--hover-row)]' : 'text-[var(--text-tertiary)] hover:bg-[var(--hover-row)]'
-                  }`}
                 >
                   {day.date.getDate()}
                 </button>
               );
             })}
           </div>
-        </div>
+        </Popover>
       )}
     </div>
   );
@@ -203,8 +171,8 @@ export function CalendarTimeField({ label, value, onChange, onValidityChange }: 
   }
 
   return (
-    <label className="flex min-w-0 flex-col gap-1.5" htmlFor={`${id}-input`}>
-      <span className={CAL_FIELD_LABEL}>{label}</span>
+    <label className="cal-field" htmlFor={`${id}-input`}>
+      <span className="cal-field-label">{label}</span>
       <input
         id={`${id}-input`}
         value={text}
@@ -222,12 +190,12 @@ export function CalendarTimeField({ label, value, onChange, onValidityChange }: 
         }}
         onBlur={commit}
         onKeyDown={event => { if (event.key === 'Enter') commit(); }}
-        className={`${CAL_INPUT} tabular-nums`}
+        className="ui-input cal-time"
       />
       <datalist id={`${id}-times`}>
         {TIME_SUGGESTIONS.map(time => <option key={time} value={time} />)}
       </datalist>
-      {invalid && <span id={`${id}-error`} className="text-[calc(12px*var(--font-scale))] text-[var(--danger-solid)]">Use 24-hour time, like 14:30.</span>}
+      {invalid && <span id={`${id}-error`} className="cal-error">Use 24-hour time, like 14:30.</span>}
     </label>
   );
 }

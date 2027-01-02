@@ -1631,7 +1631,7 @@ export function useMailState({
   const clearThreadReminder = async (thread: MailThread) => {
     await window.electronAPI.deleteReminder(thread.accountId, thread.id);
     patchThread(thread.accountId, thread.id, current => ({ ...current, reminderAt: null }));
-    emitToast({ type: 'success', message: 'Reminder cleared.' });
+    emitToast({ type: 'success', message: 'Snooze removed.' });
   };
 
   const snoozeThread = async (thread: MailThread, date: Date) => {
@@ -1655,12 +1655,12 @@ export function useMailState({
 
     emitToast({
       type: 'success',
-      message: `Reminder set for ${describeReminder(date)}.`,
+      message: `Snoozed until ${describeReminder(date).replace(/^To/, 'to')}.`,
       actionLabel: 'Undo',
       onAction: () => {
         void clearThreadReminder(thread).catch(error => {
           console.error('Failed to clear reminder:', error);
-          emitToast({ type: 'error', message: 'Could not clear the reminder.' });
+          emitToast({ type: 'error', message: 'Could not remove the snooze.' });
         });
       },
     });

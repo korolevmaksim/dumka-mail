@@ -1,49 +1,44 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { parseReminderInput } from '../../../shared/reminderInput';
-import { REMINDER_PRESETS, reminderDate, describeReminder } from '../../../shared/reminders';
-import { CalendarClock, Check, Clock, LoaderCircle, Search, X } from 'lucide-react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { CalendarClock, CalendarRange, Clock, Sofa, Sun, Sunrise, Sunset, X, type LucideIcon } from 'lucide-react';
+import { normalizeClockInput, parseReminderInput } from '../../../shared/reminderInput';
+import { describeReminder, describeSnoozeOption, reminderDate, snoozeOptions, type SnoozeOption } from '../../../shared/reminders';
 import { useEscapeLayer } from '../hooks/useEscapeLayer';
+import { Button, cx, IconButton, MenuSeparator, placePopover, type PopoverPlacement } from './ui';
+import './common/menus.css';
 
-function pad2(value: number): string {
-  return String(value).padStart(2, '0');
-}
+const ICONS: Record<SnoozeOption['id'], LucideIcon> = {
+  laterToday: Sunrise, thisEvening: Sunset, tomorrow: Sun, thisWeekend: Sofa, nextWeek: CalendarRange,
+};
 
-function toDateInputValue(date: Date): string {
-  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
-}
-
-function toTimeInputValue(date: Date): string {
-  return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
-}
+const pad2 = (value: number) => String(value).padStart(2, '0');
+const toDateInputValue = (date: Date) => `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+const toTimeInputValue = (date: Date) => `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
 
 function dateFromInputs(dateValue: string, timeValue: string): Date | null {
   const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateValue);
-  const timeMatch = /^(\d{2}):(\d{2})$/.exec(timeValue);
-  if (!dateMatch || !timeMatch) return null;
-
-  const year = Number(dateMatch[1]);
-  const month = Number(dateMatch[2]) - 1;
-  const day = Number(dateMatch[3]);
-  const hours = Number(timeMatch[1]);
-  const minutes = Number(timeMatch[2]);
+  const time = normalizeClockInput(timeValue);
+  if (!dateMatch || !time) return null;
+  const [year, month, day] = [Number(dateMatch[1]), Number(dateMatch[2]) - 1, Number(dateMatch[3])];
+  const [hours, minutes] = time.split(':').map(Number);
   const date = new Date(year, month, day, hours, minutes, 0, 0);
-
-  if (
-    date.getFullYear() !== year ||
-    date.getMonth() !== month ||
-    date.getDate() !== day ||
-    date.getHours() !== hours ||
-    date.getMinutes() !== minutes
-  ) {
-    return null;
-  }
-
-  return date;
+  const exact = date.getFullYear() === year && date.getMonth() === month && date.getDate() === day
+    && date.getHours() === hours && date.getMinutes() === minutes;
+  return exact ? date : null;
 }
 
-// Reminder picker. It keeps the old preset behavior, but makes H usable without
-// a mouse: the query input receives focus, arrows/Enter choose presets, and
-// custom date/time inputs cover exact reminder scheduling.
+/** The Snooze button that opened the menu, when it was opened with one. */
+function snoozeTrigger(): HTMLElement | null {
+  if (typeof document === 'undefined') return null;
+  const element = document.activeElement;
+  if (!(element instanceof HTMLButtonElement) || element.closest('[data-thread-row]')) return null;
+  const name = `${element.getAttribute('aria-label') || ''} ${element.title} ${element.textContent || ''}`;
+  return /snooze/i.test(name) ? element : null;
+}
+
+interface Choice { key: string; title: string; hint?: string; icon: LucideIcon; date: Date }
+
+// Snooze picker. The field takes focus: arrows and Enter choose a preset, typed
+// text ("fri 14:00") is understood, and an exact date and time can be set.
 export function SnoozeMenu({
   onPick,
   onClose,
@@ -60,54 +55,73 @@ export function SnoozeMenu({
   // Esc closes the picker first, wherever focus is (also inside the composer).
   useEscapeLayer(true, onClose);
   const now = useMemo(() => new Date(), []);
-  const presetOptions = useMemo(() => (
-    REMINDER_PRESETS
-      .filter((p) => p.id !== 'custom')
-      .map((preset) => ({ preset, date: reminderDate(preset.id, now) }))
-      .filter((item): item is { preset: typeof REMINDER_PRESETS[number]; date: Date } => Boolean(item.date))
-  ), [now]);
+  const presets = useMemo(() => snoozeOptions(now), [now]);
+  const surfaceRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const dateRef = useRef<HTMLInputElement>(null);
   const statusId = useId();
+  const listId = useId();
+  const [opener] = useState(() => (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null));
+  const [anchor] = useState(() => (floating ? snoozeTrigger() : null));
+  const [place, setPlace] = useState<PopoverPlacement | null>(null);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const defaultCustomDate = useMemo(() => reminderDate('tomorrow', now) || new Date(now.getTime() + 24 * 60 * 60 * 1000), [now]);
+  const [custom, setCustom] = useState(false);
+  const defaultCustomDate = useMemo(() => reminderDate('tomorrow', now) || new Date(now.getTime() + 86_400_000), [now]);
   const [customDate, setCustomDate] = useState(() => toDateInputValue(defaultCustomDate));
   const [customTime, setCustomTime] = useState(() => toTimeInputValue(defaultCustomDate));
-  const parsedQueryDate = useMemo(() => parseReminderInput(query, now), [query, now]);
+  const parsed = useMemo(() => parseReminderInput(query, now), [query, now]);
   const customDateTime = useMemo(() => dateFromInputs(customDate, customTime), [customDate, customTime]);
   const customIsFuture = Boolean(customDateTime && customDateTime.getTime() > Date.now());
-  const containerClass = floating
-    ? 'fixed left-1/2 top-1/2 z-[80] w-[360px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2'
-    : `absolute top-full mt-2 ${align === 'right' ? 'right-0' : 'left-0'} z-[60] w-[340px]`;
+
+  const choices = useMemo<Choice[]>(() => {
+    const typed = query.trim().toLowerCase();
+    const matching = presets
+      .filter(preset => !typed || (preset.title.toLowerCase().includes(typed) && preset.date.getTime() !== parsed?.getTime()))
+      .map(preset => ({ key: preset.id, title: preset.title, hint: describeSnoozeOption(preset.date, now), icon: ICONS[preset.id], date: preset.date }));
+    return parsed ? [{ key: 'typed', title: describeReminder(parsed, now), icon: Clock, date: parsed }, ...matching] : matching;
+  }, [presets, parsed, query, now]);
+  const active = choices[Math.min(activeIndex, choices.length - 1)];
 
   useEffect(() => {
-    inputRef.current?.focus();
-    inputRef.current?.select();
-  }, []);
+    inputRef.current?.focus({ preventScroll: true });
+    if (!floating) return;
+    return () => {
+      const lost = !document.activeElement || document.activeElement === document.body;
+      if (lost && opener?.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, [floating, opener]);
+
+  useEffect(() => { if (custom) dateRef.current?.focus({ preventScroll: true }); }, [custom]);
+
+  useLayoutEffect(() => {
+    const surface = surfaceRef.current;
+    if (!anchor || !surface) return;
+    const update = () => setPlace(placePopover(anchor.getBoundingClientRect(),
+      { width: surface.offsetWidth, height: surface.offsetHeight }, { width: window.innerWidth, height: window.innerHeight }));
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(surface);
+    return () => observer.disconnect();
+  }, [anchor]);
 
   const pick = async (date: Date) => {
     if (isSubmitting) return;
-
     setIsSubmitting(true);
     setSubmitError(null);
     try {
       await onPick(date);
       onClose();
     } catch (error) {
-      console.error('Failed to set reminder:', error);
+      console.error('Failed to snooze:', error);
       setIsSubmitting(false);
-      setSubmitError('Could not set the reminder. Please try again.');
+      setSubmitError('Could not snooze. Please try again.');
     }
   };
 
-  const pickActivePreset = () => {
-    const option = presetOptions[activeIndex];
-    if (option) void pick(option.date);
-  };
-
-  const pickCustomDateTime = () => {
+  const pickCustom = () => {
     if (!customDateTime || customDateTime.getTime() <= Date.now()) {
       setSubmitError('Choose a date and time in the future.');
       return;
@@ -115,188 +129,123 @@ export function SnoozeMenu({
     void pick(customDateTime);
   };
 
-  const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const target = e.target as HTMLElement;
-    const isButton = target.tagName === 'BUTTON';
-    const isCustomInput = target.getAttribute('data-reminder-custom-input') === 'true';
+  const openCustom = () => {
+    if (parsed) { setCustomDate(toDateInputValue(parsed)); setCustomTime(toTimeInputValue(parsed)); }
+    setCustom(true);
+  };
 
+  const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.nativeEvent.isComposing) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
       onClose();
       return;
     }
-
-    if (e.key === 'ArrowDown' && !isCustomInput) {
-      e.preventDefault();
-      setActiveIndex((prev) => (presetOptions.length > 0 ? (prev + 1) % presetOptions.length : 0));
+    if (e.target !== inputRef.current) {
+      if (e.key === 'Enter' && e.target instanceof HTMLInputElement) { e.preventDefault(); pickCustom(); }
       return;
     }
-
-    if (e.key === 'ArrowUp' && !isCustomInput) {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
-      setActiveIndex((prev) => (presetOptions.length > 0 ? (prev - 1 + presetOptions.length) % presetOptions.length : 0));
+      if (choices.length) setActiveIndex((Math.min(activeIndex, choices.length - 1) + (e.key === 'ArrowDown' ? 1 : -1) + choices.length) % choices.length);
       return;
     }
-
-    if (e.key !== 'Enter' || isButton) return;
-
-    if (isSubmitting) {
-      e.preventDefault();
-      return;
-    }
-
-    if (isCustomInput) {
-      e.preventDefault();
-      pickCustomDateTime();
-      return;
-    }
-
+    if (e.key !== 'Enter') return;
     e.preventDefault();
-    if (parsedQueryDate) {
-      void pick(parsedQueryDate);
-      return;
-    }
-    if (query.trim()) {
-      setSubmitError('Enter a time like “tomorrow 10am” or choose a preset below.');
-      return;
-    }
-    pickActivePreset();
+    if (active) void pick(active.date);
+    else setSubmitError('Enter a time like “tomorrow 10:00” or pick a date.');
   };
 
-  return (
+  const centered = floating && !anchor;
+  const surface = (
     <div
-      className={`dm-overlay ${containerClass} rounded-xl border border-[var(--strong-border)] bg-[var(--raised-surface)] shadow-2xl scale-in`}
-      onClick={(e) => e.stopPropagation()}
+      ref={surfaceRef}
+      // `dm-overlay` lets the composer's popover host this menu.
+      className={cx('ui-pop menu-surface', !floating && 'dm-overlay menu-anchored', centered && 'menu-floating')}
+      data-align={floating ? undefined : align}
+      style={anchor ? { width: 340, left: place?.left ?? 0, top: place?.top ?? 0 } : undefined}
+      onClick={e => e.stopPropagation()}
       onKeyDown={handleKeyDown}
       role="dialog"
-      aria-label="Later"
+      aria-modal={centered || undefined}
+      aria-label="Snooze"
       aria-busy={isSubmitting}
       aria-describedby={isSubmitting || submitError ? statusId : undefined}
     >
-      <div className="flex items-start justify-between gap-3 border-b border-[var(--border)] px-3 py-2.5">
-        <div className="flex min-w-0 gap-2">
-          <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--accent)]/12 text-[var(--accent-ink)]">
-            <CalendarClock className="h-4 w-4" />
+      {(centered || targetSubject) && (
+        <div className="menu-head">
+          <div>
+            <strong>Snooze until</strong>
+            {targetSubject && <span className="ui-meta" title={targetSubject}>{targetSubject}</span>}
           </div>
-          <div className="min-w-0">
-            <div className="text-[calc(12px*var(--font-scale))] font-semibold text-[var(--text-primary)]">Later</div>
-            {targetSubject && (
-              <div className="mt-0.5 truncate text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">{targetSubject}</div>
-            )}
-          </div>
+          <IconButton icon={X} size="sm" label="Close" onClick={onClose} />
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          title="Close"
-          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--hover-row)] hover:text-[var(--text-primary)]"
-        >
-          <X className="h-3.5 w-3.5" />
-        </button>
+      )}
+      <div className="ui-search menu-input">
+        <Clock aria-hidden="true" />
+        <input
+          ref={inputRef}
+          type="text"
+          role="combobox"
+          aria-label="Snooze until"
+          aria-expanded={choices.length > 0}
+          aria-controls={listId}
+          aria-activedescendant={active ? `${listId}-${active.key}` : undefined}
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="Try “fri 14:00” or “in 3 days”"
+          value={query}
+          onChange={e => { setQuery(e.target.value); setActiveIndex(0); setSubmitError(null); }}
+        />
       </div>
-      <div className="border-b border-[var(--border)] p-2">
-        <div className="dm-control flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--panel-bg)] px-2.5 py-2 focus-within:border-[var(--accent)]">
-          <Search className="h-3.5 w-3.5 shrink-0 text-[var(--text-tertiary)]" />
-          <input
-            ref={inputRef}
-            type="text"
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setSubmitError(null);
-            }}
-            placeholder="Tomorrow 9am"
-            aria-label="Reminder time"
-            className="min-w-0 flex-1 bg-transparent text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)]"
-          />
-          {parsedQueryDate && (
-            <span className="flex min-w-0 max-w-[160px] items-center gap-1.5 text-[calc(11px*var(--font-scale))] font-medium text-[var(--accent-ink)]">
-              <span className="truncate">{describeReminder(parsedQueryDate, now)}</span>
-              <kbd className="shrink-0 rounded border border-[var(--border)] px-1 py-0.5 text-[calc(8px*var(--font-scale))] text-[var(--text-secondary)]">↵</kbd>
-            </span>
-          )}
+      {(isSubmitting || submitError) && (
+        <div id={statusId} role="status" aria-live="polite" className="menu-status" data-error={submitError ? true : undefined}>
+          {submitError || 'Snoozing…'}
         </div>
-        {(isSubmitting || submitError) && (
-          <div
-            id={statusId}
-            role="status"
-            aria-live="polite"
-            className={`px-1 pt-1.5 text-[calc(11px*var(--font-scale))] ${submitError ? 'text-[var(--danger-solid)]' : 'text-[var(--text-secondary)]'}`}
-          >
-            {submitError || 'Setting reminder…'}
-          </div>
-        )}
-      </div>
-      <div className="py-1.5">
-        {presetOptions.map(({ preset, date }, index) => (
-          <button
-            key={preset.id}
-            type="button"
-            onMouseEnter={() => setActiveIndex(index)}
-            onFocus={() => setActiveIndex(index)}
-            onClick={() => void pick(date)}
-            disabled={isSubmitting}
-            className={`w-full flex items-center justify-between gap-3 px-3 py-2 text-left cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-[-2px] active:translate-y-px disabled:cursor-wait disabled:opacity-60 ${
-              index === activeIndex ? 'bg-[var(--hover-row)]' : 'hover:bg-[var(--hover-row)]'
-            }`}
-          >
-            <span className="flex min-w-0 items-center gap-2">
-              <Clock className="h-3.5 w-3.5 shrink-0 text-[var(--text-tertiary)]" />
-              <span className="truncate text-[calc(12px*var(--font-scale))] font-medium text-[var(--text-primary)]">{preset.title}</span>
-            </span>
-            <span className="shrink-0 text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">{describeReminder(date, now)}</span>
+      )}
+      <div id={listId} role="listbox" aria-label="Times" className="menu-list">
+        {choices.map((choice, index) => (
+          <button key={choice.key} id={`${listId}-${choice.key}`} type="button" role="option" tabIndex={-1}
+            className="ui-menu-item" aria-selected={choice === active} data-active={choice === active || undefined}
+            disabled={isSubmitting} onMouseMove={() => setActiveIndex(index)} onMouseDown={e => e.preventDefault()}
+            onClick={() => void pick(choice.date)}>
+            <choice.icon aria-hidden="true" />
+            <span className="menu-text">{choice.title}</span>
+            {choice.hint ? <span className="ui-meta shrink-0">{choice.hint}</span> : <kbd aria-hidden="true">↵</kbd>}
           </button>
         ))}
       </div>
-      <div className="border-t border-[var(--border)] px-3 py-2.5">
-        <div className="mb-2 flex items-center justify-between gap-3">
-          <span className="text-[calc(11px*var(--font-scale))] font-semibold text-[var(--text-primary)]">Custom</span>
-          {customDateTime && (
-            <span className={`truncate text-[calc(11px*var(--font-scale))] ${customIsFuture ? 'text-[var(--text-secondary)]' : 'text-[var(--danger-solid)]'}`}>
-              {customIsFuture ? describeReminder(customDateTime, now) : 'Past time'}
+      {choices.length === 0 && !submitError && <p className="menu-note">Try “tomorrow 10:00”, “mon” or “in 2 hours”.</p>}
+      <MenuSeparator />
+      {custom ? (
+        <div className="snooze-custom">
+          <div className="snooze-custom-fields">
+            <input ref={dateRef} type="date" className="ui-input" aria-label="Date" min={toDateInputValue(now)}
+              value={customDate} disabled={isSubmitting} onChange={e => { setCustomDate(e.target.value); setSubmitError(null); }} />
+            <input type="text" inputMode="numeric" className="ui-input" aria-label="Time" placeholder="09:00" maxLength={8}
+              value={customTime} disabled={isSubmitting} autoComplete="off"
+              onFocus={e => e.currentTarget.select()}
+              onBlur={() => setCustomTime(value => normalizeClockInput(value) ?? value)}
+              onChange={e => { setCustomTime(e.target.value); setSubmitError(null); }} />
+          </div>
+          <div className="snooze-custom-foot">
+            <span className="ui-meta truncate" data-error={customIsFuture ? undefined : true}>
+              {!customDateTime ? 'Enter a date and a time like 14:30' : customIsFuture ? describeReminder(customDateTime, now) : 'This time has passed'}
             </span>
-          )}
+            <Button variant="primary" size="sm" disabled={!customIsFuture || isSubmitting} onClick={pickCustom}>Snooze</Button>
+          </div>
         </div>
-        <div className="grid grid-cols-[minmax(0,1fr)_96px_32px] gap-2">
-          <input
-            data-reminder-custom-input="true"
-            type="date"
-            value={customDate}
-            onChange={(e) => {
-              setCustomDate(e.target.value);
-              setSubmitError(null);
-            }}
-            disabled={isSubmitting}
-            aria-label="Custom reminder date"
-            className="min-w-0 rounded-lg border border-[var(--border)] bg-[var(--panel-bg)] px-2 py-1.5 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
-          />
-          <input
-            data-reminder-custom-input="true"
-            type="time"
-            value={customTime}
-            onChange={(e) => {
-              setCustomTime(e.target.value);
-              setSubmitError(null);
-            }}
-            disabled={isSubmitting}
-            aria-label="Custom reminder time"
-            className="min-w-0 rounded-lg border border-[var(--border)] bg-[var(--panel-bg)] px-2 py-1.5 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
-          />
-          <button
-            type="button"
-            disabled={!customIsFuture || isSubmitting}
-            onClick={pickCustomDateTime}
-            title="Set custom reminder"
-            aria-label="Set custom reminder"
-            className="flex h-[31px] w-8 items-center justify-center rounded-lg bg-[var(--accent-fill)] text-[var(--on-accent)] transition-opacity disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {isSubmitting
-              ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
-              : <Check className="h-3.5 w-3.5" />}
-          </button>
-        </div>
-      </div>
+      ) : (
+        <button type="button" className="ui-menu-item" disabled={isSubmitting} onClick={openCustom}>
+          <CalendarClock aria-hidden="true" /><span className="menu-text">Pick date and time…</span>
+        </button>
+      )}
     </div>
   );
+
+  if (!floating) return surface;
+  return centered
+    ? <div className="ui-scrim menu-scrim" onClick={onClose}>{surface}</div>
+    : <><div className="fixed inset-0 z-[110]" aria-hidden="true" onClick={onClose} />{surface}</>;
 }

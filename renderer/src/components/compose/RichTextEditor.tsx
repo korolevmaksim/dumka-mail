@@ -19,6 +19,8 @@ import {
 export interface RichTextEditorHandle {
   focus: () => void;
   focusAtStart: () => void;
+  /** After the text written above the signature and the quote. */
+  focusAtEndOfText?: () => void;
   execute: (command: string, value?: string) => void;
   insertHtml: (html: string) => void;
   insertText: (text: string) => void;
@@ -48,11 +50,11 @@ function isImageFile(file: File): boolean {
   return file.type.startsWith('image/');
 }
 
-// Keep the three writing sizes relative to the Harbor reading size.
+// The three writing sizes, around the reading size.
 const FONT_SIZE_CLASS: Record<'compact' | 'normal' | 'large', string> = {
   compact: 'text-[calc(13px*var(--font-scale))]',
-  normal: 'text-[calc(15px*var(--font-scale))]',
-  large: 'text-[calc(17px*var(--font-scale))]',
+  normal: 'text-[calc(14.5px*var(--font-scale))]',
+  large: 'text-[calc(16.5px*var(--font-scale))]',
 };
 
 function htmlForInsertedText(text: string): string {
@@ -189,6 +191,27 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
       selection?.removeAllRanges();
       selection?.addRange(range);
     },
+    focusAtEndOfText: () => {
+      const editor = editorRef.current;
+      if (!editor) return;
+      let last: Element | null = null;
+      for (const block of Array.from(editor.children)) {
+        if (block.matches('[data-dumka-signature], .gmail_signature, [data-dumka-quoted-reply], .gmail_quote')) break;
+        if (block.textContent?.trim()) last = block;
+      }
+      editor.focus();
+      const range = document.createRange();
+      if (last) {
+        range.selectNodeContents(last);
+        range.collapse(false);
+      } else {
+        range.setStart(editor, 0);
+        range.collapse(true);
+      }
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+    },
     execute: (command: string, value?: string) => {
       focusForCommand();
       document.execCommand(command, false, value);
@@ -236,7 +259,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
         </div>
       )}
       {isDraggingFiles && (
-        <div className="pointer-events-none absolute inset-2 z-10 flex items-center justify-center rounded-lg border-2 border-dashed border-[var(--accent)] bg-[var(--accent)]/10 text-[calc(13px*var(--font-scale))] font-semibold text-[var(--accent-ink)]">
+        <div className="compose-drop">
           Drop files to attach
         </div>
       )}

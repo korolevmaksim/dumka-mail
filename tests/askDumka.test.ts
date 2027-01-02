@@ -1,9 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  askAboutMailbox, askScopeKey, buildAskThreadContext, messagesOfThread, onMailboxQuestion, resolveAskAccess, settledTranscript, switchTranscript,
+  askableThread, askAboutMailbox, askScopeKey, askThreadKey, resolveAskScope, savedChatFitsScope, savedChatSourcesAllowed, buildAskThreadContext, messagesOfThread, onMailboxQuestion, resolveAskAccess, settledTranscript, switchTranscript,
   type AskTranscript,
 } from '../renderer/src/lib/askDumka';
-import { placeAskPanel } from '../renderer/src/components/layout/ask/placement';
 import type { AIChatMessage, Account } from '../shared/types';
 
 const A = 'a@example.com';
@@ -89,25 +88,41 @@ it('hands a mailbox question to the current listener only', () => {
   expect(listener.mock.calls).toEqual([['Find mail']]);
 });
 
-describe('placeAskPanel', () => {
-  const size = { width: 390, height: 600 };
-  const place = (right: number, bottom: number, reader: number | null, replyTop: number | null) => placeAskPanel({
-    frame: { left: 0, top: 0, right, bottom }, top: 60, size,
-    reader: reader === null ? null : { left: reader, top: 60, right, bottom },
-    reply: replyTop === null ? null : { left: reader ?? 0, top: replyTop, right, bottom },
+describe('chosen scope', () => {
+  const t = { id: 't', accountId: A };
+  const other = { id: 't', accountId: B };
+
+  it('starts with the open conversation and keeps a choice only for that conversation', () => {
+    const choice = { threadKey: askThreadKey(t), scope: 'mailbox' as const };
+    expect(resolveAskScope(t, null)).toBe('thread');
+    expect(resolveAskScope(t, choice)).toBe('mailbox');
+    expect(resolveAskScope(other, choice)).toBe('thread');
+    expect(resolveAskScope(null, { ...choice, scope: 'thread' })).toBe('mailbox');
   });
-  it('stays beside the conversation when there is room', () => {
-    const box = place(1440, 900, 620, 700);
-    expect(box.x + box.width).toBeLessThanOrEqual(620);
+
+  it('offers no conversation behind Calendar or a page', () => {
+    expect(askableThread(t, false)).toBeNull();
+    expect(askableThread(t, true)).toBe(t);
   });
-  it('stays above the reply when the conversation fills the window', () => {
-    const box = place(1120, 740, 200, 520);
-    expect(box.y + box.height).toBeLessThanOrEqual(520);
+
+  it('takes permissions from the chosen scope', () => {
+    const base = { settings: settings([B]), accounts, activeAccount: unified, openedThread: other };
+    expect(resolveAskAccess({ ...base, askThread: other }).status).toBe('off');
+    expect(resolveAskAccess({ ...base, askThread: null })).toEqual({ status: 'ready', accountIds: [A], blocked: [B] });
   });
-  it('never leaves a narrow window', () => {
-    const box = place(360, 640, 0, 200);
-    expect(box.x).toBeGreaterThanOrEqual(0);
-    expect(box.x + box.width).toBeLessThanOrEqual(360);
-    expect(box.y + box.height).toBeLessThanOrEqual(640);
+
+  it('reopens saved chats only in their own scope and within current permissions', () => {
+    const mailbox = { accountId: A, threadId: null };
+    const aboutT = { accountId: A, threadId: 't' };
+    expect(savedChatFitsScope(aboutT, t, access(unified, [], t))).toBe(true);
+    expect(savedChatFitsScope(aboutT, other, access(unified, [], other))).toBe(false);
+    expect(savedChatFitsScope(aboutT, null, access(unified))).toBe(false);
+    expect(savedChatFitsScope(mailbox, t, access(unified, [], t))).toBe(false);
+    expect(savedChatFitsScope(mailbox, null, access(unified))).toBe(true);
+    expect(savedChatFitsScope(mailbox, null, access(unified, [B]))).toBe(false);
+    expect(savedChatFitsScope(mailbox, null, access(accounts[0], [A]))).toBe(false);
+    const cited = [{ id: 'm', role: 'assistant', text: '', sources: [{ accountId: B }] }] as unknown as AIChatMessage[];
+    expect(savedChatSourcesAllowed(cited, access(accounts[0]))).toBe(false);
+    expect(savedChatSourcesAllowed(cited, access(unified))).toBe(true);
   });
 });

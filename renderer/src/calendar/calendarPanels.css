@@ -1,0 +1,123 @@
+/* Event panel, editor, date picker and dialogs. */
+@layer components {
+  .cal-panel { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--panel-bg); color: var(--text-primary); font-size: var(--ui); line-height: 1.45; }
+  .cal-panel-head { display: flex; align-items: center; gap: 2px; flex: none; padding: 8px 10px 0 20px; }
+  .cal-panel-head h2 { flex: 1; min-width: 0; font-weight: 600; }
+  .cal-panel-body { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 20px 24px; }
+  .cal-panel-body > * + .cal-section { margin-top: 20px; }
+  .cal-panel-body > .ui-banner { margin-bottom: 12px; }
+  .cal-panel-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: none; padding: 10px 16px 10px 20px; border-top: 1px solid var(--border); }
+  .cal-panel-foot > .ui-meta { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+  .cal-event-title { display: flex; gap: 12px; margin-bottom: 16px; }
+  .cal-event-title > i { flex: none; width: 12px; height: 12px; margin-top: 8px; border-radius: 4px; background: var(--ev); }
+  .cal-event-title > div { min-width: 0; }
+  .cal-event-title h2 { font-size: calc(23px * var(--font-scale)); line-height: 1.22; overflow-wrap: anywhere; user-select: text; }
+  .cal-event-title p { margin-top: 4px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  .cal-event-title p.ui-meta { margin-top: 2px; color: var(--text-tertiary); }
+
+  .cal-detail { display: flex; align-items: flex-start; gap: 12px; min-height: 34px; padding: 7px 0; color: var(--text-secondary); }
+  .cal-detail > svg { flex: none; width: 16px; height: 16px; margin-top: 2px; color: var(--text-tertiary); stroke-width: 1.8; }
+  .cal-detail > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .cal-detail[data-action="true"] { align-items: center; padding-block: 4px; }
+  .cal-detail[data-action="true"] > svg { margin-top: 0; }
+  .cal-detail .ui-link { font-size: inherit; white-space: normal; overflow-wrap: anywhere; }
+  .cal-detail .ui-tag { margin-left: 8px; vertical-align: 1px; }
+  .cal-selectable { user-select: text; }
+  .cal-notes { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+
+  .cal-rsvp { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 10px 0 4px; padding: 10px 12px; }
+  .cal-rsvp > span:first-child { flex: 1 0 auto; font-weight: 600; }
+  .cal-rsvp > .ui-meta { flex-basis: 100%; }
+  .cal-seg { flex: 1 1 auto; }
+  .cal-seg > button { flex: 1; padding: 0 10px; }
+  .cal-seg > button:disabled { opacity: .5; cursor: default; }
+
+  .cal-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 22px; margin-bottom: 6px; }
+  .cal-person { display: flex; align-items: center; gap: 10px; padding: 5px 0; line-height: 1.35; }
+  .cal-person > span:nth-child(2), .cal-mail > span:nth-child(2) { flex: 1; min-width: 0; }
+  :is(.cal-person, .cal-mail) b { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 550; }
+  .cal-person-name { display: flex; gap: 4px; }
+  .cal-person-name em { flex: none; color: var(--text-tertiary); font-style: normal; }
+  :is(.cal-person, .cal-mail) small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text-tertiary); font-size: var(--meta); }
+  .cal-answer { display: flex; align-items: center; gap: 5px; flex: none; color: var(--text-tertiary); font-size: var(--meta); }
+  .cal-answer svg { width: 15px; height: 15px; stroke-width: 2; }
+  .cal-answer[data-status="accepted"] svg { color: var(--success-solid); }
+  .cal-answer[data-status="declined"] svg { color: var(--danger-solid); }
+  .cal-answer[data-status="tentative"] svg { color: var(--warning-solid); }
+  .cal-mail { display: flex; align-items: center; gap: 10px; width: 100%; margin-bottom: 6px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; text-align: left; line-height: 1.35; }
+  .cal-mail:hover { background: var(--hover-row); }
+  .cal-mail[data-linked="true"] { border-color: var(--strong-border); }
+  .cal-actions { display: flex; flex-direction: column; align-items: flex-start; margin: 20px 0 0 -9px; }
+  .cal-actions .ui-btn { max-width: 100%; }
+
+  /* Form */
+  .cal-form { display: flex; flex-direction: column; gap: 12px; padding-top: 10px; }
+  .cal-form > * { flex: none; }
+  .cal-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .cal-field-label { color: var(--text-secondary); font-size: var(--meta); font-weight: 550; }
+  .cal-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; align-items: start; }
+  .cal-two > :only-child, .cal-two > .cal-wide { grid-column: 1 / -1; }
+  .cal-toggle { display: flex; align-items: center; gap: 9px; min-height: var(--ctl-h); cursor: pointer; }
+  .cal-toggle[data-beside="true"] { align-self: end; }
+  .cal-error { color: var(--danger-solid); font-size: var(--meta); }
+  .cal-status { display: flex; align-items: flex-start; gap: 7px; margin-top: -4px; font-size: var(--meta); font-weight: 500; font-variant-numeric: tabular-nums; color: var(--success-solid); }
+  .cal-status[data-tone="neutral"] { color: var(--text-tertiary); font-weight: 400; }
+  .cal-status svg { flex: none; width: 14px; height: 14px; margin-top: 1px; }
+  .cal-status span { color: var(--text-tertiary); font-weight: 400; }
+  .cal-overlaps { font-size: var(--meta); }
+  .cal-overlaps b { display: block; font-weight: 600; }
+  .cal-overlaps li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; margin-top: 3px; }
+  .cal-overlaps li span:last-child { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  .cal-quick.ui-input:not(:focus) { background: var(--inset-surface); }
+  .cal-quick-use { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 7px 10px; border-radius: var(--control-radius); background: var(--accent-surface); color: var(--accent-solid); font-size: var(--meta); font-weight: 500; text-align: left; }
+  .cal-quick-use svg { flex: none; width: 15px; height: 15px; }
+  .cal-quick-use span { min-width: 0; }
+  .cal-suffix { position: relative; }
+  .cal-suffix .ui-input { padding-right: 38px; appearance: textfield; font-variant-numeric: tabular-nums; }
+  .cal-suffix input::-webkit-inner-spin-button { appearance: none; }
+  .cal-suffix > span { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--text-tertiary); font-size: var(--meta); pointer-events: none; }
+  .cal-disclose { align-self: flex-start; margin-left: -9px; }
+  .cal-disclose[aria-expanded="true"]:not(:hover) { background: transparent; color: var(--text-secondary); }
+  .cal-disclose[aria-expanded="true"] svg { transform: rotate(180deg); }
+  .cal-inline-form { display: flex; flex-direction: column; gap: 8px; padding: 10px; }
+  .cal-inline-form > div { display: flex; justify-content: flex-end; gap: 6px; }
+  .cal-date-trigger { display: flex; align-items: center; gap: 8px; text-align: left; font-variant-numeric: tabular-nums; }
+  .cal-date-trigger span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .cal-date-trigger svg { flex: none; width: 15px; height: 15px; color: var(--text-tertiary); stroke-width: 1.8; }
+  .cal-date-pop.ui-pop { padding: 10px; }
+  .cal-date-pop .cal-mini-day { height: 32px; }
+  .cal-time { font-variant-numeric: tabular-nums; }
+  .cal-time::-webkit-calendar-picker-indicator { opacity: .5; cursor: pointer; }
+  :is(.cal-panel, .dm-calendar-form) .ui-input[aria-invalid="true"] { border-color: var(--danger-solid); }
+
+  .dm-calendar-availability { display: flex; flex-direction: column; gap: 8px; padding: 10px; }
+  .cal-avail-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 500; }
+  .cal-avail-error { color: var(--warning-solid); font-size: var(--meta); }
+  .cal-slots { display: flex; flex-direction: column; gap: 4px; }
+  .cal-slots .ui-btn { justify-content: flex-start; width: 100%; }
+  .cal-slots .ui-btn > span:first-of-type { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+  .cal-slots .ui-btn > span:last-child { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  .cal-slots .ui-btn[aria-pressed="true"] > span:last-child { color: inherit; }
+
+  .dm-calendar-form { display: flex; flex-direction: column; gap: 12px; padding: 14px; font-size: var(--ui); }
+  .dm-calendar-form > * + * { border-top: 0; }
+
+  /* Dialogs */
+  .cal-choices { display: flex; flex-direction: column; margin-top: 12px; }
+  .cal-choices label { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 12px; cursor: pointer; }
+  .cal-choices label:hover { background: var(--hover-row); }
+  .cal-dialog-issue { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; }
+  .cal-dialog-issue b { font-weight: 600; }
+  .cal-dialog-issue > div:last-child { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+}
+
+/* The shared recipient field, drawn like the other fields of the form. Its
+   own utilities sit in a later layer, so these rules stay unlayered. */
+.dm-calendar-participant-picker > div { padding: 0; border: 0; background: transparent; font-size: var(--ui); }
+.dm-calendar-participant-picker > div > span:first-child { display: block; margin-bottom: 5px; color: var(--text-secondary); font-size: var(--meta); font-weight: 550; line-height: 1.45; }
+.dm-calendar-participant-picker > div > div:first-of-type { gap: 4px; min-height: var(--ctl-h); padding: 2px 6px 2px 8px; border: 1px solid var(--control-border); border-radius: var(--control-radius); background: var(--panel-bg); cursor: text; }
+.dm-calendar-participant-picker > div > div:first-of-type:focus-within { border-color: var(--accent-solid); box-shadow: 0 0 0 3px var(--accent-surface); }
+.dm-calendar-participant-picker input[role="combobox"] { padding: 2px; font-size: var(--ui); line-height: 1.4; }
+.dm-calendar-participant-picker .compose-recipient { padding: 1px 4px 1px 8px; border-radius: 12px; }
+.dm-calendar-participant-picker .compose-recipient:not([title^="Invalid"]) { border-color: transparent; background: var(--control-bg); }

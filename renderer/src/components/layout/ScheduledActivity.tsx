@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CalendarClock } from 'lucide-react';
-import { formatDateTime } from '../../../../shared/dateFormat';
+import { Send, TriangleAlert } from 'lucide-react';
+import { formatTime, formatWeekdayDay } from '../../../../shared/dateFormat';
 import type { ScheduledSendEntry } from '../../../../shared/scheduledSend';
 import { useAppStore } from '../../stores/AppStore';
+import { Banner, Button } from '../ui';
 
 export function ScheduledActivity() {
   const { activeAccount, accounts } = useAppStore();
@@ -12,7 +13,7 @@ export function ScheduledActivity() {
 }
 
 function ScheduledRows({ ids }: { ids: string[] }) {
-  const { cancelScheduledSend } = useAppStore();
+  const { cancelScheduledSend, draftsList } = useAppStore();
   const [entries, setEntries] = useState<ScheduledSendEntry[]>([]);
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -39,7 +40,8 @@ function ScheduledRows({ ids }: { ids: string[] }) {
           refresh(value => value + 1);
         }, Math.min(Date.parse(scheduled[0].sendAt) - now, 2_147_483_647));
       }
-    }).catch(() => {
+    }).catch(cause => {
+      console.error('Could not load scheduled messages:', cause);
       if (!current) return;
       setEntries([]);
       setError(true);
@@ -61,21 +63,35 @@ function ScheduledRows({ ids }: { ids: string[] }) {
   };
 
   if (!entries.length && !error) return null;
-  return <>
-    <h3>Scheduled messages</h3>
-    {error && <button type="button" className="harbor-choice" onClick={() => refresh(value => value + 1)}>
-      Could not load scheduled messages. Try again
-    </button>}
-    {entries.map(entry => (
-      <details key={entry.actionId}>
-        <summary>{entry.subject.trim() || '(No subject)'} · {formatDateTime(entry.sendAt)}</summary>
-        <p>From {entry.accountId} · Scheduled for {formatDateTime(entry.sendAt)}</p>
-        <button type="button" className="harbor-choice" disabled={busy !== null}
-          onClick={() => void cancel(entry)}>
-          <CalendarClock size={16} aria-hidden="true" />
-          {busy === entry.actionId ? 'Canceling…' : 'Cancel send and return to Drafts'}
-        </button>
-      </details>
-    ))}
-  </>;
+  return (
+    <section className="act-section">
+      <h2 className="ui-label act-heading">Scheduled to send</h2>
+      {error && (
+        <Banner tone="warning" icon={TriangleAlert} actions={<Button size="sm" onClick={() => refresh(value => value + 1)}>Try again</Button>}>
+          Could not load scheduled messages.
+        </Banner>
+      )}
+      {entries.length > 0 && (
+        <div className="ui-card">
+          {entries.map(entry => {
+            const to = draftsList.find(draft => draft.id === entry.draftId)?.to ?? [];
+            const recipients = to.length ? `To ${to[0].name || to[0].email}${to.length > 1 ? ` and ${to.length - 1} more` : ''}` : '';
+            const when = `${formatWeekdayDay(entry.sendAt)}, ${formatTime(entry.sendAt)}`;
+            return (
+              <div key={entry.actionId} className="ui-row act-row">
+                <span className="act-icon"><Send aria-hidden="true" /></span>
+                <div className="act-text">
+                  <b>{entry.subject.trim() || '(no subject)'}</b>
+                  <small>{[recipients, when, ids.length > 1 ? `from ${entry.accountId}` : ''].filter(Boolean).join(' · ')}</small>
+                </div>
+                <Button size="sm" disabled={busy !== null} title="Cancel send and return to Drafts" onClick={() => void cancel(entry)}>
+                  {busy === entry.actionId ? 'Canceling…' : 'Cancel send'}
+                </Button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
 }

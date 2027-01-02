@@ -21,7 +21,7 @@ describe('appKeymapBindings', () => {
     expect(labels).toContain('Find in message');
     expect(labels).toContain('Move to trash');
     expect(labels).toContain('Move to spam');
-    expect(labels).toContain('Ignore');
+    expect(labels).toContain('Mute');
     expect(labels).not.toContain('Focus Queue');
     expect(labels).not.toContain('Refresh Gmail');
     expect(labels).not.toContain('Continue Older Mail');
@@ -69,14 +69,14 @@ describe('appKeymapBindings', () => {
 describe('one vocabulary for actions', () => {
   const labels = appKeymapBindings(settings({ vimNavigation: true })).map(binding => binding.label);
 
-  it('calls archiving Archive and snoozing Later, never Mark Done, Remind or Snooze', () => {
+  it('calls archiving Archive and snoozing Snooze, never Mark Done, Remind or Later', () => {
     expect(labels).toContain('Archive');
-    expect(labels).toContain('Later…');
-    expect(labels).toContain('Archive the Clear section');
+    expect(labels).toContain('Snooze…');
+    expect(labels).toContain('Archive low priority mail');
     expect(labels).toContain('Ask Dumka');
-    expect(labels).toContain('Ignore');
+    expect(labels).toContain('Mute');
     for (const label of labels) {
-      expect(label).not.toMatch(/mark done|remind|snooze/i);
+      expect(label).not.toMatch(/mark done|remind|ignore|^later/i);
       expect(label).not.toMatch(/thread/i);
     }
   });

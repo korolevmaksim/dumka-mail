@@ -1,117 +1,140 @@
-import { useLayoutEffect, useRef, useState } from 'react';
-import { Download, ExternalLink, MailOpen, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { ArrowRight, ChevronDown, ChevronUp, Download, ExternalLink, Mail, X } from 'lucide-react';
 import { canOpenExternally, formatByteSize, sanitizeAttachmentFilename } from '../../../../shared/attachments';
-import { rasterMime, SHELF_PREVIEW_BYTES, type ShelfFile } from '../../../../shared/attachmentShelf';
-import { messageHeaderDate } from '../../../../shared/dateFormat';
-import { FileArtwork } from './FileArtwork';
+import { rasterMime, shelfFileId, shelfPreviewKind, type ShelfFile } from '../../../../shared/attachmentShelf';
+import { formatFullDateTime } from '../../../../shared/dateFormat';
+import { Avatar, Button, IconButton } from '../ui';
+import { cachedPreview, runFileAction, type FileAction, type FilePreviewData } from './fileActions';
+import { fileSender } from './fileDisplay';
+import { FileStage } from './FileStage';
 
 interface FilePreviewProps {
   file: ShelfFile;
   subject: string;
   onClose: () => void;
   onSource: () => void;
+  /** Position among the files that can be stepped through. */
+  position?: { index: number; total: number; more?: boolean };
+  onStep?: (delta: 1 | -1) => void;
+  /** The person chose this file, so a small image may be fetched without another click. */
+  autoLoad?: boolean;
+  /** Delay before that fetch, so stepping quickly past files fetches nothing. */
+  autoLoadDelay?: number;
+  /** In the full browser the list beside it carries the way back. */
+  browsing?: boolean;
+  onLoaded?: () => void;
 }
 
-type Action = 'preview' | 'open' | 'save';
+export function FilePreview({ file, position, onStep, onClose, browsing = false, ...rest }: FilePreviewProps) {
+  return (
+    <section className="dm-file-preview" aria-label="File preview" data-file-preview tabIndex={-1}>
+      <FileView key={shelfFileId(file)} file={file} {...rest} nav={<>
+        {!browsing && <IconButton icon={X} label="Close preview" title="Close preview (Esc)" onClick={onClose} />}
+        {position && <span className="dm-file-count">{position.index + 1} of {position.total}{position.more ? '+' : ''}</span>}
+        {position && onStep && <>
+          <IconButton icon={ChevronUp} label="Previous file" title="Previous file (↑)" disabled={position.index <= 0} onClick={() => onStep(-1)} />
+          <IconButton icon={ChevronDown} label="Next file" title="Next file (↓)" disabled={position.index >= position.total - 1} onClick={() => onStep(1)} />
+        </>}
+      </>} />
+    </section>
+  );
+}
 
-export function FilePreview({ file, subject, onClose, onSource }: FilePreviewProps) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [busy, setBusy] = useState<Action | null>(null);
-  const [preview, setPreview] = useState(file.thumbnail);
-  const [notice, setNotice] = useState('');
-  const { accountId, threadId, messageId, id, index, mimeType, sizeBytes } = file;
+function FileView({ file, subject, onSource, onLoaded, autoLoad = false, autoLoadDelay = 0, nav }: Pick<FilePreviewProps, 'file' | 'subject' | 'onSource' | 'onLoaded' | 'autoLoad' | 'autoLoadDelay'> & { nav: ReactNode }) {
   const filename = sanitizeAttachmentFilename(file.filename);
-  const received = messageHeaderDate(file.receivedAt);
-  const openable = canOpenExternally(mimeType, filename);
-  const image = rasterMime(mimeType);
-  const text = /^(?:text\/(?:plain|csv|calendar|markdown)|application\/json)(?:;|$)/i.test(mimeType);
-  const canPreview = (image || text) && sizeBytes > 0 && sizeBytes <= SHELF_PREVIEW_BYTES;
+  const received = formatFullDateTime(file.receivedAt);
+  const openable = canOpenExternally(file.mimeType, filename);
+  const kind = shelfPreviewKind(file);
+  const sender = fileSender(file);
 
-  useLayoutEffect(() => {
-    const node = dialog.current;
-    node?.showModal();
-    return () => node?.close();
+  const [preview, setPreview] = useState<FilePreviewData | undefined>(() => cachedPreview(file));
+  const wantsAutoLoad = autoLoad && kind === 'image' && !file.thumbnail && !preview;
+  const [loading, setLoading] = useState(wantsAutoLoad);
+  const [busy, setBusy] = useState<FileAction | null>(null);
+  const [notice, setNotice] = useState<{ text: string; failed: boolean } | null>(null);
+  const [broken, setBroken] = useState(false);
+  const mounted = useRef(true);
+  const latest = useRef(file);
+  latest.current = file;
+  const loadedRef = useRef(onLoaded);
+  loadedRef.current = onLoaded;
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
   }, []);
 
-  const run = async (action: Action) => {
+  const load = useCallback(async () => {
+    setLoading(true);
+    setNotice(null);
+    const outcome = await runFileAction(window.electronAPI, latest.current, 'preview', () => mounted.current);
+    if (!mounted.current) return;
+    setLoading(false);
+    if (outcome.preview) { setPreview(outcome.preview); loadedRef.current?.(); }
+    if (outcome.notice) setNotice({ text: outcome.notice, failed: Boolean(outcome.failed) });
+  }, []);
+
+  const delay = useRef(autoLoadDelay);
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!wantsAutoLoad || autoStarted.current) return;
+    const timer = window.setTimeout(() => { autoStarted.current = true; void load(); }, delay.current);
+    return () => window.clearTimeout(timer);
+  }, [wantsAutoLoad, load]);
+
+  const act = async (action: FileAction) => {
+    if (action === 'preview') { if (!loading) void load(); return; }
     if (busy) return;
     setBusy(action);
-    setNotice('');
-    try {
-      const api = window.electronAPI;
-      const part = await api.readShelfFile({ accountId, threadId, messageId, id, index });
-      if (!dialog.current?.open) return;
-      if (!part || part.filename !== file.filename || part.mimeType !== mimeType || part.sizeBytes !== sizeBytes) {
-        setNotice('This file has changed or is no longer available. Open the message to check.');
-        return;
-      }
-      const fetchId = part.attachmentId || part.id;
-      const base64Data = part.base64Data;
-      if (action === 'preview' && canPreview) {
-        const data = base64Data || await api.fetchAttachmentData(accountId, messageId, fetchId);
-        if (!data || data.length > Math.ceil(SHELF_PREVIEW_BYTES / 3) * 4) {
-          setNotice('Preview unavailable. Save the file to view it.');
-          return;
-        }
-        // Never load active documents or mail markup into a frame or webview.
-        if (text) {
-          const raw = atob(data.replace(/-/g, '+').replace(/_/g, '/'));
-          setPreview(new TextDecoder().decode(Uint8Array.from(raw.slice(0, 64_000), char => char.charCodeAt(0))));
-          if (raw.length > 64_000) setNotice('Showing the first 64 KB.');
-        } else {
-          setPreview(data);
-        }
-      } else if (action === 'open' && openable) {
-        const result = await api.openAttachment(accountId, messageId, fetchId, filename, mimeType, { base64Data });
-        if (!result.ok) setNotice(result.message);
-      } else if (action === 'save') {
-        const result = await api.downloadAttachment(accountId, messageId, fetchId, filename, { base64Data, saveAs: true });
-        if (result.ok) setNotice('File saved.');
-      }
-    } catch {
-      setNotice(`Could not ${action} this file. Check your connection and try again.`);
-    } finally {
-      setBusy(null);
-    }
+    setNotice(null);
+    const outcome = await runFileAction(window.electronAPI, file, action, () => mounted.current);
+    if (!mounted.current) return;
+    setBusy(null);
+    if (outcome.notice) setNotice({ text: outcome.notice, failed: Boolean(outcome.failed) });
   };
 
+  const showing = !broken && Boolean((rasterMime(file.mimeType) && (preview || file.thumbnail)) || preview?.content);
+  const status = notice ?? (preview?.truncated ? { text: 'Showing the first 64 KB.', failed: false } : null);
+
   return (
-    <dialog
-      className="dm-file-dialog" ref={dialog} role="dialog" aria-modal="true" aria-label={filename}
-      onCancel={event => { event.preventDefault(); onClose(); }}
-      onClick={event => { if (event.target === event.currentTarget) onClose(); }}
-      onKeyDown={event => event.stopPropagation()}
-    >
-      <div>
-        <header>
-          <h2 dir="auto">{filename}</h2>
-          <button type="button" onClick={onClose} aria-label="Close preview" title="Close preview (Esc)"><X size={18} /></button>
-        </header>
-        <p>
-          <bdi>{file.senderName || file.senderEmail}</bdi>
-          {received && <> · <time dateTime={file.receivedAt}>{received}</time></>}
-          {' · '}{formatByteSize(sizeBytes)}
-        </p>
-        <p dir="auto">{subject}</p>
-        {text && preview ? <pre>{preview}</pre> : <FileArtwork file={file} data={preview} />}
-        <footer>
-          <button type="button" onClick={onSource}><MailOpen size={16} />Open message</button>
-          {canPreview && !preview && (
-            <button type="button" disabled={!!busy} onClick={() => void run('preview')}>
-              {busy === 'preview' ? 'Loading…' : 'Load preview'}
-            </button>
-          )}
-          {openable && (
-            <button type="button" disabled={!!busy} onClick={() => void run('open')} title="Open in default app">
-              <ExternalLink size={16} />{busy === 'open' ? 'Opening…' : 'Open'}
-            </button>
-          )}
-          <button type="button" disabled={!!busy} onClick={() => void run('save')}>
-            <Download size={16} />{busy === 'save' ? 'Saving…' : 'Save as…'}
-          </button>
-        </footer>
-        {notice && <p role="status">{notice}</p>}
+    <>
+      <div className="ui-toolbar dm-file-toolbar">
+        {nav}
+        <span className="flex-1" />
+        {openable && (
+          <Button variant="ghost" icon={ExternalLink} disabled={Boolean(busy)} title="Open in default app" aria-label="Open in default app" onClick={() => void act('open')}>
+            <span className="dm-file-toolbar-label">{busy === 'open' ? 'Opening…' : 'Open'}</span>
+          </Button>
+        )}
+        <Button variant={showing || loading ? 'primary' : 'secondary'} icon={Download} disabled={Boolean(busy)}
+          title="Save as…" aria-label="Save as…" className="ml-1" onClick={() => void act('save')}>
+          {busy === 'save' ? 'Saving…' : 'Save'}
+        </Button>
       </div>
-    </dialog>
+      <div className="dm-file-body">
+        <header className="dm-file-meta">
+          <div className="dm-file-meta-text">
+            <h2 dir="auto" title={filename}>{filename}</h2>
+            <p>
+              <span className="dm-file-meta-who">
+                <Avatar name={file.senderName || file.senderEmail} seed={file.senderEmail} size={18} />
+                <bdi title={file.senderEmail}>{sender}</bdi>
+              </span>
+              {received && <time dateTime={file.receivedAt}>{received}</time>}
+              <span>{formatByteSize(file.sizeBytes)}</span>
+            </p>
+          </div>
+          <button type="button" className="dm-file-source" onClick={onSource} title="Open conversation"
+            aria-label={`Open conversation: ${subject || '(no subject)'}`}>
+            <Mail aria-hidden="true" />
+            <span><small>From conversation</small><b dir="auto">{subject || '(no subject)'}</b></span>
+            <ArrowRight aria-hidden="true" />
+          </button>
+        </header>
+        <FileStage file={file} filename={filename} preview={preview} loading={loading} busy={Boolean(busy)}
+          openable={openable} broken={broken} onBroken={() => setBroken(true)} onAction={action => void act(action)} />
+        {status && <p className="dm-file-notice" role="status" data-failed={status.failed || undefined}>{status.text}</p>}
+      </div>
+    </>
   );
 }

@@ -7,9 +7,11 @@
 //   laterToday  -> now + 3 hours
 //   thisEvening -> today at 18:00:00, or next day 18:00:00 if already past
 //   tomorrow    -> next calendar day at 09:00:00
-//   thisWeekend -> next Saturday at 09:00:00 (strictly after now, weekday rollover)
+//   thisWeekend -> next Saturday at 09:00:00; on a Saturday after 09:00, Sunday at 09:00:00
 //   nextWeek    -> next Monday at 09:00:00 (strictly after now, weekday rollover)
 //   custom      -> null (caller supplies an explicit date)
+
+import { formatDateTime, formatTime, formatWeekdayDay } from './dateFormat';
 
 export type ReminderPresetId =
   | 'laterToday'
@@ -36,6 +38,7 @@ export const REMINDER_PRESETS: ReminderPreset[] = [
 const HOUR_MS = 60 * 60 * 1000;
 
 // JS Date.getDay(): 0 = Sunday, 1 = Monday, ... 6 = Saturday.
+const SUNDAY = 0;
 const SATURDAY = 6;
 const MONDAY = 1;
 
@@ -82,8 +85,11 @@ export function reminderDate(id: ReminderPresetId, now: Date = new Date()): Date
       return d;
     }
 
-    case 'thisWeekend':
-      return nextWeekdayAt(now, SATURDAY, 9);
+    case 'thisWeekend': {
+      const saturday = nextWeekdayAt(now, SATURDAY, 9);
+      // Later on a Saturday the rest of this weekend is Sunday.
+      return now.getDay() === SATURDAY && saturday.getDate() !== now.getDate() ? nextWeekdayAt(now, SUNDAY, 9) : saturday;
+    }
 
     case 'nextWeek':
       return nextWeekdayAt(now, MONDAY, 9);
@@ -100,17 +106,30 @@ export function reminderDate(id: ReminderPresetId, now: Date = new Date()): Date
   }
 }
 
-const timeFormatter = new Intl.DateTimeFormat('en-US', {
-  hour: 'numeric',
-  minute: '2-digit',
-});
+export interface SnoozeOption {
+  id: Exclude<ReminderPresetId, 'custom'>;
+  title: string;
+  date: Date;
+}
 
-const weekdayFormatter = new Intl.DateTimeFormat('en-US', { weekday: 'long' });
-
-const monthDayFormatter = new Intl.DateTimeFormat('en-US', {
-  month: 'short',
-  day: 'numeric',
-});
+/**
+ * The presets worth offering now. "Later today" and "This evening" only while
+ * they still fall on today, "This weekend" only on weekdays, and no two
+ * options for the same moment.
+ */
+export function snoozeOptions(now: Date = new Date()): SnoozeOption[] {
+  const options: SnoozeOption[] = [];
+  const weekend = now.getDay() === SATURDAY || now.getDay() === SUNDAY;
+  for (const { id, title } of REMINDER_PRESETS) {
+    if (id === 'custom' || (id === 'thisWeekend' && weekend)) continue;
+    const date = reminderDate(id, now);
+    if (!date) continue;
+    if ((id === 'laterToday' || id === 'thisEvening') && date.getDate() !== now.getDate()) continue;
+    if (options.some(option => option.date.getTime() === date.getTime())) continue;
+    options.push({ id, title, date });
+  }
+  return options;
+}
 
 function startOfDay(d: Date): number {
   const x = new Date(d.getTime());
@@ -118,27 +137,25 @@ function startOfDay(d: Date): number {
   return x.getTime();
 }
 
+const daysAhead = (date: Date, now: Date) => Math.round((startOfDay(date) - startOfDay(now)) / 86_400_000);
+
 /**
  * Produces a short, human-readable description of a reminder's due time relative
- * to `now`, e.g. "Overdue", "Today at 6:00 PM", "Tomorrow at 9:00 AM",
- * "Saturday at 9:00 AM", or "Jul 26 at 9:00 AM".
+ * to `now`, e.g. "Overdue", "Today, 18:00", "Tomorrow, 09:00",
+ * "Sat, Jun 27, 09:00", or "Jul 26, 09:00".
  */
 export function describeReminder(date: Date, now: Date = new Date()): string {
   if (date.getTime() < now.getTime()) {
     return 'Overdue';
   }
+  const dayDiff = daysAhead(date, now);
+  if (dayDiff <= 0) return `Today, ${formatTime(date)}`;
+  if (dayDiff === 1) return `Tomorrow, ${formatTime(date)}`;
+  if (dayDiff <= 7) return `${formatWeekdayDay(date, now)}, ${formatTime(date)}`;
+  return formatDateTime(date, now);
+}
 
-  const time = timeFormatter.format(date);
-  const dayDiff = Math.round((startOfDay(date) - startOfDay(now)) / 86_400_000);
-
-  if (dayDiff <= 0) {
-    return `Today at ${time}`;
-  }
-  if (dayDiff === 1) {
-    return `Tomorrow at ${time}`;
-  }
-  if (dayDiff <= 6) {
-    return `${weekdayFormatter.format(date)} at ${time}`;
-  }
-  return `${monthDayFormatter.format(date)} at ${time}`;
+/** The moment beside a preset, which already says "Tomorrow": "Today, 18:00" or "Sat, Jun 27, 09:00". */
+export function describeSnoozeOption(date: Date, now: Date = new Date()): string {
+  return daysAhead(date, now) <= 0 ? `Today, ${formatTime(date)}` : `${formatWeekdayDay(date, now)}, ${formatTime(date)}`;
 }

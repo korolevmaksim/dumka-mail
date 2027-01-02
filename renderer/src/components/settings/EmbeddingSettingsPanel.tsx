@@ -1,12 +1,18 @@
-import { useCallback, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
-import { AlertCircle, Check, RefreshCw, RotateCcw, Trash2, XCircle } from 'lucide-react';
-import { Toggle } from './SettingsControls';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { RefreshCw, RotateCcw, Trash2, XCircle } from 'lucide-react';
+import { Button, IconButton } from '../ui';
+import { ConfirmDialog } from './ConfirmDialog';
+import { LinkButton, Metrics, ProgressBar, Select, StatusText, TextInput } from './SettingsControls';
+import { useRevealable } from './settingsContext';
+import { countLabel, errorMessage, formatCount } from './settingsValues';
+import { Field, SettingRow, SettingSelectRow, SettingToggleRow, SettingsBlock, SettingsCard, SettingsGroup } from './tabs/SettingsPageParts';
 import { useAppStore } from '../../stores/AppStore';
 import { emitToast } from '../../lib/toastBus';
 import {
   AI_SECRET_STORED_PLACEHOLDER,
   type AIEmbeddingProvider,
   type AIEmbeddingSettings,
+  type EmbeddingIndexJobState,
   type EmbeddingIndexReindexOptions,
   type EmbeddingIndexStatus,
 } from '../../../../shared/types';
@@ -17,13 +23,8 @@ import {
 } from '../../../../shared/embeddingProviders';
 import { normalizeAccountKey, pruneAccountKeyVariants, resolveAccountEntry } from './embeddingAccountKeys';
 
-type FormKeys = Record<string, string>;
-
-interface EmbeddingSettingsPanelProps {
-  formKeys: FormKeys;
-  setFormKeys: Dispatch<SetStateAction<FormKeys>>;
-  onSecretBlur: (key: string, value: string) => Promise<void>;
-}
+const PROVIDER_NAMES: Partial<Record<AIEmbeddingProvider, string>> = { ollama: 'Ollama (local)', openAICompatible: 'Custom compatible' };
+const JOB_LABELS: Record<EmbeddingIndexJobState, string> = { idle: 'Idle', running: 'Preparing', completed: 'Done', failed: 'Failed', cancelled: 'Stopped' };
 
 type TestStatus =
   | { status: 'idle' }
@@ -37,17 +38,26 @@ function isStoredSecretPlaceholder(value?: string): boolean {
   return value === AI_SECRET_STORED_PLACEHOLDER;
 }
 
-function formatCount(value: number): string {
-  return new Intl.NumberFormat().format(value);
-}
-
 function compactModelKey(model: string): string {
   if (model.length <= 68) return model;
-  return `${model.slice(0, 38)}...${model.slice(-22)}`;
+  return `${model.slice(0, 38)}…${model.slice(-22)}`;
 }
 
-export function EmbeddingSettingsPanel({ formKeys, setFormKeys, onSecretBlur }: EmbeddingSettingsPanelProps) {
+export function EmbeddingSettingsPanel() {
   const store = useAppStore();
+  const [formKeys, setFormKeys] = useState<Record<string, string>>({});
+  const [setupOpen, setSetupOpen] = useRevealable(['embeddings']);
+  const [confirming, setConfirming] = useState<'rebuild' | 'deleteCurrent' | 'deleteOld' | null>(null);
+  const saveSecret = async (key: string, value: string) => {
+    const trimmed = value.trim();
+    if (!trimmed || isStoredSecretPlaceholder(trimmed)) return;
+    await store.saveAIConfig({ [key]: trimmed });
+    setFormKeys(prev => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
   const [testStatus, setTestStatus] = useState<TestStatus>({ status: 'idle' });
   const [indexStatus, setIndexStatus] = useState<EmbeddingIndexStatus | null>(null);
   const [indexError, setIndexError] = useState<string | null>(null);
@@ -81,7 +91,7 @@ export function EmbeddingSettingsPanel({ formKeys, setFormKeys, onSecretBlur }: 
 
   const providerConfig = getEmbeddingProviderConfig(embeddingSettings.provider);
   const keyName = providerConfig.apiKeyEnv;
-  const keyValue = keyName ? formKeys[keyName] || '' : '';
+  const keyValue = keyName ? formKeys[keyName] ?? store.customEnv[keyName] ?? '' : '';
 
   const currentModelStats = indexStatus?.models.find(model => model.isCurrent) || null;
   const isIndexRunning = indexStatus?.job?.state === 'running';
@@ -126,7 +136,7 @@ export function EmbeddingSettingsPanel({ formKeys, setFormKeys, onSecretBlur }: 
     }
 
     if (keyName && keyValue && !isStoredSecretPlaceholder(keyValue)) {
-      await onSecretBlur(keyName, keyValue);
+      await saveSecret(keyName, keyValue);
     }
 
     return true;
@@ -141,8 +151,8 @@ export function EmbeddingSettingsPanel({ formKeys, setFormKeys, onSecretBlur }: 
     setIndexError(null);
     try {
       setIndexStatus(await window.electronAPI.getEmbeddingIndexStatus(activeAccountId));
-    } catch (err: any) {
-      setIndexError(err?.message || String(err));
+    } catch (err) {
+      setIndexError(errorMessage(err));
     }
   }, [activeAccountId]);
 
@@ -167,7 +177,7 @@ export function EmbeddingSettingsPanel({ formKeys, setFormKeys, onSecretBlur }: 
 
   const runIndexAction = async (action: IndexAction, options?: EmbeddingIndexReindexOptions) => {
     if (!activeAccountId) {
-      emitToast({ type: 'warning', message: 'Connect a mail account before indexing.' });
+      emitToast({ type: 'warning', message: 'Connect a mail account first.' });
       return;
     }
 
@@ -189,21 +199,21 @@ export function EmbeddingSettingsPanel({ formKeys, setFormKeys, onSecretBlur }: 
         if (!currentModel) return;
         const result = await window.electronAPI.deleteEmbeddingIndex(activeAccountId, currentModel);
         setIndexStatus(result.status);
-        emitToast({ type: 'success', message: `Deleted ${formatCount(result.deleted)} current index rows.` });
+        emitToast({ type: 'success', message: `Deleted related search data for ${countLabel(result.deleted, 'message')}.` });
         return;
       }
 
       if (action === 'deleteOld') {
         const result = await window.electronAPI.deleteOtherEmbeddingIndexes(activeAccountId);
         setIndexStatus(result.status);
-        emitToast({ type: 'success', message: `Deleted ${formatCount(result.deleted)} old index rows.` });
+        emitToast({ type: 'success', message: `Deleted older related search data for ${countLabel(result.deleted, 'message')}.` });
         return;
       }
 
       if (!(await ensureProviderReady())) return;
       setIndexStatus(await window.electronAPI.startEmbeddingReindex(activeAccountId, options));
-    } catch (err: any) {
-      const message = err?.message || String(err);
+    } catch (err) {
+      const message = errorMessage(err);
       setIndexError(message);
       emitToast({ type: 'error', message });
     } finally {
@@ -219,285 +229,133 @@ export function EmbeddingSettingsPanel({ formKeys, setFormKeys, onSecretBlur }: 
       const result = await window.electronAPI.testEmbeddingConfig(embeddingSettings);
       setTestStatus({
         status: 'success',
-        message: `${result.provider} returned ${result.dimensions} dimensions`,
+        message: `Connected (${result.provider}, ${result.dimensions} dimensions)`,
       });
-    } catch (err: any) {
-      setTestStatus({ status: 'error', message: err?.message || String(err) });
+    } catch (err) {
+      setTestStatus({ status: 'error', message: errorMessage(err) });
     }
   };
 
   const semanticSearchDisabled = !semanticSearchEnabled;
   const controlsDisabled = !activeAccountId || Boolean(indexBusy) || isIndexRunning || semanticSearchDisabled;
   const currentIndexRows = currentModelStats?.count || 0;
+  const hasIndex = currentIndexRows > 0 || (indexStatus?.otherIndexedMessages || 0) > 0;
+  const showSetup = semanticSearchEnabled || setupOpen || hasIndex;
+  const spin = (action: IndexAction) => (indexBusy === action ? 'st-spin' : undefined);
+  const job = indexStatus?.job;
 
   return (
-    <div className="border border-[var(--border)] rounded-[var(--panel-radius)] p-4 bg-[var(--rail-bg)] flex flex-col gap-3">
-      {store.accounts.length > 1 && (
-        <div className="flex items-center justify-between border-b border-[var(--border)] pb-3 mb-1">
-          <div className="flex flex-col gap-0.5">
-            <span className="text-[calc(12px*var(--font-scale))] font-semibold text-[var(--text-primary)]">Configure Account</span>
-            <span className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">Select email account to configure embeddings</span>
-          </div>
-          <select
-            aria-label="Account to configure embeddings"
-            value={activeAccountId}
-            onChange={(event) => setLocalAccountId(event.target.value)}
-            className="bg-[var(--panel-bg)] border border-[var(--control-border)] rounded-[var(--control-radius)] px-2 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none cursor-pointer"
-          >
-            {store.accounts.map(acc => (
-              <option key={acc.email} value={acc.email}>
-                {acc.displayName || acc.email}
-              </option>
-            ))}
-          </select>
-        </div>
+    <SettingsGroup title="Related search" anchor="embeddings">
+      {confirming && (
+        <ConfirmDialog title={confirming === 'rebuild' ? 'Rebuild related search?' : 'Delete related search data?'}
+          confirmLabel={confirming === 'rebuild' ? 'Rebuild' : 'Delete'} danger={confirming !== 'rebuild'} onClose={() => setConfirming(null)}
+          onConfirm={() => void runIndexAction(confirming, confirming === 'rebuild' ? { clearCurrent: true } : undefined)}>
+          {confirming === 'rebuild'
+            ? 'All messages of this account are sent to the provider again. This can take a while and may cost money.'
+            : 'Your mail is not affected. Related results come back only after the data is built again.'}
+        </ConfirmDialog>
       )}
-
-      <div className="flex items-center justify-between">
-        <div className="flex flex-col gap-0.5">
-          <span id="semantic-search-toggle-label" className="text-[calc(12px*var(--font-scale))] font-semibold text-[var(--text-primary)]">Semantic Search Embeddings</span>
-          <span id="semantic-search-toggle-desc" className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">Provider, model, dimensions, and local endpoint for semantic indexing</span>
-        </div>
-        <Toggle
-          checked={semanticSearchEnabled}
-          onChange={(value) => {
+      <SettingsCard>
+        {store.accounts.length > 1 && (
+          <SettingSelectRow rowKey="embeddingsAccount" title="Account" value={activeAccountId} onChange={setLocalAccountId}
+            options={store.accounts.map(account => ({ value: account.email, label: account.email }))} />
+        )}
+        <SettingToggleRow rowKey="semanticSearch" title="Related search results" checked={semanticSearchEnabled} disabled={!accountKey}
+          description={semanticSearchEnabled
+            ? 'Finds mail by meaning as well as exact words. Message text is sent to the provider below'
+            : 'Search matches exact words only'}
+          before={!semanticSearchEnabled && !hasIndex && accountKey
+            ? <LinkButton aria-expanded={setupOpen} onClick={() => setSetupOpen(!setupOpen)}>{setupOpen ? 'Hide setup' : 'Set up'}</LinkButton>
+            : undefined}
+          onChange={value => {
             if (!accountKey) return;
-            store.updateSettings(settings => {
-              if (!settings.ai.semanticSearchEnabledByAccount) {
-                settings.ai.semanticSearchEnabledByAccount = {};
-              }
+            void store.updateSettings(settings => {
+              if (!settings.ai.semanticSearchEnabledByAccount) settings.ai.semanticSearchEnabledByAccount = {};
               pruneAccountKeyVariants(settings.ai.semanticSearchEnabledByAccount, accountKey);
               settings.ai.semanticSearchEnabledByAccount[accountKey] = value;
             });
-          }}
-          ariaLabelledBy="semantic-search-toggle-label"
-          ariaDescribedBy="semantic-search-toggle-desc"
-        />
-      </div>
-
-      <div className="flex items-center justify-between">
-        <span className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)] font-semibold">Embedding Provider</span>
-        <select
-          aria-label="Embedding Provider"
-          value={embeddingSettings.provider}
-          onChange={(event) => updateProvider(event.target.value as AIEmbeddingProvider)}
-          className="bg-[var(--panel-bg)] border border-[var(--control-border)] rounded-[var(--control-radius)] px-2 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none cursor-pointer"
-        >
-          {EMBEDDING_PROVIDER_ORDER.map(provider => {
-            const config = getEmbeddingProviderConfig(provider);
-            return <option key={provider} value={provider}>{config.optionLabel}</option>;
-          })}
-        </select>
-      </div>
-
-      <div className="grid grid-cols-2 gap-2">
-        {keyName && (
-          <input
-            type="password"
-            aria-label={`${providerConfig.displayName} API key`}
-            placeholder={providerConfig.requiresApiKey ? 'API Key' : 'API Key (optional)'}
-            className="bg-[var(--panel-bg)] border border-[var(--control-border)] rounded-[var(--control-radius)] px-2.5 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none"
-            value={keyValue}
-            onFocus={(event) => {
-              if (isStoredSecretPlaceholder(keyValue)) event.currentTarget.select();
-            }}
-            onBlur={(event) => void onSecretBlur(keyName, event.currentTarget.value)}
-            onChange={(event) => setFormKeys(prev => ({ ...prev, [keyName]: event.target.value }))}
-          />
-        )}
-        <input
-          type="text"
-          aria-label="Embedding base URL"
-          placeholder="Base URL"
-          className="bg-[var(--panel-bg)] border border-[var(--control-border)] rounded-[var(--control-radius)] px-2.5 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none"
-          value={embeddingSettings.baseURL}
-          onChange={(event) => updateEmbeddings({ baseURL: event.target.value })}
-        />
-      </div>
-
-      <div className="grid grid-cols-2 gap-2">
-        <input
-          type="text"
-          aria-label="Embedding model"
-          placeholder={`Embedding model, as ${providerConfig.displayName} names it`}
-          autoComplete="off"
-          spellCheck={false}
-          className="bg-[var(--panel-bg)] border border-[var(--control-border)] rounded-[var(--control-radius)] px-2.5 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none"
-          value={embeddingSettings.model}
-          onChange={(event) => updateEmbeddings({ model: event.target.value, dimensions: null })}
-        />
-        {providerConfig.supportsDimensions ? (
-          <input
-            type="number"
-            min={1}
-            step={1}
-            aria-label="Embedding dimensions"
-            placeholder="Dimensions (empty: the model's own)"
-            className="bg-[var(--panel-bg)] border border-[var(--control-border)] rounded-[var(--control-radius)] px-2.5 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none"
-            value={embeddingSettings.dimensions || ''}
-            onChange={(event) => updateEmbeddings({ dimensions: event.target.value ? Number(event.target.value) : null })}
-          />
-        ) : <span />}
-      </div>
-      {!embeddingSettings.model && (
-        <span className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">
-          Enter the embedding model to use. Nothing is indexed until one is set.
-        </span>
-      )}
-
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={handleTest}
-          disabled={testStatus.status === 'testing'}
-          className="flex items-center gap-1 px-2.5 py-1 border border-[var(--border)] text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] hover:border-[var(--strong-border)] rounded cursor-pointer transition-colors disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)] active:translate-y-px"
-        >
-          <RefreshCw className={`w-3 h-3 ${testStatus.status === 'testing' ? 'animate-spin' : ''}`} />
-          {testStatus.status === 'testing' ? 'Testing…' : 'Test Embeddings'}
-        </button>
-        {testStatus.status === 'success' && (
-          <span className="text-[calc(12px*var(--font-scale))] text-[var(--success-solid)] font-medium flex items-center gap-1">
-            <Check className="w-3.5 h-3.5" /> {testStatus.message}
-          </span>
-        )}
-        {testStatus.status === 'error' && (
-          <span className="text-[calc(12px*var(--font-scale))] text-[var(--danger-solid)] font-medium flex items-start gap-1 min-w-0">
-            <AlertCircle className="w-3 h-3 shrink-0 mt-0.5" />
-            <span className="truncate">{testStatus.message}</span>
-          </span>
-        )}
-      </div>
-
-      <div className="border-t border-[var(--border)] pt-3 flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0 flex flex-col gap-0.5">
-            <span className="text-[calc(12px*var(--font-scale))] font-semibold text-[var(--text-primary)]">Embedding Index</span>
-            <span className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)] truncate" title={indexStatus?.currentModel || ''}>
-              {activeAccountId ? `Account: ${activeAccountId}` : 'No account selected'}
-              {indexStatus?.currentModel ? ` • ${compactModelKey(indexStatus.currentModel)}` : ''}
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => void runIndexAction('refresh')}
-            disabled={!activeAccountId || Boolean(indexBusy)}
-            className="flex items-center gap-1 px-2 py-1 border border-[var(--border)] text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] hover:border-[var(--strong-border)] rounded cursor-pointer transition-colors disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)]"
-          >
-            <RefreshCw className={`w-3 h-3 ${indexBusy === 'refresh' ? 'animate-spin' : ''}`} />
-            Refresh
-          </button>
-        </div>
-
-        <div className="h-1.5 rounded-full bg-[var(--app-bg)] overflow-hidden border border-[var(--border)]">
-          <div
-            className={`h-full ${isIndexRunning ? 'bg-[var(--accent)]' : 'bg-[var(--success)]'} transition-all`}
-            style={{ width: `${isIndexRunning && jobProgress !== null ? jobProgress : coverageProgress}%` }}
-          />
-        </div>
-
-        <div className="grid grid-cols-4 gap-2 text-[calc(12px*var(--font-scale))]">
-          <div className="bg-[var(--app-bg)] border border-[var(--border)] rounded p-2">
-            <div className="text-[var(--text-secondary)]">Indexed</div>
-            <div className="text-[var(--text-primary)] font-semibold">{formatCount(indexStatus?.indexedMessages || 0)}</div>
-          </div>
-          <div className="bg-[var(--app-bg)] border border-[var(--border)] rounded p-2">
-            <div className="text-[var(--text-secondary)]">Pending</div>
-            <div className="text-[var(--text-primary)] font-semibold">{formatCount(indexStatus?.pendingMessages || 0)}</div>
-          </div>
-          <div className="bg-[var(--app-bg)] border border-[var(--border)] rounded p-2">
-            <div className="text-[var(--text-secondary)]">Total</div>
-            <div className="text-[var(--text-primary)] font-semibold">{formatCount(indexStatus?.totalMessages || 0)}</div>
-          </div>
-          <div className="bg-[var(--app-bg)] border border-[var(--border)] rounded p-2">
-            <div className="text-[var(--text-secondary)]">Old Rows</div>
-            <div className="text-[var(--text-primary)] font-semibold">{formatCount(indexStatus?.otherIndexedMessages || 0)}</div>
-          </div>
-        </div>
-
-        {indexStatus?.job && indexStatus.job.state !== 'completed' && (
-          <div className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">
-            Job {indexStatus.job.state}: {formatCount(indexStatus.job.processed)} / {formatCount(indexStatus.job.total)}
-            {indexStatus.job.failed > 0 ? ` • ${formatCount(indexStatus.job.failed)} failed` : ''}
-            {indexStatus.job.error ? ` • ${indexStatus.job.error}` : ''}
-          </div>
-        )}
-
-        {semanticSearchDisabled && (
-          <div className="text-[calc(12px*var(--font-scale))] text-[var(--warning-solid)]">
-            Semantic search is off. Indexing controls are disabled until you enable it.
-          </div>
-        )}
-        {indexError && (
-          <div className="text-[calc(12px*var(--font-scale))] text-[var(--danger-solid)] flex items-start gap-1 min-w-0">
-            <AlertCircle className="w-3 h-3 shrink-0 mt-0.5" />
-            <span className="truncate">{indexError}</span>
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center gap-2">
-          {isIndexRunning ? (
-            <button
-              type="button"
-              onClick={() => void runIndexAction('cancel')}
-              disabled={indexBusy === 'cancel'}
-              className="flex items-center gap-1 px-2.5 py-1 border border-[var(--danger)] text-[calc(12px*var(--font-scale))] text-[var(--danger-solid)] hover:bg-[var(--danger)]/10 rounded cursor-pointer transition-colors disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)]"
-            >
-              <XCircle className="w-3 h-3" />
-              Cancel
-            </button>
-          ) : (
-            <>
-              <button
-                type="button"
-                onClick={() => void runIndexAction('reindex')}
-                disabled={controlsDisabled}
-                className="flex items-center gap-1 px-2.5 py-1 border border-[var(--border)] text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] hover:border-[var(--strong-border)] rounded cursor-pointer transition-colors disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)]"
-              >
-                <RefreshCw className={`w-3 h-3 ${indexBusy === 'reindex' ? 'animate-spin' : ''}`} />
-                Reindex Missing
-              </button>
-              <button
-                type="button"
-                onClick={() => void runIndexAction('rebuild', { clearCurrent: true })}
-                disabled={controlsDisabled}
-                className="flex items-center gap-1 px-2.5 py-1 border border-[var(--border)] text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] hover:border-[var(--strong-border)] rounded cursor-pointer transition-colors disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)]"
-              >
-                <RotateCcw className={`w-3 h-3 ${indexBusy === 'rebuild' ? 'animate-spin' : ''}`} />
-                Rebuild Current
-              </button>
-              <button
-                type="button"
-                onClick={() => void runIndexAction('deleteCurrent')}
-                disabled={!activeAccountId || Boolean(indexBusy) || currentIndexRows === 0}
-                className="flex items-center gap-1 px-2.5 py-1 border border-[var(--border)] text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] hover:border-[var(--danger)] hover:text-[var(--danger-solid)] rounded cursor-pointer transition-colors disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)]"
-              >
-                <Trash2 className="w-3 h-3" />
-                Delete Current
-              </button>
-              <button
-                type="button"
-                onClick={() => void runIndexAction('deleteOld')}
-                disabled={!activeAccountId || Boolean(indexBusy) || (indexStatus?.otherIndexedMessages || 0) === 0}
-                className="flex items-center gap-1 px-2.5 py-1 border border-[var(--border)] text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] hover:border-[var(--danger)] hover:text-[var(--danger-solid)] rounded cursor-pointer transition-colors disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)]"
-              >
-                <Trash2 className="w-3 h-3" />
-                Delete Old
-              </button>
-            </>
-          )}
-        </div>
-
-        {indexStatus?.models.length ? (
-          <div className="flex flex-col gap-1 text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">
-            {indexStatus.models.slice(0, 4).map(model => (
-              <div key={model.model} className="flex items-center justify-between gap-2 min-w-0">
-                <span className="truncate" title={model.model}>{model.isCurrent ? 'Current' : 'Old'}: {compactModelKey(model.model)}</span>
-                <span className="shrink-0 text-[var(--text-primary)]">{formatCount(model.count)}</span>
+          }} />
+        {showSetup && (
+          <>
+            <SettingsBlock>
+              <div className="st-grid">
+                <Field label="Provider">
+                  <Select full value={embeddingSettings.provider} onChange={updateProvider}
+                    options={EMBEDDING_PROVIDER_ORDER.map(provider => ({ value: provider, label: PROVIDER_NAMES[provider] ?? getEmbeddingProviderConfig(provider).optionLabel }))} />
+                </Field>
+                <Field label="Embedding model">
+                  <TextInput autoComplete="off" spellCheck={false} placeholder={`As ${providerConfig.displayName} names it`} value={embeddingSettings.model}
+                    onChange={model => updateEmbeddings({ model, dimensions: null })} />
+                </Field>
+                {keyName && (
+                  <Field label={providerConfig.requiresApiKey ? 'API key' : 'API key (optional)'}>
+                    <TextInput type="password" autoComplete="off" placeholder="Paste your key" value={keyValue}
+                      onFocus={event => { if (isStoredSecretPlaceholder(keyValue)) event.currentTarget.select(); }}
+                      onBlur={event => void saveSecret(keyName, event.currentTarget.value)}
+                      onChange={next => setFormKeys(prev => ({ ...prev, [keyName]: next }))} />
+                  </Field>
+                )}
+                <Field label="Server address">
+                  <TextInput spellCheck={false} placeholder="https://" value={embeddingSettings.baseURL} onChange={baseURL => updateEmbeddings({ baseURL })} />
+                </Field>
+                {providerConfig.supportsDimensions && (
+                  <Field label="Dimensions (optional)">
+                    <TextInput type="number" min={1} step={1} placeholder="Model default" value={embeddingSettings.dimensions ? String(embeddingSettings.dimensions) : ''}
+                      onChange={next => updateEmbeddings({ dimensions: next ? Number(next) : null })} />
+                  </Field>
+                )}
               </div>
-            ))}
-          </div>
-        ) : null}
-      </div>
-    </div>
+              {!embeddingSettings.model && <span className="st-desc">Enter an embedding model. Nothing is prepared until one is set.</span>}
+              <div className="st-line">
+                <Button size="sm" disabled={testStatus.status === 'testing'} onClick={() => void handleTest()}>{testStatus.status === 'testing' ? 'Testing…' : 'Test connection'}</Button>
+                {testStatus.status === 'success' && <StatusText tone="success">{testStatus.message}</StatusText>}
+                {testStatus.status === 'error' && <StatusText tone="error">{testStatus.message}</StatusText>}
+              </div>
+            </SettingsBlock>
+            <SettingRow rowKey="embeddingIndex" title="Prepared messages"
+              description={<span title={indexStatus?.currentModel || ''}>{activeAccountId || 'No account selected'}</span>}
+              control={() => <IconButton icon={RefreshCw} label="Refresh status" className={spin('refresh')} disabled={!activeAccountId || Boolean(indexBusy)} onClick={() => void runIndexAction('refresh')} />}>
+              <ProgressBar label="Prepared messages" done={!isIndexRunning} percent={isIndexRunning && jobProgress !== null ? jobProgress : coverageProgress} />
+              <Metrics label="Related search data" items={[
+                { label: 'Ready', value: formatCount(indexStatus?.indexedMessages || 0) },
+                { label: 'Waiting', value: formatCount(indexStatus?.pendingMessages || 0) },
+                { label: 'Total', value: formatCount(indexStatus?.totalMessages || 0) },
+                { label: 'From older models', value: formatCount(indexStatus?.otherIndexedMessages || 0) },
+              ]} />
+              {job && job.state !== 'completed' && job.state !== 'idle' && (
+                <span className="st-desc">
+                  {JOB_LABELS[job.state]}: {formatCount(job.processed)} of {formatCount(job.total)}
+                  {job.failed > 0 ? ` · ${formatCount(job.failed)} failed` : ''}{job.error ? ` · ${job.error}` : ''}
+                </span>
+              )}
+              {semanticSearchDisabled && <span className="st-desc">Turn on related search to prepare messages.</span>}
+              {indexError && <StatusText tone="error">{indexError}</StatusText>}
+              <div className="st-line">
+                {isIndexRunning ? (
+                  <Button size="sm" variant="danger" icon={XCircle} disabled={indexBusy === 'cancel'} onClick={() => void runIndexAction('cancel')}>Stop</Button>
+                ) : (
+                  <>
+                    <Button size="sm" icon={RefreshCw} className={spin('reindex')} disabled={controlsDisabled} onClick={() => void runIndexAction('reindex')}>Prepare missing</Button>
+                    <Button size="sm" icon={RotateCcw} className={spin('rebuild')} disabled={controlsDisabled} onClick={() => setConfirming('rebuild')}>Rebuild</Button>
+                    <Button size="sm" variant="danger" icon={Trash2} disabled={!activeAccountId || Boolean(indexBusy) || currentIndexRows === 0} onClick={() => setConfirming('deleteCurrent')}>Delete current</Button>
+                    <Button size="sm" variant="danger" icon={Trash2} disabled={!activeAccountId || Boolean(indexBusy) || (indexStatus?.otherIndexedMessages || 0) === 0} onClick={() => setConfirming('deleteOld')}>Delete older</Button>
+                  </>
+                )}
+              </div>
+              {indexStatus?.models.length ? (
+                <div className="st-field">
+                  {indexStatus.models.slice(0, 4).map(model => (
+                    <div key={model.model} className="st-line st-desc" data-between data-nowrap>
+                      <span className="st-path" title={model.model}>{model.isCurrent ? 'Current' : 'Older'}: {compactModelKey(model.model)}</span>
+                      <span className="st-value">{formatCount(model.count)}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </SettingRow>
+          </>
+        )}
+      </SettingsCard>
+    </SettingsGroup>
   );
 }

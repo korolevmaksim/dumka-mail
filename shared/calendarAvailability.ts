@@ -1,3 +1,4 @@
+import { formatTimeRange, formatWeekdayDay } from './dateFormat';
 import type { CalendarBusyInterval, CalendarEvent, CalendarEventRecurrence, CalendarFreeBusyResult, CalendarInvite, CalendarSettings } from './types';
 
 export interface CalendarAvailabilitySlot {
@@ -81,21 +82,13 @@ function roundUp(date: Date, stepMinutes: number): Date {
   return new Date(Math.ceil(date.getTime() / stepMs) * stepMs);
 }
 
-function formatTimeRange(start: Date, end: Date): string {
-  const options: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit' };
-  return `${start.toLocaleTimeString(undefined, options)} - ${end.toLocaleTimeString(undefined, options)}`;
-}
-
-function formatDay(date: Date): string {
-  return date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-}
-
 function overlaps(startA: number, endA: number, startB: number, endB: number): boolean {
   return startA < endB && startB < endA;
 }
 
-function eventBlocksAvailability(event: CalendarEvent): boolean {
-  return event.status !== 'cancelled';
+/** Cancelled events, events marked as free and declined invitations take none of the person's time. */
+export function eventBlocksAvailability(event: Pick<CalendarEvent, 'status' | 'transparency' | 'selfResponseStatus'>): boolean {
+  return event.status !== 'cancelled' && event.transparency !== 'transparent' && event.selfResponseStatus !== 'declined';
 }
 
 export function findCalendarConflicts(
@@ -359,7 +352,7 @@ export function freeBusyWarningMessage(result: CalendarFreeBusyResult, attendeeE
 }
 
 function slotFromRange(start: Date, end: Date): CalendarAvailabilitySlot {
-  const dayLabel = formatDay(start);
+  const dayLabel = formatWeekdayDay(start);
   const timeLabel = formatTimeRange(start, end);
   return {
     startAt: start.toISOString(),

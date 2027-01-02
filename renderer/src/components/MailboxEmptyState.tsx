@@ -1,49 +1,31 @@
-import { LoaderCircle, type LucideIcon } from 'lucide-react';
+import { ListFilter, LoaderCircle, SearchX, TriangleAlert, type LucideIcon } from 'lucide-react';
 import type { MailboxEmptyCopy } from '../../../shared/mailboxEmptyCopy';
-import './mailbox/harborMailbox.css';
+import { Button, EmptyState } from './ui';
+import './mailbox/mailbox.css';
 
-export function MailboxEmptyState({
-  icon: Icon,
-  copy,
-  onClearSearch,
-  onRetryLoad,
-}: {
+export function MailboxEmptyState({ icon, copy, onClearSearch, onRetryLoad, onClearFilter }: {
   icon: LucideIcon;
   copy: MailboxEmptyCopy;
   onClearSearch: () => void;
   onRetryLoad?: () => void;
+  onClearFilter?: () => void;
 }) {
+  const view = (): { icon: LucideIcon; action?: { label: string; run: () => void } } => {
+    switch (copy.action) {
+      case 'clearSearch': return { icon: SearchX, action: { label: 'Clear search', run: onClearSearch } };
+      case 'retryLoad': return { icon: TriangleAlert, action: onRetryLoad && { label: 'Try again', run: onRetryLoad } };
+      case 'clearFilter': return { icon: ListFilter, action: onClearFilter && { label: 'Clear filter', run: onClearFilter } };
+      case 'none': return { icon: copy.busy ? LoaderCircle : icon };
+      default: { const never: never = copy.action; return never; }
+    }
+  };
+  const shown = view();
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      className="flex flex-1 flex-col items-center justify-center bg-[var(--panel-bg)] p-8 text-center text-[var(--text-secondary)]"
-    >
-      {copy.busy ? (
-        <LoaderCircle aria-hidden="true" className="mb-3 h-7 w-7 animate-spin text-[var(--accent-solid)] opacity-80 motion-reduce:animate-none" />
-      ) : (
-        <Icon aria-hidden="true" strokeWidth={1.6} className="mb-3 h-8 w-8 text-[var(--accent-solid)] opacity-45" />
-      )}
-      <p className="text-[calc(15px*var(--font-scale))] font-semibold tracking-[-0.015em] text-[var(--text-primary)]">{copy.title}</p>
-      <p className="mt-1.5 max-w-[280px] text-[calc(13px*var(--font-scale))] leading-relaxed text-[var(--text-secondary)]">{copy.body}</p>
-      {copy.action === 'clearSearch' && (
-        <button
-          type="button"
-          onClick={onClearSearch}
-          className="dm-harbor-btn-primary mt-4"
-        >
-          Clear search
-        </button>
-      )}
-      {copy.action === 'retryLoad' && onRetryLoad && (
-        <button
-          type="button"
-          onClick={onRetryLoad}
-          className="dm-harbor-btn-primary mt-4"
-        >
-          Try again
-        </button>
-      )}
+    <div role="status" aria-live="polite" className="ml-empty">
+      <EmptyState icon={shown.icon} title={copy.title} className={copy.busy ? 'ml-spin' : undefined}
+        actions={shown.action && <Button onClick={shown.action.run}>{shown.action.label}</Button>}>
+        {copy.body}
+      </EmptyState>
     </div>
   );
 }

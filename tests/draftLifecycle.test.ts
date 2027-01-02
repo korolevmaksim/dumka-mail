@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   draftSaveStatusLabel,
   findReusableThreadDraft,
+  isEmptyNewDraft,
   shouldPersistDraftWrite,
   undoSendScheduledAt,
   undoSendWorkerScheduledAt,
@@ -90,5 +91,27 @@ describe('draftSaveStatusLabel', () => {
     expect(draftSaveStatusLabel('saving')).toBe('Saving…');
     expect(draftSaveStatusLabel('saved')).toBe('Saved');
     expect(draftSaveStatusLabel('error')).toBe('Save failed');
+  });
+});
+
+describe('an empty new draft', () => {
+  const blank = (patch: Partial<Draft> = {}): Draft => ({
+    ...draft(), threadId: null, to: [], cc: [], bcc: [], subject: '', bodyPlain: '', bodyHtml: null, attachments: [], sendAt: null, rfcMessageId: null, ...patch,
+  });
+
+  it('holds nothing but the signature it started with', () => {
+    expect(isEmptyNewDraft(blank(), [''])).toBe(true);
+    expect(isEmptyNewDraft(blank({ bodyPlain: ' \n\u00a0' }), [''])).toBe(true);
+    expect(isEmptyNewDraft(blank({ bodyPlain: '\nAlex  Morgan\nNorthwind\n' }), ['Alex Morgan\n\nNorthwind'])).toBe(true);
+  });
+
+  it('is kept as soon as anything was added', () => {
+    const person = [{ name: '', email: 'a@example.test' }];
+    const file = { id: 'f', filename: 'a.pdf', mimeType: 'application/pdf', sizeBytes: 1 };
+    const touched: Array<Partial<Draft>> = [
+      { to: person }, { cc: person }, { bcc: person }, { subject: 'Hi' }, { bodyPlain: 'Hi\nAlex' }, { attachments: [file] },
+      { threadId: 't1' }, { sendAt: '2027-01-01T10:00:00Z' }, { rfcMessageId: '<a@b>' }, { bodyHtml: '<p><img src="cid:x"></p>' },
+    ];
+    for (const patch of touched) expect(isEmptyNewDraft(blank(patch), ['Alex'])).toBe(false);
   });
 });

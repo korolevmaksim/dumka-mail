@@ -26,9 +26,9 @@ function readThemeCanvas(): ThemeCanvas {
   const styles = getComputedStyle(root);
   const dark = root.getAttribute('data-theme') === 'dark';
   return {
-    size: 15 * Math.max(0.85, Math.min(1.2, Number(styles.getPropertyValue('--font-scale')) || 1)),
+    size: 14.5 * Math.max(0.85, Math.min(1.2, Number(styles.getPropertyValue('--font-scale')) || 1)),
     colorScheme: dark ? 'dark' : 'light',
-    background: cssColor(styles.getPropertyValue('--raised-surface'), dark ? '#1B1D22' : '#FFFFFF'),
+    background: cssColor(styles.getPropertyValue('--panel-bg'), dark ? '#1A1B1B' : '#FFFFFF'),
     foreground: cssColor(styles.getPropertyValue('--text-primary'), dark ? '#E6E6E6' : '#111111'),
     link: cssColor(styles.getPropertyValue('--accent'), '#5383E6'),
   };
@@ -371,9 +371,9 @@ export function SafeHtmlRenderer({
           body {
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
             font-size: ${theme?.size ?? 12}px;
-            line-height: 1.5;
+            line-height: ${theme ? 1.58 : 1.5};
             margin: 0;
-            padding: 8px;
+            padding: ${theme ? '0' : '8px'};
             color: ${theme ? theme.foreground : '#111111'};
             background-color: ${theme ? theme.background : '#ffffff'};
             word-break: break-word;
@@ -381,6 +381,7 @@ export function SafeHtmlRenderer({
           a { color: ${theme ? theme.link : '#5383E6'}; text-decoration: underline; }
           img { max-width: 100% !important; height: auto; }
           table { max-width: 100% !important; }
+          ${theme ? 'body > :first-child, body > :first-child > :first-child { margin-top: 0; } body > :last-child, body > :last-child > :last-child { margin-bottom: 0; }' : ''}
         </style>
       `;
 
@@ -477,7 +478,7 @@ export function SafeHtmlRenderer({
         sandbox="allow-popups allow-same-origin"
         aria-busy={!ready}
         data-email-canvas={ownCanvas ? 'own' : 'theme'}
-        className={`w-full rounded overflow-hidden transition-opacity motion-reduce:transition-none ${ownCanvas ? 'bg-white text-black' : 'bg-transparent'} ${ready ? 'opacity-100' : 'opacity-0'}`}
+        className={`w-full rounded overflow-hidden transition-opacity motion-reduce:transition-none ${ownCanvas ? 'bg-white text-black ring-1 ring-[var(--border)]' : 'bg-transparent'} ${ready ? 'opacity-100' : 'opacity-0'}`}
         style={{ minHeight: '40px', height: 'auto', display: 'block', border: 'none' }}
       />
     </div>

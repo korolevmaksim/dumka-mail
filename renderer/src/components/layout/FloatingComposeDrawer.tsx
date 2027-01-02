@@ -1,5 +1,6 @@
 import { useEffect, createRef, useMemo, useState } from 'react';
-import { Maximize2, Minimize2, Send, X } from 'lucide-react';
+import { Clock, Maximize2, Minimize2, PanelBottom, Sparkles, X } from 'lucide-react';
+import { formatDateTime } from '../../../../shared/dateFormat';
 import { useAppStore } from '../../stores/AppStore';
 import { emitToast } from '../../lib/toastBus';
 import {
@@ -8,9 +9,10 @@ import {
   renderComposeSignaturePlain,
   replaceComposeSignatureForAccount,
 } from '../../../../shared/draftHtml';
-import type { AttachmentMetadata, Draft, EmailAddressSuggestion } from '../../../../shared/types';
+import type { AttachmentMetadata, Draft } from '../../../../shared/types';
 import { fileToBase64, inlineImageHtml } from '../../lib/composeHtmlHelpers';
-import { RecipientField } from '../compose/RecipientField';
+import { RecipientFields } from '../compose/RecipientFields';
+import { IconButton } from '../ui';
 import { ComposeAIPanel } from '../compose/ComposeAIPanel';
 import { ComposeToolbar } from '../compose/ComposeToolbar';
 import { DraftBody, editorIdentity } from '../compose/DraftBody';
@@ -26,10 +28,7 @@ export function FloatingComposeDrawer() {
 function ComposeWindow({ activeDraft }: { activeDraft: Draft }) {
   const store = useAppStore();
   const [expanded, setExpanded] = useState(false);
-  const [showCc, setShowCc] = useState(activeDraft.cc.length > 0);
-  const [showBcc, setShowBcc] = useState(activeDraft.bcc.length > 0);
   const [aiOpen, setAiOpen] = useState(false);
-  const [addresses, setAddresses] = useState<{ accountId: string; items: EmailAddressSuggestion[] } | null>(null);
   const current = store.getActiveDraft();
   const [subject, setSubject] = useState(sameDraft(activeDraft, current) ? current.subject : activeDraft.subject);
   const isReply = Boolean(activeDraft.threadId);
@@ -39,24 +38,20 @@ function ComposeWindow({ activeDraft }: { activeDraft: Draft }) {
   const canUseAI = store.aiProvider !== 'disabled' && canUseComposeAI({
     draft: activeDraft, settings: store.settings, getActiveDraft: store.getActiveDraft,
   });
-  const title = isReply ? 'Reply' : 'New Message';
+  const title = isReply ? 'Reply' : /^fwd?:/i.test(activeDraft.subject) ? 'Forward' : 'New message';
+  const canDock = isReply && store.openedThread !== null && store.openedThread?.id === activeDraft.threadId && store.openedThread?.accountId === accountId;
 
   useEffect(() => {
     if (!canUseAI) setAiOpen(false);
   }, [canUseAI]);
 
+  // A reply or a prefilled message starts in the text.
+  const [startInBody] = useState(() => activeDraft.to.length > 0);
   useEffect(() => {
-    let cancelled = false;
-    window.electronAPI.listEmailSuggestions(accountId).then(items => {
-      if (!cancelled) setAddresses({ accountId, items });
-    }).catch(error => {
-      if (!cancelled) {
-        console.error('Failed to load email suggestions:', error);
-        setAddresses(null);
-      }
-    });
-    return () => { cancelled = true; };
-  }, [accountId]);
+    if (startInBody) editorRef.current?.focusAtStart();
+    // Only when the window opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const addInlineImageAttachment = (attachment: AttachmentMetadata) => {
     const inlineAttachment: AttachmentMetadata = {
@@ -131,81 +126,57 @@ function ComposeWindow({ activeDraft }: { activeDraft: Draft }) {
     });
   };
 
-  const recipientProps = {
-    suggestions: addresses?.accountId === accountId ? addresses.items : [],
-    excludedEmails: [accountId],
-  };
-  const sendButton = (
-    <button type="button" className="compose-primary" onClick={() => void store.sendDraftWithUndo()}
-      aria-keyshortcuts="Meta+Enter"
-      title={`Send (⌘↩). You can undo for ${Math.max(0, Math.round(store.settings.compose.sendUndoDelay ?? 10))} s.`}>
-      <Send aria-hidden="true" size={15} /> Send
-      <span aria-hidden="true"><kbd>⌘</kbd><kbd>↩</kbd></span>
-    </button>
-  );
+  const undo = Math.max(0, Math.round(store.settings.compose.sendUndoDelay ?? 10));
+  const chooseAccount = store.accounts.length > 1 && !isReply;
 
   return (
-    <div role="dialog" aria-label={title} className="dm-compose dm-overlay compose-window print-hidden"
-      data-expanded={expanded}>
+    <div role="dialog" aria-label={title} className="dm-compose compose-window print-hidden" data-expanded={expanded}>
       <div className="compose-heading">
-        <strong>{title}</strong>
-        <span className="truncate" title={accountId}>{accountId}</span>
-        {store.draftSaveStatusLabel && (
-          <span className="compose-saved" data-error={store.draftSaveStatus === 'error'} role="status">
-            {store.draftSaveStatusLabel}
-          </span>
-        )}
-        <div className="ml-auto flex shrink-0 gap-1">
-          <button type="button" onClick={() => setExpanded(value => !value)}
-            aria-label={expanded ? 'Exit expanded compose' : 'Expand compose'}
-            title={expanded ? 'Exit expanded compose' : 'Expand compose'}>
-            {expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-          </button>
-          <button type="button" onClick={() => store.setActiveDraft(null)}
-            aria-label="Close composer" title="Close composer">
-            <X size={17} />
-          </button>
+        <strong className="truncate">{subject.trim() || title}</strong>
+        {!chooseAccount && <span className="ui-meta truncate" title={accountId}>{accountId}</span>}
+        <div className="ml-auto flex shrink-0 gap-0.5">
+          {canDock && <IconButton icon={PanelBottom} label="Dock in the conversation" onClick={() => store.setComposeLayout('inline')} />}
+          <IconButton icon={expanded ? Minimize2 : Maximize2} onClick={() => setExpanded(value => !value)}
+            label={expanded ? 'Shrink composer' : 'Expand composer'} />
+          <IconButton icon={X} label="Close composer" title="Close composer (Esc)" onClick={() => void store.closeDraftKeepingIt()} />
         </div>
       </div>
+      {activeDraft.sendAt && (
+        <div className="compose-note" data-tone="info"><Clock aria-hidden="true" />Scheduled for {formatDateTime(activeDraft.sendAt)}</div>
+      )}
       <div className="compose-fields">
-        {store.accounts.length > 1 && !isReply && (
+        {chooseAccount && (
           <label className="compose-field">
             <span className="compose-field-label">From</span>
-            <select aria-label="From" value={accountId} title={accountId}
-              onChange={event => updateFromAccount(event.target.value)}>
+            <select aria-label="From" value={accountId} title={accountId} onChange={event => updateFromAccount(event.target.value)}>
               {store.accounts.map(account => (
-                <option key={account.email} value={account.email}>{account.displayName || account.email}</option>
+                <option key={account.email} value={account.email}>
+                  {account.displayName && account.displayName !== account.email ? `${account.displayName} <${account.email}>` : account.email}
+                </option>
               ))}
             </select>
           </label>
         )}
-        <div className="compose-to">
-          <RecipientField label="To" recipients={activeDraft.to} placeholder="Add recipients" autoFocus
-            {...recipientProps} onChange={to => store.updateDraft({ to })} />
-          {(!showCc || !showBcc) && (
-            <div className="compose-copies">
-              {!showCc && <button type="button" title="Add carbon copy recipients" onClick={() => setShowCc(true)}>Cc</button>}
-              {!showBcc && <button type="button" title="Add blind carbon copy recipients" onClick={() => setShowBcc(true)}>Bcc</button>}
-            </div>
-          )}
-        </div>
-        {showCc && <RecipientField label="Cc" recipients={activeDraft.cc} autoFocus={!activeDraft.cc.length} placeholder="Add carbon copy recipients"
-          {...recipientProps} onChange={cc => store.updateDraft({ cc })} />}
-        {showBcc && <RecipientField label="Bcc" recipients={activeDraft.bcc} autoFocus={!activeDraft.bcc.length} placeholder="Add blind carbon copy recipients"
-          {...recipientProps} onChange={bcc => store.updateDraft({ bcc })} />}
+        <RecipientFields draft={activeDraft} autoFocus={!startInBody} />
         <label className="compose-field">
           <span className="compose-field-label">Subject</span>
-          <input type="text" value={subject} placeholder="Subject" onChange={event => {
+          <input type="text" className="compose-subject" value={subject} placeholder="Subject" onChange={event => {
             setSubject(event.target.value);
             store.updateDraft({ subject: event.target.value });
           }} />
         </label>
       </div>
-      <DraftBody key={identity} draft={activeDraft} editorRef={editorRef} onImageFile={insertInlineImageFromFile} />
       {aiOpen && canUseAI && (
         <ComposeAIPanel key={`ai-${identity}`} draft={activeDraft} editorRef={editorRef} onClose={() => setAiOpen(false)} />
       )}
-      <ComposeToolbar key={`tools-${identity}`} draft={activeDraft} editorRef={editorRef} sendButton={sendButton}
+      <DraftBody key={identity} draft={activeDraft} editorRef={editorRef} onImageFile={insertInlineImageFromFile}
+        aside={canUseAI && !aiOpen && !isReply && (
+          <button type="button" className="ui-chip" data-tone="ai" onClick={() => setAiOpen(true)}>
+            <Sparkles aria-hidden="true" />Help me write
+          </button>
+        )} />
+      <ComposeToolbar key={`tools-${identity}`} draft={activeDraft} editorRef={editorRef}
+        send={{ label: 'Send', title: `Send (⌘↩)${undo > 0 ? `. You can undo for ${undo} s.` : ''}`, onSend: () => void store.sendDraftWithUndo() }}
         insertImage={() => void insertInlineImageFromDialog()} aiOpen={aiOpen} toggleAI={() => setAiOpen(open => !open)} />
     </div>
   );

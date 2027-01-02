@@ -1,4 +1,7 @@
-import { MailMessage, MailThread } from '../../../shared/types';
+import { SENDER_SECTION_REASON } from '../../../shared/decision';
+import type { InboxPlacement } from '../../../shared/inboxGroups';
+import { hasFutureReminder, threadHasLabel } from '../../../shared/mailboxView';
+import type { AttachmentMetadata, MailboxView, MailMessage, MailThread, ThreadDecision } from '../../../shared/types';
 import { messageCounterparty } from '../../../shared/threadCounterparty';
 
 export type ThreadHeaderMessagesStatus = 'idle' | 'loading' | 'ready';
@@ -51,4 +54,51 @@ export function resolveThreadHeaderIdentity(
     senderEmail: thread.senderEmail,
     source: 'thread-fallback',
   };
+}
+
+/** The few words beside the group: who put the conversation there, or the rule's reason. */
+export function placementSource(decision: Pick<ThreadDecision, 'source' | 'reason'>, placement: Pick<InboxPlacement, 'reason'>): string {
+  switch (decision.source) {
+    case 'model': return 'Sorted by AI';
+    case 'user': return decision.reason === SENDER_SECTION_REASON ? decision.reason : 'Moved by you';
+    case 'rule': return placement.reason;
+    default: { const never: never = decision.source; return never; }
+  }
+}
+
+export function placementDetail(decision: Pick<ThreadDecision, 'source' | 'reason' | 'protected'>, placement: Pick<InboxPlacement, 'reason'>): string {
+  const source = placementSource(decision, placement);
+  const parts = [source, placement.reason !== source && placement.reason !== 'Moved here by you' ? placement.reason : ''];
+  if (decision.protected) parts.push('Protected from bulk actions');
+  return parts.filter(Boolean).join(' · ');
+}
+
+export type PrimaryAction = 'archive' | 'moveToInbox' | 'unsnooze' | 'unmute' | 'notSpam' | 'restore';
+
+/** The first button of the toolbar: out of the inbox, or back into it. */
+export function primaryAction(thread: Pick<MailThread, 'labelIds' | 'reminderAt'>, view: MailboxView, now: Date = new Date()): PrimaryAction {
+  if (view === 'trash' || threadHasLabel(thread, 'TRASH')) return 'restore';
+  if (view === 'spam' || threadHasLabel(thread, 'SPAM')) return 'notSpam';
+  if (view === 'muted') return 'unmute';
+  const inInbox = threadHasLabel(thread, 'INBOX');
+  if (view === 'later' && inInbox && hasFutureReminder(thread, now)) return 'unsnooze';
+  return inInbox ? 'archive' : 'moveToInbox';
+}
+
+const NO_REPLY = /(?:^|[._+-])(?:no[._-]?reply|do[._-]?not[._-]?reply|donotreply|mailer[._-]?daemon|postmaster|bounces?)(?:$|[._+-])/i;
+
+/** An address that says nobody reads what is sent to it. */
+export function isNoReplyAddress(email: string): boolean {
+  return NO_REPLY.test(email.trim().split('@')[0] || '');
+}
+
+/** Images drawn inside the body and calendar parts are not files the reader counts. */
+export function isInlineImage(attachment: AttachmentMetadata, html: string): boolean {
+  if (!html || !/cid:/i.test(html)) return false;
+  if (!(attachment.mimeType || '').toLowerCase().startsWith('image/')) return false;
+  return attachment.isInline === true || Boolean(attachment.contentId) || attachment.filename.toLowerCase() === 'inline';
+}
+
+export function listedAttachments(message: Pick<MailMessage, 'attachments' | 'bodyHtml'>): AttachmentMetadata[] {
+  return (message.attachments || []).filter(attachment => !isInlineImage(attachment, message.bodyHtml || ''));
 }

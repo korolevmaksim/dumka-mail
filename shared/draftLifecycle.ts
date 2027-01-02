@@ -62,3 +62,23 @@ export function draftSaveStatusLabel(status: DraftSaveStatus): string | null {
     }
   }
 }
+
+function comparableText(value: string | null | undefined): string {
+  return (value || '').replace(/[\s\u00a0\u200b\ufeff]+/g, ' ').trim();
+}
+
+/**
+ * A new message nobody put anything into: no recipients, subject, files or
+ * text beyond the signature it started with. `blankBodies` are the bodies a
+ * fresh draft of its account starts with.
+ */
+export function isEmptyNewDraft(draft: Draft, blankBodies: readonly string[]): boolean {
+  if (draft.threadId || draft.sendAt || draft.rfcMessageId) return false;
+  if (draft.to.length > 0 || draft.cc.length > 0 || draft.bcc.length > 0) return false;
+  if (draft.subject.trim() || (draft.attachments || []).length > 0) return false;
+  const body = comparableText(draft.bodyPlain);
+  const blank = blankBodies.map(comparableText);
+  if (body && !blank.includes(body)) return false;
+  // An image without alt text leaves no words behind.
+  return !(/<img\b/i.test(draft.bodyHtml || '') && !body);
+}

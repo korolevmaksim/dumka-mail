@@ -1,16 +1,46 @@
-import { useMemo, useState, useEffect } from 'react';
-import { useAppStore } from '../../stores/AppStore';
-import { ArchiveRestore, Bell, Inbox, CheckCircle, X, Mail, MailOpen, Trash2, OctagonAlert, Tags } from 'lucide-react';
-import { ThreadLabelMoveMenu } from '../ThreadLabelMoveMenu';
-import { emitToast } from '../../lib/toastBus';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Archive, ArchiveRestore, Bell, Check, Clock, Ellipsis, Inbox, Mail, MailOpen, Minus, OctagonAlert, Tag, Trash2, X, type LucideIcon } from 'lucide-react';
 import { buildLabelTree, flattenLabelTree, labelDefinitionsForAccount, labelPresenceInThreads } from '../../../../shared/labels';
 import { reverseMailActionKind } from '../../../../shared/mailActions';
 import { aggregateMailActionResults } from '../../../../shared/mailActionFeedback';
+import { threadHasLabel } from '../../../../shared/mailboxView';
+import { selectableThreadIds } from '../../lib/inboxListItems';
 import { presentMailActionFeedback, undoPayloadJson } from '../../lib/presentMailAction';
+import { requestShell } from '../../lib/shellState';
+import { emitToast } from '../../lib/toastBus';
+import { useAppStore } from '../../stores/AppStore';
+import { FloatingHost } from '../mailbox/FloatingHost';
+import { ThreadLabelMoveMenu } from '../ThreadLabelMoveMenu';
+import { Button, IconButton, MenuItem, Popover, usePopover } from '../ui';
+import '../mailbox/mailbox.css';
 
+type BatchKind = Parameters<ReturnType<typeof useAppStore>['executeBatchMailAction']>[0];
+interface BarAction { label: string; icon: LucideIcon; run: () => void; tone?: 'danger' }
+
+/** How much of the bar fits, measured in units that grow with the text. */
+function useFit(fontScale: number) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(400);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const update = () => { if (element.clientWidth > 0) setWidth(element.clientWidth); };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const room = width - 150 * Math.max(0, fontScale - 1);
+  return { ref, fit: room >= 460 ? 'wide' : room >= 400 ? 'roomy' : room >= 350 ? 'mid' : 'tight' } as const;
+}
+
+/** Replaces the list header while conversations are selected. */
 export function BatchActions() {
   const store = useAppStore();
-  const [batchLabelMenuOpen, setBatchLabelMenuOpen] = useState(false);
+  const labels = usePopover();
+  const more = usePopover();
+  const { ref, fit } = useFit(store.settings.appearance.fontScale || 1);
+  const setBatchLabelMenuOpen = (_open: false) => labels.close();
   const selectedThreads = useMemo(
     () => store.threads.filter(thread => store.selectedThreadIds.has(thread.id)),
     [store.selectedThreadIds, store.threads],
@@ -34,16 +64,6 @@ export function BatchActions() {
     }
     return presenceById;
   }, [selectedThreads, selectedUserLabelNodes]);
-  useEffect(() => {
-    if (!batchLabelMenuOpen) return;
-    const close = () => setBatchLabelMenuOpen(false);
-    window.addEventListener('click', close);
-    return () => window.removeEventListener('click', close);
-  }, [batchLabelMenuOpen]);
-
-  useEffect(() => {
-    if (store.selectedThreadIds.size === 0) setBatchLabelMenuOpen(false);
-  }, [store.selectedThreadIds.size]);
 
   const runSelectedLabelAction = (kind: 'moveToLabel' | 'applyLabel' | 'removeLabel', labelId: string) => {
     const threadIds = Array.from(store.selectedThreadIds);
@@ -140,132 +160,86 @@ export function BatchActions() {
       });
     })().catch(error => {
       console.error('Failed to unmute selected threads:', error);
-      emitToast({ type: 'error', message: 'Could not unmute the selected threads.' });
+      emitToast({ type: 'error', message: 'Could not unmute the selected conversations.' });
     });
   };
 
-  return (
-    <div className="dm-overlay absolute bottom-4 left-4 right-4 z-10 bg-[var(--panel-bg)]/90 backdrop-blur-md border border-[var(--strong-border)] shadow-xl rounded-xl px-3 py-2.5 flex items-center justify-between animate-fade-in gap-3">
-      <span className="text-[calc(11px*var(--font-scale))] font-semibold text-[var(--text-primary)]">
-        {store.selectedThreadIds.size} selected
-      </span>
+  const ids = Array.from(store.selectedThreadIds);
+  const batch = (kind: BatchKind, only: string[] = ids) => () => { void store.executeBatchMailAction(kind, only); };
+  const view = store.searchQuery.trim() ? 'allMail' : store.mailboxView;
+  const count = ids.length;
+  const all = selectableThreadIds(store.mailboxListItems);
+  const allSelected = all.length > 0 && all.every(id => store.selectedThreadIds.has(id));
+  const archivable = selectedThreads.filter(thread => threadHasLabel(thread, 'INBOX')).map(thread => thread.id);
+  const anyUnread = selectedThreads.some(thread => thread.isUnread);
+  const read: BarAction = { label: 'Mark as read', icon: MailOpen, run: batch('markRead') };
+  const unread: BarAction = { label: 'Mark as unread', icon: Mail, run: batch('markUnread') };
+  const trash: BarAction = { label: 'Move to Trash', icon: Trash2, run: batch('moveToTrash'), tone: 'danger' };
+  const spam: BarAction = { label: 'Report spam', icon: OctagonAlert, run: batch('reportSpam') };
+  const snooze: BarAction = { label: 'Snooze', icon: Clock, run: () => { requestShell({ type: 'snooze', threads: selectedThreads }); } };
 
-      <div className="flex items-center gap-1.5">
-        <button
-          type="button"
-          onClick={() => store.executeBatchMailAction('markRead', Array.from(store.selectedThreadIds))}
-          title="Mark as Read"
-          className="p-1.5 hover:bg-[var(--border)] rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
-        >
-          <MailOpen className="w-3.5 h-3.5" />
+  let primary: (BarAction & { short: string }) | null = null;
+  if (view === 'trash') primary = { label: 'Restore from Trash', short: 'Restore', icon: ArchiveRestore, run: batch('restoreFromTrash') };
+  else if (view === 'spam') primary = { label: 'Not spam', short: 'Not spam', icon: Inbox, run: batch('restoreFromSpam') };
+  else if (view === 'muted') primary = { label: 'Unmute', short: 'Unmute', icon: Bell, run: unmuteSelectedThreads };
+  else if (view === 'inbox') primary = { label: 'Archive', short: 'Archive', icon: Archive, run: batch('markDone') };
+  else if (archivable.length > 0) primary = { label: `Archive ${archivable.length} in the inbox`, short: 'Archive', icon: Archive, run: batch('markDone', archivable) };
+
+  const disposed = view === 'trash' || view === 'spam';
+  const trashInline = fit === 'wide' || fit === 'roomy';
+  const inline: BarAction[] = [...(trashInline && view !== 'trash' ? [trash] : []), ...(fit === 'wide' && view !== 'spam' ? [spam] : [])];
+  const overflow: BarAction[] = [
+    anyUnread ? unread : read,
+    ...(fit === 'wide' || view === 'spam' ? [] : [spam]),
+    ...(trashInline || view === 'trash' ? [] : [trash]),
+  ];
+  const icon = (action: BarAction) => <IconButton icon={action.icon} label={action.label} onClick={action.run} />;
+
+  return (
+    <div ref={ref} className="ml-batch" data-batch-bar data-fit={fit}>
+      <div className="ml-bar" role="toolbar" aria-label="Selected conversations">
+        <button type="button" role="checkbox" className="ml-check" aria-checked={allSelected ? true : 'mixed'}
+          aria-label="Select all" title={allSelected ? 'Clear selection' : 'Select all'}
+          onClick={() => (allSelected ? store.clearThreadSelection() : store.selectAllThreads())}>
+          {allSelected ? <Check aria-hidden="true" /> : <Minus aria-hidden="true" />}
         </button>
-        <button
-          type="button"
-          onClick={() => store.executeBatchMailAction('markUnread', Array.from(store.selectedThreadIds))}
-          title="Mark as Unread"
-          className="p-1.5 hover:bg-[var(--border)] rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
-        >
-          <Mail className="w-3.5 h-3.5" />
-        </button>
-        {store.mailboxView === 'inbox' && (
-          <button
-            type="button"
-            onClick={() => store.executeBatchMailAction('markDone', Array.from(store.selectedThreadIds))}
-            title="Archive / Done"
-            className="p-1.5 hover:bg-[var(--border)] rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
-          >
-            <CheckCircle className="w-3.5 h-3.5" />
-          </button>
-        )}
-        <div className="relative">
-          <button
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              if (!selectedThreadsAccountId) {
-                emitToast({ type: 'warning', message: 'Select threads from one account to apply Gmail labels.' });
-                return;
-              }
-              setBatchLabelMenuOpen(value => !value);
-            }}
-            title="Label selected threads"
-            className="p-1.5 hover:bg-[var(--border)] rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
-          >
-            <Tags className="w-3.5 h-3.5" />
-          </button>
-          {batchLabelMenuOpen && (
-            <ThreadLabelMoveMenu
-              nodes={selectedUserLabelNodes}
-              onSyncLabels={() => {
-                if (selectedThreadsAccountId) void store.syncLabels(selectedThreadsAccountId);
-              }}
-              onMove={(labelId) => runSelectedLabelAction('moveToLabel', labelId)}
-              onApply={(labelId) => runSelectedLabelAction('applyLabel', labelId)}
-              onRemove={(labelId) => runSelectedLabelAction('removeLabel', labelId)}
-              onClose={() => setBatchLabelMenuOpen(false)}
-              labelPresenceById={selectedLabelPresenceById}
-              className="absolute bottom-8 right-0"
-            />
-          )}
-        </div>
-        {store.mailboxView === 'spam' ? (
-          <button
-            type="button"
-            onClick={() => store.executeBatchMailAction('restoreFromSpam', Array.from(store.selectedThreadIds))}
-            title="Not Spam"
-            className="p-1.5 hover:bg-[var(--border)] rounded text-[var(--text-secondary)] hover:text-[var(--success-solid)] cursor-pointer transition-colors"
-          >
-            <Inbox className="w-3.5 h-3.5" />
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => store.executeBatchMailAction('reportSpam', Array.from(store.selectedThreadIds))}
-            title="Move to Spam"
-            className="p-1.5 hover:bg-[var(--border)] rounded text-[var(--text-secondary)] hover:text-[var(--warning-solid)] cursor-pointer transition-colors"
-          >
-            <OctagonAlert className="w-3.5 h-3.5" />
-          </button>
-        )}
-        {store.mailboxView === 'trash' ? (
-          <button
-            type="button"
-            onClick={() => store.executeBatchMailAction('restoreFromTrash', Array.from(store.selectedThreadIds))}
-            title="Restore from Trash"
-            className="p-1.5 hover:bg-[var(--border)] rounded text-[var(--text-secondary)] hover:text-[var(--success-solid)] cursor-pointer transition-colors"
-          >
-            <ArchiveRestore className="w-3.5 h-3.5" />
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => store.executeBatchMailAction('moveToTrash', Array.from(store.selectedThreadIds))}
-            title="Move to Trash"
-            className="p-1.5 hover:bg-[var(--border)] rounded text-[var(--text-secondary)] hover:text-[var(--danger-solid)] cursor-pointer transition-colors"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
-        )}
-        {store.mailboxView === 'muted' && (
-          <button
-            type="button"
-            onClick={unmuteSelectedThreads}
-            title="Unmute selected"
-            className="p-1.5 hover:bg-[var(--border)] rounded text-[var(--text-secondary)] hover:text-[var(--success-solid)] cursor-pointer transition-colors"
-          >
-            <Bell className="w-3.5 h-3.5" />
-          </button>
-        )}
-        <div className="w-px h-3.5 bg-[var(--border)] mx-1" />
-        <button
-          type="button"
-          onClick={() => store.clearThreadSelection()}
-          title="Cancel Selection (Esc)"
-          className="p-1.5 hover:bg-[var(--border)] rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
-        >
-          <X className="w-3.5 h-3.5" />
-        </button>
+        <span className="ml-batch-count" role="status" aria-label={`${count} selected`}>{count}{fit !== 'tight' && ' selected'}</span>
+        <span className="ml-grow" />
+        {primary && <Button size="sm" icon={trashInline ? primary.icon : undefined} title={primary.label} aria-label={primary.label} onClick={primary.run}>{primary.short}</Button>}
+        {!disposed && view !== 'muted' && icon(snooze)}
+        {icon(anyUnread ? read : unread)}
+        <IconButton icon={Tag} label="Label" aria-haspopup="dialog" aria-expanded={labels.open} onClick={event => {
+          if (!selectedThreadsAccountId) {
+            emitToast({ type: 'warning', message: 'Select conversations from one account to label them.' });
+            return;
+          }
+          labels.triggerProps.onClick(event);
+        }} />
+        {inline.map(action => <IconButton key={action.label} icon={action.icon} label={action.label} onClick={action.run} />)}
+        <IconButton icon={Ellipsis} label="More actions" aria-haspopup="menu" {...more.triggerProps} />
+        <IconButton icon={X} label="Clear selection" title="Clear selection (Esc)" onClick={() => store.clearThreadSelection()} />
       </div>
+
+      {more.anchor && (
+        <Popover anchor={more.anchor} onClose={more.close} label="More actions" align="end" menu>
+          {overflow.map(action => (
+            <MenuItem key={action.label} icon={action.icon} tone={action.tone} onSelect={() => { more.close(); action.run(); }}>{action.label}</MenuItem>
+          ))}
+        </Popover>
+      )}
+      {labels.anchor && (
+        <FloatingHost anchor={labels.anchor} onClose={labels.close} align="end">
+          <ThreadLabelMoveMenu
+            nodes={selectedUserLabelNodes}
+            onSyncLabels={() => { if (selectedThreadsAccountId) void store.syncLabels(selectedThreadsAccountId); }}
+            onMove={(labelId) => runSelectedLabelAction('moveToLabel', labelId)}
+            onApply={(labelId) => runSelectedLabelAction('applyLabel', labelId)}
+            onRemove={(labelId) => runSelectedLabelAction('removeLabel', labelId)}
+            onClose={labels.close}
+            labelPresenceById={selectedLabelPresenceById}
+          />
+        </FloatingHost>
+      )}
     </div>
   );
 }

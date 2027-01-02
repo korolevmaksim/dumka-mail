@@ -13,7 +13,7 @@ import {
   explainClearBatch,
   frozenBatchIsGone,
   planLaterBatch,
-  preparedLines,
+  idleInboxCopy,
   resolveInboxDecision,
   selectGroupBatch,
   selectUnsubscribeBatch,
@@ -145,13 +145,14 @@ describe('later time', () => {
     expect(formatLaterChip(new Date(2026, 10, 13, 9, 0), now)).toBe('Tomorrow 09:00');
     expect(formatLaterChip(new Date(2026, 10, 12, 18, 5), now)).toBe('Today 18:05');
     expect(formatLaterChip(new Date(2026, 10, 18, 17, 0), now)).toBe('Wed 17:00');
+    expect(formatLaterChip(new Date(2026, 11, 12, 9, 0), now)).toBe('Dec 12, 09:00');
   });
 
   it('labels the Later section action', () => {
     const later = ['pr-482', 'nw-1432'].map(key => entry(byId.get(key)!, { decision: 'later' }));
-    expect(laterSectionActionLabel(later, now)).toBe('All to tomorrow 09:00');
+    expect(laterSectionActionLabel(later, now)).toBe('Snooze 2 until tomorrow 09:00');
     const mixed = [...later, entry(byId.get('doc-comment')!, { decision: 'later', laterAt: new Date(2026, 10, 18, 17).toISOString() })];
-    expect(laterSectionActionLabel(mixed, now)).toBe('All to their suggested times');
+    expect(laterSectionActionLabel(mixed, now)).toBe('Snooze 3 until their suggested times');
   });
 });
 
@@ -230,23 +231,15 @@ describe('summarizeSenders', () => {
   });
 });
 
-describe('preparedLines', () => {
-  it('describes the no-model section set without claiming drafts or summaries', () => {
-    const sections = groupThreadsByDecision(entries, false);
-    const lines = preparedLines(sections, new Date(2026, 10, 12, 10));
-    expect(lines.map(line => line.decision)).toEqual(['people', 'read', 'event', 'automated', 'clear', 'unsubscribe']);
-    expect(lines.find(line => line.decision === 'people')).toMatchObject({ count: 8, keys: ['↩'] });
-    expect(lines.find(line => line.decision === 'clear')).toMatchObject({ count: 3, keys: ['⇧', 'E'] });
-    expect(lines.find(line => line.decision === 'unsubscribe')).toMatchObject({ count: 3, keys: [] });
-    const text = lines.map(line => line.text).join(' ');
-    expect(text).not.toMatch(/draft|summar/i);
+describe('idleInboxCopy', () => {
+  it('counts the inbox and names what needs attention', () => {
+    expect(idleInboxCopy({ total: 12, unread: 4, needsYou: 3, filtered: false })).toEqual({ title: '12 conversations in your inbox', body: '3 need you, 4 unread.' });
+    expect(idleInboxCopy({ total: 1, unread: 0, needsYou: 0, filtered: false })).toEqual({ title: '1 conversation in your inbox', body: 'Everything here has been read.' });
   });
 
-  it('adds the Later line with its key once Later exists', () => {
-    const later = [entry(byId.get('pr-482')!, { decision: 'later' })];
-    const lines = preparedLines([{ decision: 'later', entries: later }], new Date(2026, 10, 12, 10));
-    expect(lines[0]).toMatchObject({ decision: 'later', count: 1, keys: ['⇧', 'H'] });
-    expect(lines[0].text).toContain('tomorrow 09:00');
+  it('speaks about the filter while one is on', () => {
+    expect(idleInboxCopy({ total: 2, unread: 2, needsYou: 0, filtered: true }).title).toBe('2 conversations match');
+    expect(idleInboxCopy({ total: 0, unread: 0, needsYou: 0, filtered: true }).title).toBe('Nothing matches this filter');
   });
 });
 
@@ -290,14 +283,14 @@ describe('why the Clear rows are offered together', () => {
       entry(dispatch, { decision: 'clear', source: 'rule', reason: 'Newsletter' }),
     ]);
     expect(explanation.summary).not.toMatch(/mailing lists/i);
-    expect(explanation.summary).toMatch(/^Bulk mail, and conversations the model read as routine/);
+    expect(explanation.summary).toMatch(/^Bulk mail, and conversations AI read as routine/);
     // The row the model judged comes first, whatever its place in the list.
     expect(explainClearBatch([
       entry(dispatch, { decision: 'clear', source: 'rule', reason: 'Newsletter' }),
       entry(receipt, { decision: 'clear', source: 'model', reason: 'Receipt, already paid' }),
     ]).reasons.map(item => item.reason)).toEqual(['Receipt, already paid', 'Newsletter']);
     expect(explainClearBatch([entry(receipt, { decision: 'clear', source: 'model', reason: 'Receipt, already paid' })]).summary)
-      .toMatch(/^The model read these as routine/);
+      .toMatch(/^AI read these as routine/);
     expect(explanation.reasons.map(item => item.reason)).toEqual(['Receipt, already paid', 'Newsletter']);
     expect(explanation.reasons.every(item => item.sender.length > 0)).toBe(true);
     expect(explanation.more).toBe(0);

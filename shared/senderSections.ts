@@ -22,7 +22,7 @@ import {
   type AccountSettingsSource,
 } from './accountSettings';
 import { decideByRules, isFixedRuleThread, type DecisionThread } from './decision';
-import { SECTION_JUMP_LABELS } from './inboxSections';
+import { groupLabelForDecision } from './inboxGroups';
 import type { Decision, SenderRule, SenderSection, SenderSectionTarget } from './types';
 
 export { SENDER_SECTION_REASON, SENDER_SECTION_TARGETS, isSenderSectionTarget } from './decision';
@@ -110,25 +110,26 @@ export function senderSectionOffer(
 // --- Copy ----------------------------------------------------------------------
 
 export function senderSectionLabel(target: SenderSectionTarget): string {
-  return SECTION_JUMP_LABELS[target];
+  return groupLabelForDecision(target);
 }
 
 /** The toast after a sender section was created. */
 export function senderSectionCreatedMessage(senderName: string, target: SenderSectionTarget): string {
-  if (target === 'people') return `Mail from ${senderName} is now treated as mail from a person.`;
+  if (target === 'people') return `Mail from ${senderName} will go to People, or to Needs you when it asks for something.`;
   return `Mail from ${senderName} will always go to ${senderSectionLabel(target)}.`;
 }
 
 /** One line for the account page. */
 export function senderSectionDescription(target: SenderSectionTarget): string {
-  if (target === 'people') return 'Treated as a person';
+  if (target === 'people') return 'In People, or Needs you for requests';
+  if (target === 'later') return `Always in ${senderSectionLabel(target)}, suggested for snoozing`;
   return `Always in ${senderSectionLabel(target)}`;
 }
 
 /** The account page row: how many senders have a section, and how one is made. */
 export function senderSectionsSummary(count: number): string {
-  if (count === 0) return 'No senders yet. In the inbox, press V, then hold ⇧ while choosing a section';
-  return `${count} ${count === 1 ? 'sender is' : 'senders are'} always sorted into a section you chose`;
+  if (count === 0) return 'No senders yet. In the inbox, press V, then hold ⇧ while choosing a group';
+  return `${count} ${count === 1 ? 'sender is' : 'senders are'} always sorted into a group you chose`;
 }
 
 export const SENDER_SECTION_ARCHIVE_RULE_OFF = 'Its archive rule was switched off.';

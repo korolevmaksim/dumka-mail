@@ -100,7 +100,7 @@ export function CalendarAwareMessageBody({ msg, html, loadRemoteImages }: Calend
   return (
     <>
       {calendarInvites.length > 0 && (
-        <div className="mb-3 flex flex-col gap-2">
+        <div className="reader-invites">
           {calendarInvites.map(invite => (
             <CalendarInviteCard key={`${invite.uid}:${invite.startAt}`} invite={invite} accountId={msg.accountId} />
           ))}
@@ -109,7 +109,7 @@ export function CalendarAwareMessageBody({ msg, html, loadRemoteImages }: Calend
       {html ? (
         <SafeHtmlRenderer html={html} loadRemoteImages={loadRemoteImages} onLinkClick={handleHtmlLink} />
       ) : (
-        <pre className="text-[calc(12px*var(--font-scale))] whitespace-pre-wrap font-sans text-[var(--text-primary)] select-text leading-relaxed">
+        <pre className="reader-plain">
           {msg.bodyPlain || msg.snippet}
         </pre>
       )}

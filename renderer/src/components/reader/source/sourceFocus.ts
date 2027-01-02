@@ -35,7 +35,7 @@ export function scrollPaneTo(element: Element): void {
   pane.scrollTop = scrollTopFor({ scrollTop: pane.scrollTop, top: paneBox.top, height: paneBox.height }, box);
 }
 
-/** Several messages are open: start at the newest one. Its text is what the reader came for. */
+/** Start at the newest message when what is above it pushes it out of view. */
 export function useOpenAtNewest(key: string, ready: boolean, list: RefObject<HTMLElement | null>, skip: boolean): void {
   const opened = useRef('');
   const stopRef = useRef<(() => void) | null>(null);
@@ -47,7 +47,9 @@ export function useOpenAtNewest(key: string, ready: boolean, list: RefObject<HTM
     stopRef.current = settleWhileLoading(() => {
       const pane = document.getElementById(READER_PANE_ID);
       const newest = Array.from(cards()).at(-1);
-      if (pane && newest) pane.scrollTop += newest.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+      if (!pane || !newest) return;
+      const offset = newest.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop;
+      pane.scrollTop = offset > pane.clientHeight * 0.55 ? offset - TOP_MARGIN : 0;
     });
   }, [key, list, ready, skip]);
   useEffect(() => () => stopRef.current?.(), []);

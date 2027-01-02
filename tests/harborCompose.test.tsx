@@ -16,7 +16,7 @@ function setDraft(layout: 'inline' | 'floating', allowed = true) {
   const store = {
     activeDraft: draft, getActiveDraft: () => draft, draftBodySeed: 0,
     draftSaveStatusLabel: 'Saved', aiProvider: 'automatic', composeLayout: layout,
-    openedThread: { id: 'one', accountId: draft.accountId },
+    openedThread: { id: 'one', accountId: draft.accountId, labelIds: ['INBOX'] },
     accounts: [{ email: draft.accountId }, { email: 'other@example.test' }],
     settings: {
       ai: { allowMailBodyContext: !allowed }, compose: { smartCompose: true, afterSend: 'archive' },
@@ -29,18 +29,17 @@ function setDraft(layout: 'inline' | 'floating', allowed = true) {
 }
 
 describe('Harbor draft surfaces', () => {
-  it('shows one inline editor with both send intents and the dock controls', () => {
+  it('shows one inline editor with recipients, send options and the dock controls', () => {
     setDraft('inline');
     const html = renderToStaticMarkup(<><InlineReplyComposer footerExtra={<label>Remind me if no reply</label>} /><FloatingComposeDrawer /></>);
     expect(html.match(/contentEditable="true"/gi)).toHaveLength(1);
     expect(html).toContain('data-reply-edit-recipients');
+    expect(html).toContain('aria-label="Remove recipient@example.test"');
     expect(html).toContain('aria-keyshortcuts="Meta+Enter"');
-    expect(html).toContain('aria-keyshortcuts="Meta+Shift+Enter"');
     expect(html).toContain('Send and archive');
-    expect(html).toContain('Send only');
     expect(html).toContain('Remind me if no reply');
-    expect(html).toContain('aria-label="Send later"');
-    expect(html).toContain('aria-label="Later: bring this conversation back"');
+    expect(html).toContain('aria-label="More send options"');
+    expect(html).toContain('aria-label="Discard draft"');
   });
 
   it('does not show a reply for a same-id thread on another account', () => {
@@ -53,7 +52,7 @@ describe('Harbor draft surfaces', () => {
     setDraft('floating');
     const html = renderToStaticMarkup(<><InlineReplyComposer /><FloatingComposeDrawer /></>);
     expect(html.match(/contentEditable="true"/gi)).toHaveLength(1);
-    for (const label of ['From', 'To', 'Templates and snippets', 'Scheduling links', 'Text color', 'Insert inline image', 'AI compose']) {
+    for (const label of ['From', 'To', 'Templates and snippets', 'Scheduling links', 'Formatting', 'Send later', 'Insert inline image', 'AI compose', 'Close composer']) {
       expect(html).toContain(`aria-label="${label}"`);
     }
     expect(html).toContain('placeholder="Subject"');

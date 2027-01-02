@@ -1,5 +1,5 @@
 import {
-  byRecentFile, SHELF_FILE_LIMIT, SHELF_THREAD_BATCH, type ShelfCursor, type ShelfFile,
+  byRecentFile, shelfLimit, SHELF_FILE_LIMIT, SHELF_THREAD_BATCH, type ShelfCursor, type ShelfFile,
   type ShelfPage, type ShelfRequest,
 } from '../../../../shared/attachmentShelf';
 import { labelMatchesSearchQuery } from '../../../../shared/labels';
@@ -18,7 +18,9 @@ export async function loadShelf(
   { result, accountIds, labels }: ShelfSource,
   read: (request: ShelfRequest) => Promise<ShelfPage>,
   signal: AbortSignal,
+  wanted: number = SHELF_FILE_LIMIT,
 ): Promise<ShelfFile[]> {
+  const limit = shelfLimit(wanted);
   const { query, matchLists, threads } = result;
   const parsed = parseSearchQuery(query);
   if (!threads.length || parsed.hasAttachment === false) return [];
@@ -40,8 +42,8 @@ export async function loadShelf(
   // section at the top and are already bounded by the two search engines.
   for (let offset = 0; offset < threads.length;) {
     signal.throwIfAborted();
-    if (!parsed.textTerms.length && files.length > SHELF_FILE_LIMIT
-      && Date.parse(threads[offset].lastMessageAt) < Date.parse(files[SHELF_FILE_LIMIT].receivedAt)) break;
+    if (!parsed.textTerms.length && files.length > limit
+      && Date.parse(threads[offset].lastMessageAt) < Date.parse(files[limit].receivedAt)) break;
     const batches = new Map<string, string[]>();
     let candidates = 0;
     const end = Math.min(threads.length, offset + 2048);
@@ -63,17 +65,18 @@ export async function loadShelf(
       let cursor: ShelfCursor | undefined;
       while (threadIds.length) {
         signal.throwIfAborted();
-        const page = await read({ accountId, threadIds, query, messageIds, labelIds: matchingLabels, cursor });
+        const page = await read({ accountId, threadIds, query, messageIds, labelIds: matchingLabels, cursor,
+          ...(limit === SHELF_FILE_LIMIT ? {} : { limit }) });
         signal.throwIfAborted();
         files.push(...page.files);
         files.sort(byRecentFile);
-        if (files.length > SHELF_FILE_LIMIT + 1) files.length = SHELF_FILE_LIMIT + 1;
+        if (files.length > limit + 1) files.length = limit + 1;
         cursor = page.cursor;
         if (!cursor) break;
         // A very long thread can fill the whole shelf. Skip its older rows,
         // keeping all other candidate threads in this batch.
-        if (files.length > SHELF_FILE_LIMIT
-          && Date.parse(cursor.receivedAt) < Date.parse(files[SHELF_FILE_LIMIT].receivedAt)) {
+        if (files.length > limit
+          && Date.parse(cursor.receivedAt) < Date.parse(files[limit].receivedAt)) {
           threadIds = threadIds.slice(cursor.threadIndex + 1);
           cursor = undefined;
         }

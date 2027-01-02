@@ -1,15 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useAppStore } from '../../../stores/AppStore';
-import { SETTINGS_BUTTON_CLASS, SETTINGS_PRIMARY_BUTTON_CLASS } from '../SettingsControls';
-import { SettingRow, SettingsCard, SettingsGroup, SettingsPage, SETTING_DESC_CLASS } from './SettingsPageParts';
+import { Button } from '../../ui';
+import { SettingRow, SettingsCard, SettingsGroup } from './SettingsPageParts';
 import { appUpdateStatusText, canCheckForAppUpdates, formatMeasuredMs, offlineCoverageText } from './settingsCopy';
 import type { AutoUpdateStatus } from '../../../../../shared/autoUpdate';
 
-export function AboutTab() {
-  const store = useAppStore();
+export function AboutSection({ children }: { children?: ReactNode }) {
   const [updateStatus, setUpdateStatus] = useState<AutoUpdateStatus | null>(null);
   const [updateBusy, setUpdateBusy] = useState(false);
-  const [repairing, setRepairing] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -50,6 +48,31 @@ export function AboutTab() {
     }
   };
 
+  const checking = updateStatus?.state === 'checking' || updateBusy;
+  return (
+    <SettingsGroup title="About" anchor="about">
+      <SettingsCard>
+        <SettingRow rowKey="appUpdates" title="Dumka Mail"
+          description={`${updateStatus?.version ? `Version ${updateStatus.version} · ` : ''}${appUpdateStatusText(updateStatus)}`}
+          control={({ descriptionId }) => (
+            <>
+              {updateStatus?.state === 'downloaded' && (
+                <Button size="sm" variant="primary" disabled={updateBusy} aria-describedby={descriptionId} onClick={() => void installUpdate()}>Restart to update</Button>
+              )}
+              <Button size="sm" disabled={updateBusy || !canCheckForAppUpdates(updateStatus)} aria-describedby={descriptionId} onClick={() => void checkForUpdates()}>
+                {checking ? 'Checking…' : 'Check for updates'}
+              </Button>
+            </>
+          )} />
+        {children}
+      </SettingsCard>
+    </SettingsGroup>
+  );
+}
+
+export function OfflineRow() {
+  const store = useAppStore();
+  const [repairing, setRepairing] = useState(false);
   const repairOffline = async () => {
     setRepairing(true);
     try {
@@ -58,90 +81,32 @@ export function AboutTab() {
       setRepairing(false);
     }
   };
+  return (
+    <SettingRow rowKey="offlineCoverage" title="Messages ready offline" description={offlineCoverageText(store.speedProof.detailCacheCoverage)}
+      control={({ descriptionId }) => (
+        <Button size="sm" disabled={repairing} aria-describedby={descriptionId} onClick={() => void repairOffline()}>
+          {repairing ? 'Downloading…' : 'Download messages on screen'}
+        </Button>
+      )} />
+  );
+}
 
-  const checking = updateStatus?.state === 'checking' || updateBusy;
-  const speed = store.speedProof;
-  const speedRows: Array<{ key: string; title: string; description: string; ms: number | undefined }> = [
+export function SpeedSection() {
+  const speed = useAppStore().speedProof;
+  const rows: Array<{ key: string; title: string; description: string; ms: number | undefined }> = [
     { key: 'cacheReadyMs', title: 'Opening your mailbox', description: 'The last time mail was loaded from this Mac', ms: speed.cacheReadyMs },
     { key: 'syncReadyMs', title: 'Getting new mail', description: 'The last check of Gmail for new mail', ms: speed.syncReadyMs },
     { key: 'searchMs', title: 'Searching', description: 'The last search on this Mac', ms: speed.searchMs },
-    { key: 'aiMs', title: 'Model answer', description: 'The last answer from the model', ms: speed.aiMs },
+    { key: 'aiMs', title: 'AI answer', description: 'The last answer from AI', ms: speed.aiMs },
   ];
-
   return (
-    <SettingsPage
-      pageKey="about"
-      title="About"
-      description="Dumka Mail sorts your Gmail inbox into what needs a decision and prepares replies with the model you choose. Your mail is kept on this Mac."
-    >
+    <SettingsGroup title="Speed on this Mac" anchor="speed">
       <SettingsCard>
-        <SettingRow
-          rowKey="version"
-          title="Dumka Mail"
-          description={updateStatus?.version ? `Version ${updateStatus.version}` : 'Reading the version…'}
-        />
-        <SettingRow
-          rowKey="appUpdates"
-          title="App updates"
-          description={appUpdateStatusText(updateStatus)}
-          control={({ descriptionId }) => (
-            <>
-              {updateStatus?.state === 'downloaded' && (
-                <button
-                  type="button"
-                  onClick={() => void installUpdate()}
-                  disabled={updateBusy}
-                  aria-describedby={descriptionId}
-                  className={SETTINGS_PRIMARY_BUTTON_CLASS}
-                >
-                  Restart to update
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => void checkForUpdates()}
-                disabled={updateBusy || !canCheckForAppUpdates(updateStatus)}
-                aria-describedby={descriptionId}
-                className={SETTINGS_BUTTON_CLASS}
-              >
-                {checking ? 'Checking…' : 'Check now'}
-              </button>
-            </>
-          )}
-        />
+        {rows.map(row => (
+          <SettingRow key={row.key} rowKey={row.key} title={row.title} description={row.description}
+            control={() => <span className="st-value">{formatMeasuredMs(row.ms)}</span>} />
+        ))}
       </SettingsCard>
-
-      <SettingsGroup title="Speed on this Mac">
-        <SettingsCard>
-          {speedRows.map(row => (
-            <SettingRow
-              key={row.key}
-              rowKey={row.key}
-              title={row.title}
-              description={row.description}
-              control={() => (
-                <span className={`${SETTING_DESC_CLASS} font-medium tabular-nums text-[var(--text-primary)]`}>{formatMeasuredMs(row.ms)}</span>
-              )}
-            />
-          ))}
-          <SettingRow
-            rowKey="offlineCoverage"
-            title="Messages ready offline"
-            description={offlineCoverageText(speed.detailCacheCoverage)}
-            control={({ descriptionId }) => (
-              <button
-                type="button"
-                onClick={() => void repairOffline()}
-                disabled={repairing}
-                aria-describedby={descriptionId}
-                className={SETTINGS_BUTTON_CLASS}
-              >
-                {repairing ? 'Downloading…' : 'Download messages on screen'}
-              </button>
-            )}
-          />
-        </SettingsCard>
-      </SettingsGroup>
-    </SettingsPage>
+    </SettingsGroup>
   );
 }

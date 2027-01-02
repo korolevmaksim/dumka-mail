@@ -4,8 +4,10 @@ import {
   ReminderPresetId,
   reminderDate,
   describeReminder,
+  describeSnoozeOption,
+  snoozeOptions,
 } from '../shared/reminders';
-import { parseReminderInput } from '../shared/reminderInput';
+import { normalizeClockInput, parseReminderInput } from '../shared/reminderInput';
 
 describe('REMINDER_PRESETS', () => {
   it('exposes every preset id with a non-empty title', () => {
@@ -92,13 +94,14 @@ describe('reminderDate', () => {
     expect(result.getHours()).toBe(9);
   });
 
-  it('thisWeekend rolls to next Saturday when it is Saturday after 09:00', () => {
+  it('thisWeekend means Sunday when it is Saturday after 09:00', () => {
     const now = new Date(2026, 5, 27, 11, 0, 0); // Sat Jun 27 2026, 11:00
     const result = reminderDate('thisWeekend', now)!;
-    expect(result.getDay()).toBe(6);
-    expect(result.getDate()).toBe(4); // next Saturday, Jul 4
-    expect(result.getMonth()).toBe(6);
+    expect(result.getDay()).toBe(0);
+    expect(result.getDate()).toBe(28);
+    expect(result.getMonth()).toBe(5);
     expect(result.getHours()).toBe(9);
+    expect(parseReminderInput('this weekend', now)).toEqual(result);
   });
 
   it('nextWeek returns the upcoming Monday at 09:00', () => {
@@ -155,33 +158,64 @@ describe('describeReminder', () => {
   it('describes a same-day future reminder with a Today prefix', () => {
     const now = new Date(2026, 5, 26, 9, 0, 0);
     const evening = reminderDate('thisEvening', now)!;
-    expect(describeReminder(evening, now).startsWith('Today at ')).toBe(true);
+    expect(describeReminder(evening, now).startsWith('Today, ')).toBe(true);
   });
 
   it('describes a next-day reminder with a Tomorrow prefix', () => {
     const now = new Date(2026, 5, 26, 23, 0, 0);
     const tomorrow = reminderDate('tomorrow', now)!;
-    expect(describeReminder(tomorrow, now).startsWith('Tomorrow at ')).toBe(true);
+    expect(describeReminder(tomorrow, now).startsWith('Tomorrow, ')).toBe(true);
   });
 
   it('describes a reminder later in the week by weekday name', () => {
     const now = new Date(2026, 5, 22, 9, 0, 0); // Monday Jun 22 2026
     const saturday = reminderDate('thisWeekend', now)!; // Sat Jun 27
     const label = describeReminder(saturday, now);
-    expect(label.startsWith('Saturday at ')).toBe(true);
+    expect(label.startsWith('Sat, Jun 27, ')).toBe(true);
   });
 
   it('describes a far-future reminder by month and day', () => {
     const now = new Date(2026, 5, 26, 9, 0, 0);
     const far = new Date(2026, 6, 26, 9, 0, 0); // 30 days out
     const label = describeReminder(far, now);
-    expect(label.startsWith('Jul 26 at ')).toBe(true);
+    expect(label.startsWith('Jul 26, ')).toBe(true);
   });
 
   it('includes a formatted clock time in the description', () => {
     const now = new Date(2026, 5, 26, 9, 0, 0);
     const tomorrow = reminderDate('tomorrow', now)!; // 09:00
-    expect(describeReminder(tomorrow, now)).toMatch(/9:00\s?[AP]M/);
+    expect(describeReminder(tomorrow, now)).toBe('Tomorrow, 09:00');
+    expect(describeReminder(new Date(2026, 5, 26, 18, 5), now)).toBe('Today, 18:05');
+    expect(describeSnoozeOption(tomorrow, now)).toBe('Sat, Jun 27, 09:00');
+  });
+});
+
+describe('snoozeOptions', () => {
+  const ids = (now: Date) => snoozeOptions(now).map(option => option.id);
+
+  it('offers every preset on a weekday morning', () => {
+    expect(ids(new Date(2026, 5, 24, 10))).toEqual(['laterToday', 'thisEvening', 'tomorrow', 'thisWeekend', 'nextWeek']);
+  });
+
+  it('leaves out the weekend on Saturday and Sunday', () => {
+    expect(ids(new Date(2026, 5, 27, 11))).toEqual(['laterToday', 'thisEvening', 'tomorrow', 'nextWeek']);
+    expect(ids(new Date(2026, 5, 27, 7))).not.toContain('thisWeekend');
+    // On Sunday next week is tomorrow.
+    expect(ids(new Date(2026, 5, 28, 11))).toEqual(['laterToday', 'thisEvening', 'tomorrow']);
+  });
+
+  it('leaves out options for today that have passed', () => {
+    expect(ids(new Date(2026, 5, 24, 19))).toEqual(['laterToday', 'tomorrow', 'thisWeekend', 'nextWeek']);
+    expect(ids(new Date(2026, 5, 24, 22))).toEqual(['tomorrow', 'thisWeekend', 'nextWeek']);
+  });
+});
+
+describe('normalizeClockInput', () => {
+  it('reads typed times as 24-hour', () => {
+    expect(['9', '930', '14:30', '14.30', '2pm', '0:05'].map(normalizeClockInput)).toEqual(['09:00', '09:30', '14:30', '14:30', '14:00', '00:05']);
+  });
+  it('rejects anything else', () => {
+    for (const text of ['', '25:00', '9:75', 'noon', '14pm', 'soon 9:00']) expect(normalizeClockInput(text)).toBeNull();
   });
 });
 
@@ -235,6 +269,13 @@ describe('parseReminderInput', () => {
     const result = parseReminderInput('5pm', now)!;
     expect(result.getDate()).toBe(27);
     expect(result.getHours()).toBe(17);
+  });
+
+  it('reads the examples shown in the snooze field', () => {
+    const now = new Date(2026, 5, 24, 10, 0, 0);
+    expect(parseReminderInput('fri 14:00', now)).toEqual(new Date(2026, 5, 26, 14, 0));
+    expect(parseReminderInput('fri 14.00', now)).toEqual(new Date(2026, 5, 26, 14, 0));
+    expect(parseReminderInput('in 3 days', now)).toEqual(new Date(2026, 5, 27, 10, 0));
   });
 
   it('rejects explicitly past same-day reminders', () => {

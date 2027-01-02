@@ -1,45 +1,55 @@
-// The flat row above an open conversation. Labels collapse to icons when the
-// reading area is narrow; names and tooltips stay.
+// The one row of actions above an open conversation. Labels collapse to icons
+// when the reading area is narrow; names and tooltips stay.
 import type { ReactNode } from 'react';
-import { Archive, ArrowLeft, CalendarPlus, Clock, MoreHorizontal, Trash2, X, type LucideIcon } from 'lucide-react';
-import { formatLaterChip } from '../../../../shared/inboxSections';
-import { hintLabel, type ActionKeyHint } from '../../lib/actionKeyHints';
+import {
+  Archive, ArchiveRestore, ArrowLeft, Bell, Clock, Ellipsis, Inbox, Mail, MailOpen, PanelRight, Sparkles, Tag, Trash2, type LucideIcon,
+} from 'lucide-react';
+import { withKey } from '../../../../shared/appKeymap';
+import { formatDateTime } from '../../../../shared/dateFormat';
+import { hintLabel, type ActionKeyHint, type ActionKeyHints } from '../../lib/actionKeyHints';
+import type { PrimaryAction } from '../../lib/threadHeader';
+import { Button, IconButton } from '../ui';
 import { ActionMenu, type ActionMenuItem } from './ActionMenu';
 
-interface ToolButtonProps {
+export const PRIMARY_ACTIONS: Record<PrimaryAction, { label: string; icon: LucideIcon }> = {
+  archive: { label: 'Archive', icon: Archive },
+  moveToInbox: { label: 'Move to inbox', icon: Inbox },
+  unsnooze: { label: 'Move to inbox', icon: Inbox },
+  unmute: { label: 'Unmute', icon: Bell },
+  notSpam: { label: 'Not spam', icon: Inbox },
+  restore: { label: 'Restore', icon: ArchiveRestore },
+};
+
+interface ToolProps {
   label: string;
   icon: LucideIcon;
   onClick: () => void;
   testId: string;
-  /** Shown beside the icon while there is room. */
-  text?: string;
   hint?: ActionKeyHint;
-  disabled?: boolean;
-  disabledReason?: string;
-  /** Toggle-like state, also said in the label. */
-  pressed?: boolean;
+  shortcut?: string;
+  ai?: boolean;
 }
 
-function ToolButton({ label, icon: Icon, onClick, testId, text, hint, disabled, disabledReason, pressed }: ToolButtonProps) {
-  const keys = hint ? hintLabel(hint) : '';
+/** Clicks stay here: the window closes open menus on any click that reaches it. */
+const own = (run: () => void) => (event: { stopPropagation: () => void }) => {
+  event.stopPropagation();
+  run();
+};
+
+function LabelledTool({ label, icon, onClick, testId, hint, shortcut, ai }: ToolProps) {
   return (
-    <button
-      type="button"
-      onClick={event => {
-        event.stopPropagation();
-        onClick();
-      }}
-      disabled={disabled}
-      aria-label={label}
-      aria-pressed={pressed}
-      aria-keyshortcuts={hint?.aria}
-      title={disabled && disabledReason ? disabledReason : keys ? `${label} (${keys})` : label}
-      data-reader-action={testId}
-      className="reader-tool"
-    >
-      <Icon aria-hidden="true" />
-      {text && <span>{text}</span>}
-    </button>
+    <Button variant={ai ? 'aiGhost' : 'ghost'} icon={icon} onClick={own(onClick)} aria-label={label}
+      aria-keyshortcuts={hint?.aria} title={withKey(label, shortcut ?? (hint && hintLabel(hint)))} data-reader-action={testId}>
+      <span className="reader-tool-label">{label}</span>
+    </Button>
+  );
+}
+
+function IconTool({ label, icon, onClick, testId, hint, expanded, pressed }: ToolProps & { expanded?: boolean; pressed?: boolean }) {
+  return (
+    <IconButton icon={icon} label={label} onClick={own(onClick)} aria-keyshortcuts={hint?.aria} aria-expanded={expanded}
+      aria-pressed={pressed} aria-haspopup={expanded === undefined ? undefined : 'dialog'}
+      title={withKey(label, hint && hintLabel(hint))} data-reader-action={testId} />
   );
 }
 
@@ -50,45 +60,56 @@ export interface ReaderToolbarProps {
   showBack: boolean;
   backLabel: string;
   onClose: () => void;
-  onArchive: () => void;
-  canArchive: boolean;
-  onLater: () => void;
+  primary: PrimaryAction;
+  onPrimary: () => void;
+  onSnooze: () => void;
   reminderAt: string | null | undefined;
-  onCalendarEvent: () => void;
-  /** Absent in Trash, where More offers Restore. */
-  onTrash?: () => void;
-  hints: Record<'archive' | 'later' | 'trash', ActionKeyHint>;
-  moreItems: ActionMenuItem[];
-  /** Popovers anchored to the right edge (label menu). */
+  labelMenuOpen: boolean;
+  onLabels: () => void;
+  /** The label menu, anchored under its button. */
   children?: ReactNode;
+  unread: boolean;
+  onToggleRead: () => void;
+  /** Absent in Trash. */
+  onTrash?: () => void;
+  /** Absent when AI may not read this mail. */
+  onSummarize?: () => void;
+  summarizeKey?: string;
+  panelOpen: boolean;
+  onTogglePanel: () => void;
+  hints: Pick<ActionKeyHints, 'archive' | 'later' | 'trash' | 'toggleRead'>;
+  moreItems: ActionMenuItem[];
 }
 
-export function ReaderToolbar({
-  title, showBack, backLabel, onClose, onArchive, canArchive, onLater, reminderAt, onCalendarEvent, onTrash, hints, moreItems, children,
-}: ReaderToolbarProps) {
-  const reminder = reminderAt ? new Date(reminderAt) : null;
-  const reminderText = reminder && Number.isFinite(reminder.getTime()) ? formatLaterChip(reminder) : null;
+export function ReaderToolbar(props: ReaderToolbarProps) {
+  const { hints, primary, reminderAt } = props;
+  const main = PRIMARY_ACTIONS[primary];
+  const snoozed = reminderAt && Date.parse(reminderAt) > Date.now() ? formatDateTime(reminderAt) : '';
   return (
-    <div className="reader-toolbar print-hidden" role="toolbar" aria-label="Conversation actions" data-reader-actions>
-      <ToolButton label={showBack ? backLabel : 'Close conversation'} icon={showBack ? ArrowLeft : X} onClick={onClose} testId="close" />
-      <ToolButton
-        label="Archive" text="Archive" icon={Archive} onClick={onArchive} testId="archive" hint={hints.archive}
-        disabled={!canArchive} disabledReason="This conversation is not in the inbox"
-      />
-      <ToolButton
-        label={reminderText ? `Later · ${reminderText}` : 'Later'} text={reminderText ? `Later · ${reminderText}` : 'Later'}
-        icon={Clock} onClick={onLater} testId="later" hint={hints.later} pressed={Boolean(reminderAt)}
-      />
-      <ToolButton label="Create a linked calendar event" icon={CalendarPlus} onClick={onCalendarEvent} testId="calendar" />
-      {onTrash && <ToolButton label="Move to Trash" icon={Trash2} onClick={onTrash} testId="trash" hint={hints.trash} />}
-      <span className="reader-toolbar-title" aria-hidden="true" title={title ?? undefined}>{title}</span>
-      <div className="reader-toolbar-end">
-        <ActionMenu label="Conversation tools" triggerTitle="Reply, print, labels and more" items={moreItems} testId="more" triggerClassName="reader-tool">
-          <span>Thread</span>
-          <MoreHorizontal aria-hidden="true" />
-        </ActionMenu>
-        {children}
+    <div className="ui-toolbar reader-toolbar print-hidden" role="toolbar" aria-label="Conversation actions" data-reader-actions>
+      {props.showBack && <IconTool label={props.backLabel} icon={ArrowLeft} onClick={props.onClose} testId="close" />}
+      <LabelledTool label={main.label} icon={main.icon} onClick={props.onPrimary}
+        testId={primary === 'archive' ? 'archive' : primary} hint={primary === 'archive' ? hints.archive : undefined} />
+      <Button variant="ghost" icon={Clock} onClick={own(props.onSnooze)} aria-keyshortcuts={hints.later.aria}
+        aria-label={snoozed ? `Snoozed until ${snoozed}` : 'Snooze'} data-snoozed={snoozed ? '' : undefined}
+        title={withKey(snoozed ? `Snoozed until ${snoozed}` : 'Snooze', hintLabel(hints.later))} data-reader-action="later">
+        <span className="reader-tool-label">Snooze</span>
+      </Button>
+      <div className="reader-anchor">
+        <IconTool label="Label" icon={Tag} onClick={props.onLabels} testId="label" expanded={props.labelMenuOpen} />
+        {props.children}
       </div>
+      <IconTool label={props.unread ? 'Mark read' : 'Mark unread'} icon={props.unread ? MailOpen : Mail}
+        onClick={props.onToggleRead} testId="toggleRead" hint={hints.toggleRead} />
+      {props.onTrash && <IconTool label="Move to trash" icon={Trash2} onClick={props.onTrash} testId="trash" hint={hints.trash} />}
+      <ActionMenu label="More actions" items={props.moreItems} testId="more" align="left" triggerClassName="ui-icon-btn">
+        <Ellipsis aria-hidden="true" />
+      </ActionMenu>
+      <span className="reader-toolbar-title" aria-hidden="true">{props.title}</span>
+      {props.onSummarize && (
+        <LabelledTool label="Summarize" icon={Sparkles} ai onClick={props.onSummarize} testId="summarize" shortcut={props.summarizeKey} />
+      )}
+      <IconTool label="Side panel" icon={PanelRight} onClick={props.onTogglePanel} testId="panel" pressed={props.panelOpen} />
     </div>
   );
 }

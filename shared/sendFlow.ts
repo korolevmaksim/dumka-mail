@@ -63,6 +63,18 @@ export function sendButtonLabel(afterSend: ComposeAfterSend, isReply: boolean): 
   return isReply && afterSend === 'archive' ? 'Send and archive' : 'Send';
 }
 
+/**
+ * Labels of the two ways to send a reply. A conversation outside the inbox has
+ * nothing to archive, so there is one plain Send.
+ */
+export function replySendLabels(setting: unknown, threadLabelIds: readonly string[] | null | undefined): { primary: string; alternate: string | null; alternateArchives: boolean } {
+  const archives = (intent: SendIntent) => shouldArchiveOnSend({ afterSend: resolveAfterSend(setting, intent), threadId: 'reply', threadLabelIds });
+  if (!archives('default') && !archives('alternate')) return { primary: 'Send', alternate: null, alternateArchives: false };
+  return archives('default')
+    ? { primary: sendButtonLabel('archive', true), alternate: 'Send only', alternateArchives: false }
+    : { primary: 'Send', alternate: sendButtonLabel('archive', true), alternateArchives: true };
+}
+
 /** "Send and archive" whose archive step failed: the thread stays in the inbox. */
 export function archiveAfterSendFailedMessage(): string {
   return "The reply is being sent, but the conversation couldn't be archived. It stays in your inbox.";

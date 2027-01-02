@@ -1,11 +1,13 @@
-import { useCallback, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { Check, AlertCircle, X } from 'lucide-react';
+import { useId, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react';
+import { Check, AlertCircle } from 'lucide-react';
 import { useAppStore } from '../../stores/AppStore';
-import { useDialogFocus } from '../../hooks/useDialogFocus';
+import { Button, Dialog } from '../ui';
 import { emitToast } from '../../lib/toastBus';
 import { useProviderModels } from '../../hooks/useProviderModels';
 import { ModelPicker } from './ModelPicker';
-import { SETTINGS_BUTTON_CLASS, SETTINGS_INPUT_CLASS, SETTINGS_PRIMARY_BUTTON_CLASS, SETTINGS_SELECT_CLASS } from './SettingsControls';
+import { Select, TextInput } from './SettingsControls';
+import { Field } from './tabs/SettingsPageParts';
+import './settings.css';
 import { getAIProviderConfig, isConfigurableAIProvider, type ConfigurableAIProvider } from '../../../../shared/aiProviders';
 import { isAIProviderUnavailable } from '../../../../shared/aiErrors';
 import { resolveAIProviderPreference } from '../../../../shared/aiProviderPreference';
@@ -32,7 +34,7 @@ interface AddModelFormProps {
   /** Called after the provider was saved. */
   onSaved?: () => void;
   /** Focus the provider select on mount (used by the sheet). */
-  initialFocusRef?: React.RefObject<HTMLSelectElement | null>;
+  initialFocusRef?: RefObject<HTMLSelectElement | null>;
   /** Renders a Cancel button next to Save. */
   onCancel?: () => void;
 }
@@ -120,7 +122,7 @@ export function AddModelForm({ onSaved, initialFocusRef, onCancel }: AddModelFor
       await store.saveAIConfig(addModelConfigEntries(input));
       await store.updateSettings(settings => {
         // A model or provider that changes here must take effect: the app-wide
-        // override (More options → Interactive Model) would otherwise silently
+        // override (Advanced → Model override) would otherwise silently
         // win over it, or be sent to a provider it does not belong to.
         if (modelChanges || settings.ai.provider !== provider) settings.ai.globalDefaultModel = '';
         settings.ai.provider = provider;
@@ -131,7 +133,7 @@ export function AddModelForm({ onSaved, initialFocusRef, onCancel }: AddModelFor
       onSaved?.();
     } catch (err) {
       console.error(`Add a model: saving ${provider} failed.`, err instanceof Error ? err.name : typeof err);
-      setFormError('Could not save the model settings. Please try again.');
+      setFormError('Could not save the AI settings. Please try again.');
     } finally {
       setSaving(false);
     }
@@ -148,116 +150,50 @@ export function AddModelForm({ onSaved, initialFocusRef, onCancel }: AddModelFor
           : null;
 
   return (
-    <form data-add-model-form onSubmit={event => void save(event)} className="flex flex-col gap-3" noValidate>
-      <div className="flex flex-col gap-1">
-        <label htmlFor={ids.provider} className="text-[calc(12px*var(--font-scale))] font-medium text-[var(--text-primary)]">Provider</label>
-        <select
-          id={ids.provider}
-          ref={initialFocusRef}
-          value={provider}
-          onChange={event => changeProvider(event.target.value)}
-          className={`${SETTINGS_SELECT_CLASS} w-full`}
-        >
-          {ADD_MODEL_PROVIDERS.map(option => (
-            <option key={option} value={option}>{addModelProviderLabel(option)}</option>
-          ))}
-        </select>
-      </div>
-
+    <form data-add-model-form onSubmit={event => void save(event)} className="st-form" noValidate>
+      <Field label="Provider" htmlFor={ids.provider}>
+        <Select full id={ids.provider} ref={initialFocusRef} value={provider} onChange={changeProvider}
+          options={ADD_MODEL_PROVIDERS.map(option => ({ value: option, label: addModelProviderLabel(option) }))} />
+      </Field>
       {needsBaseUrl && (
-        <div className="flex flex-col gap-1">
-          <label htmlFor={ids.baseUrl} className="text-[calc(12px*var(--font-scale))] font-medium text-[var(--text-primary)]">Server address</label>
-          <input
-            id={ids.baseUrl}
-            type="url"
-            value={baseUrl}
-            onChange={event => { setBaseUrl(event.target.value); setTest({ status: 'idle' }); }}
+        <Field label="Server address" htmlFor={ids.baseUrl}>
+          <TextInput id={ids.baseUrl} type="url" value={baseUrl} autoComplete="off" spellCheck={false}
             placeholder={storedBaseUrl || 'http://localhost:11434/v1'}
-            autoComplete="off"
-            spellCheck={false}
-            className={SETTINGS_INPUT_CLASS}
-          />
-        </div>
+            onChange={value => { setBaseUrl(value); setTest({ status: 'idle' }); }} />
+        </Field>
       )}
-
-      <div className="flex flex-col gap-1">
-        <label htmlFor={ids.key} className="text-[calc(12px*var(--font-scale))] font-medium text-[var(--text-primary)]">
-          API key{config.requiresApiKeyForModels ? '' : ' (optional)'}
-        </label>
-        <input
-          id={ids.key}
-          type="password"
-          value={apiKey}
-          onChange={event => { setApiKey(event.target.value); setTest({ status: 'idle' }); setFormError(null); }}
-          placeholder={keyStored ? 'A key is stored. Type a new one to replace it.' : 'Paste your key'}
-          aria-describedby={ids.keyHelp}
-          autoComplete="off"
-          spellCheck={false}
-          className={SETTINGS_INPUT_CLASS}
-        />
-        <span id={ids.keyHelp} className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">
-          {store.settings.privacy.useKeychainForSecrets
-            ? 'Stored in the system keychain on this Mac.'
-            : 'Stored in the AI config file on this Mac (keychain storage is off in Privacy and data).'}
-        </span>
-      </div>
-
-      <div className="flex flex-col gap-1">
-        <label htmlFor={ids.model} className="text-[calc(12px*var(--font-scale))] font-medium text-[var(--text-primary)]">Model</label>
-        <ModelPicker
-          id={ids.model}
-          provider={provider}
-          value={model}
+      <Field label={`API key${config.requiresApiKeyForModels ? '' : ' (optional)'}`} htmlFor={ids.key} hintId={ids.keyHelp}
+        hint={store.settings.privacy.useKeychainForSecrets
+          ? 'Stored in the keychain on this Mac.'
+          : 'Stored in the app’s own files on this Mac. Keychain storage is off in Privacy & data.'}>
+        <TextInput id={ids.key} type="password" value={apiKey} aria-describedby={ids.keyHelp} autoComplete="off" spellCheck={false}
+          placeholder={keyStored ? 'A key is stored. Type a new one to replace it' : 'Paste your key'}
+          onChange={value => { setApiKey(value); setTest({ status: 'idle' }); setFormError(null); }} />
+      </Field>
+      <Field label="Model" htmlFor={ids.model} hintId={ids.modelHelp} hint="Used for summaries, reply drafts and Ask Dumka.">
+        <ModelPicker id={ids.model} provider={provider} value={model}
           onChange={next => { setModel(next); setFormError(null); }}
-          catalog={providerModels.models}
-          status={providerModels.status}
-          onRefresh={providerModels.canLoad ? providerModels.refresh : undefined}
-          describedBy={ids.modelHelp}
-        />
-        <span id={ids.modelHelp} className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">
-          Used when you ask: summaries, reply drafts and Ask Dumka.
-        </span>
-      </div>
-
-      <div id={ids.status} role="status" aria-live="polite" className="min-h-[18px] text-[calc(12px*var(--font-scale))]">
+          catalog={providerModels.models} status={providerModels.status}
+          onRefresh={providerModels.canLoad ? providerModels.refresh : undefined} describedBy={ids.modelHelp} />
+      </Field>
+      <div id={ids.status} role="status" aria-live="polite" className="st-live">
         {statusLine && (
-          <span
-            data-add-model-status={statusLine.tone}
-            className={`inline-flex items-start gap-1.5 ${statusLine.tone === 'error' ? 'text-[var(--danger-solid)]' : 'text-[var(--text-primary)]'}`}
-          >
-            {statusLine.tone === 'error' && <AlertCircle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />}
-            {statusLine.tone === 'success' && <Check aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--success-solid)]" />}
-            {statusLine.text}
+          <span data-add-model-status={statusLine.tone} className="st-status" data-tone={statusLine.tone}>
+            {statusLine.tone === 'error' && <AlertCircle aria-hidden="true" />}
+            {statusLine.tone === 'success' && <Check aria-hidden="true" />}
+            <span>{statusLine.text}</span>
           </span>
         )}
       </div>
-
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        {onCancel && (
-          <button type="button" onClick={onCancel} className={SETTINGS_BUTTON_CLASS}>Cancel</button>
-        )}
-        <button
-          type="button"
-          onClick={() => void testConnection()}
-          disabled={test.status === 'testing' || saving}
-          className={SETTINGS_BUTTON_CLASS}
-        >
+      <div className="st-line" data-end>
+        {onCancel && <Button variant="ghost" onClick={onCancel}>Cancel</Button>}
+        <Button onClick={() => void testConnection()} disabled={test.status === 'testing' || saving}>
           {test.status === 'testing' ? 'Loading…' : 'Test and load models'}
-        </button>
-        <button
-          type="submit"
-          disabled={saving}
-          className={SETTINGS_PRIMARY_BUTTON_CLASS}
-        >
-          {saving ? 'Saving…' : 'Save'}
-        </button>
+        </Button>
+        <Button type="submit" variant="primary" disabled={saving}>{saving ? 'Saving…' : 'Save'}</Button>
       </div>
     </form>
   );
-}
-
-interface AddModelSheetProps {
-  onClose: () => void;
 }
 
 /**
@@ -265,53 +201,13 @@ interface AddModelSheetProps {
  * `{open && <AddModelSheet onClose={() => setOpen(false)} />}`.
  * `Esc` closes, focus stays inside and returns to the opener.
  */
-export function AddModelSheet({ onClose }: AddModelSheetProps) {
-  const dialogRef = useRef<HTMLElement>(null);
+export function AddModelSheet({ onClose, title = 'Add a model' }: { onClose: () => void; title?: string }) {
   const providerRef = useRef<HTMLSelectElement>(null);
-  const titleId = useId();
-  const descId = useId();
-  const close = useCallback(() => onClose(), [onClose]);
-  useDialogFocus(dialogRef, providerRef, close);
-
-  // Keep mail shortcuts from firing behind the sheet.
-  const stopShortcuts = (event: KeyboardEvent<HTMLElement>) => event.stopPropagation();
-
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 p-4"
-      role="presentation"
-      onMouseDown={event => { if (event.target === event.currentTarget) close(); }}
-    >
-      <section
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={descId}
-        data-add-model-sheet
-        onKeyDown={stopShortcuts}
-        className="dm-overlay flex max-h-[85vh] w-[min(440px,92vw)] flex-col overflow-y-auto rounded-[var(--panel-radius)] border border-[var(--border)] bg-[var(--panel-bg)] shadow-2xl"
-      >
-        <header className="flex items-start justify-between gap-3 border-b border-[var(--border)] px-4 py-3">
-          <div className="flex flex-col gap-0.5">
-            <h2 id={titleId} className="text-[calc(13px*var(--font-scale))] font-semibold text-[var(--text-primary)]">Add a model</h2>
-            <p id={descId} className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">
-              Used when you ask: summaries, reply drafts and Ask Dumka.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={close}
-            aria-label="Close"
-            className="rounded p-1 text-[var(--text-secondary)] hover:bg-[var(--hover-row)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)]"
-          >
-            <X aria-hidden="true" className="h-4 w-4" />
-          </button>
-        </header>
-        <div className="px-4 py-3">
-          <AddModelForm initialFocusRef={providerRef} onSaved={close} onCancel={close} />
-        </div>
-      </section>
-    </div>
+    <Dialog title={title} onClose={onClose} initialFocus={providerRef} className="st-scope" width={480}>
+      <div data-add-model-sheet>
+        <AddModelForm initialFocusRef={providerRef} onSaved={onClose} onCancel={onClose} />
+      </div>
+    </Dialog>
   );
 }

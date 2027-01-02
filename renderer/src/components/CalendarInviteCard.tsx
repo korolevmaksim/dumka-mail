@@ -1,14 +1,17 @@
-import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, CalendarCheck, CalendarClock, CalendarPlus, MapPin, Users } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { CalendarCheck, CalendarPlus, Check, CircleCheck, MapPin, TriangleAlert, Users, Video } from 'lucide-react';
 import type { CalendarAttendeeResponse, CalendarInvite } from '../../../shared/types';
 import { calendarEventMatchesInvite, findCalendarInviteConflicts, type CalendarConflict } from '../../../shared/calendarAvailability';
-import { formatTimeRange } from '../../../shared/dateFormat';
+import { withKey } from '../../../shared/appKeymap';
+import { formatTime, formatTimeRange } from '../../../shared/dateFormat';
 import { useAppStore } from '../stores/AppStore';
 import { emitToast } from '../lib/toastBus';
+import { showSchedule } from '../lib/shellState';
 import { useInviteRsvp } from '../hooks/useInviteRsvp';
-import { actionKeyHints, hintLabel, type ActionKeyHint } from '../lib/actionKeyHints';
-import { calendarEventWhenLabel } from '../calendar/calendarDateLabels';
-import { CAL_BUTTON, CAL_PRESSED_BUTTON, CAL_PRIMARY_BUTTON, CalendarKeyCap } from '../calendar/calendarUi';
+import { actionKeyHints, hintLabel } from '../lib/actionKeyHints';
+import { dayStrip, daysAround, inviteDateBlock, inviteRepeat, inviteStart, inviteWhen, stripRange } from './reader/time/slotAvailability';
+import { useCalendarRange } from './reader/time/useCalendarRange';
+import { Button } from './ui';
 
 interface CalendarInviteCardProps {
   invite: CalendarInvite;
@@ -17,12 +20,12 @@ interface CalendarInviteCardProps {
 
 /** "Thu, Nov 12, 14:00–14:45" or "Fri, Nov 13 · All day", in the app's shared vocabulary. */
 export function inviteTimeLabel(invite: CalendarInvite, now: Date = new Date()): string {
-  return calendarEventWhenLabel(invite, now);
+  return inviteWhen(invite, now);
 }
 
 function conflictLabel(conflict: CalendarConflict): string {
-  if (conflict.event.isAllDay) return `${conflict.event.summary} · All day`;
-  return `${conflict.event.summary} · ${formatTimeRange(conflict.overlapStartAt, conflict.overlapEndAt)}`;
+  const { event } = conflict;
+  return `${event.summary.trim() || 'An event'} (${event.isAllDay ? 'all day' : formatTimeRange(event.startAt, event.endAt)})`;
 }
 
 const ANSWERS: Array<{ status: Exclude<CalendarAttendeeResponse, 'needsAction'>; label: string; title: string; hint: 'acceptInvite' | 'declineInvite' | null }> = [
@@ -31,31 +34,35 @@ const ANSWERS: Array<{ status: Exclude<CalendarAttendeeResponse, 'needsAction'>;
   { status: 'declined', label: 'No', title: 'No, I will not attend', hint: 'declineInvite' },
 ];
 
+const ONLINE = /meet|zoom|teams|webex|video|call|https?:\/\//i;
+
 export function CalendarInviteCard({ invite, accountId }: CalendarInviteCardProps) {
   const store = useAppStore();
+  const rsvp = useInviteRsvp();
   const [isAdding, setIsAdding] = useState(false);
   const [pendingResponse, setPendingResponse] = useState<CalendarAttendeeResponse | null>(null);
-  const [calendarChecked, setCalendarChecked] = useState(false);
-  const rsvp = useInviteRsvp();
-  // Per account: a unified inbox can show invites for an account other than the primary one.
-  const calendarAccess = rsvp.calendarConnected(accountId);
-  const canUseCalendar = calendarAccess === true;
-  const matchingCalendarEvent = useMemo(
-    () => store.calendarEvents.find(event => calendarEventMatchesInvite(event, invite)) || null,
-    [invite, store.calendarEvents],
-  );
-  const conflicts = useMemo(
-    () => findCalendarInviteConflicts(store.calendarEvents, invite, { maxConflicts: 3 }),
-    [invite, store.calendarEvents],
-  );
+  const method = (invite.method || '').toUpperCase();
+  const cancelled = method === 'CANCEL';
+  const past = Date.parse(invite.endAt) < Date.now();
 
-  useEffect(() => {
-    if (!canUseCalendar || calendarChecked) return;
-    setCalendarChecked(true);
-    void store.syncCalendarAgenda(accountId, { startAt: invite.startAt, endAt: invite.endAt }).catch(error => {
-      console.error('Calendar invite conflict sync failed:', error);
-    });
-  }, [accountId, calendarChecked, canUseCalendar, invite.endAt, invite.startAt, store.syncCalendarAgenda]);
+  const range = useMemo(() => {
+    const start = new Date(invite.startAt);
+    const end = new Date(invite.endAt);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return null;
+    const strip = stripRange(invite);
+    return daysAround([{ start: strip ? new Date(strip.startAt) : start, end: strip ? new Date(strip.endAt) : end }]);
+  }, [invite]);
+  // Per account: a unified inbox can show invites for an account other than the primary one.
+  const calendar = useCalendarRange(accountId, range);
+  const canUseCalendar = calendar.connected === true;
+  const matching = useMemo(
+    () => calendar.all.find(event => calendarEventMatchesInvite(event, invite) && Date.parse(event.startAt) === Date.parse(invite.startAt))
+      || calendar.all.find(event => calendarEventMatchesInvite(event, invite)) || null,
+    [calendar.all, invite],
+  );
+  const others = useMemo(() => calendar.events.filter(event => !calendarEventMatchesInvite(event, invite)), [calendar.events, invite]);
+  const conflicts = useMemo(() => findCalendarInviteConflicts(others, invite, { maxConflicts: 3 }), [invite, others]);
+  const strip = useMemo(() => (calendar.loaded && !cancelled ? dayStrip(invite, others) : null), [calendar.loaded, cancelled, invite, others]);
 
   async function respond(responseStatus: CalendarAttendeeResponse) {
     setPendingResponse(responseStatus);
@@ -84,131 +91,97 @@ export function CalendarInviteCard({ invite, accountId }: CalendarInviteCardProp
   }
 
   const hints = actionKeyHints(store.settings.shortcuts);
-  const currentAnswer = matchingCalendarEvent?.selfResponseStatus || null;
-  const busy = Boolean(pendingResponse) || isAdding;
-
-  function keyHint(name: 'acceptInvite' | 'declineInvite' | null): ActionKeyHint | null {
-    return name ? hints[name] : null;
-  }
+  const currentAnswer = matching?.selfResponseStatus || null;
+  const date = inviteDateBlock(invite);
+  const repeat = inviteRepeat(invite.recurrenceRules);
+  const guests = invite.attendees.map(attendee => attendee.displayName || attendee.email).join(', ');
+  const PlaceIcon = invite.location && ONLINE.test(invite.location) ? Video : MapPin;
+  const answerId = `invite-answer-${invite.uid}`;
+  const showDay = () => showSchedule(inviteStart(invite).toISOString(),
+    matching || invite.isAllDay ? null : { startAt: invite.startAt, endAt: invite.endAt, title: invite.summary });
 
   return (
-    <div className="dm-calendar-invite dm-inset p-3.5" data-calendar-invite-card>
-      <div className="flex min-w-0 items-start gap-3">
-        <span
-          aria-hidden="true"
-          className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--control-radius)] bg-[var(--cal-accent-tint)] text-[var(--cal-accent-text)]"
-        >
-          <CalendarClock className="h-[18px] w-[18px]" strokeWidth={1.75} />
-        </span>
+    <section className="reader-invite" data-calendar-invite-card aria-label={`Invitation: ${invite.summary || '(no title)'}`}>
+      <div className="reader-invite-head">
+        {date && <div className="reader-invite-date" aria-hidden="true"><small>{date.month}</small><b>{date.day}</b></div>}
         <div className="min-w-0 flex-1">
-          <div className="dm-calendar-section-title break-words text-[calc(15px*var(--font-scale))] font-semibold leading-snug text-[var(--text-primary)]">
-            {invite.summary || '(no title)'}
-          </div>
-          <div className="mt-0.5 text-[calc(13px*var(--font-scale))] font-medium tabular-nums text-[var(--text-primary)]">
-            {inviteTimeLabel(invite)}
-          </div>
-          {invite.location && (
-            <div className="mt-1.5 flex min-w-0 items-center gap-1.5 text-[calc(13px*var(--font-scale))] text-[var(--text-secondary)]">
-              <MapPin aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-              <span className="truncate" title={invite.location}>{invite.location}</span>
-            </div>
-          )}
-          {invite.attendees.length > 0 && (
-            <div className="mt-1 flex min-w-0 items-center gap-1.5 text-[calc(13px*var(--font-scale))] text-[var(--text-secondary)]">
-              <Users aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-              <span className="truncate" title={invite.attendees.map(attendee => attendee.displayName || attendee.email).join(', ')}>
-                {invite.attendees.map(attendee => attendee.displayName || attendee.email).join(', ')}
-              </span>
-            </div>
-          )}
-          {conflicts.length > 0 && (
-            <div className="dm-calendar-callout-warn mt-2.5 px-2.5 py-2 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)]">
-              <div className="flex items-center gap-1.5 font-semibold text-[var(--warning-solid)]">
-                <AlertTriangle aria-hidden="true" className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
-                {conflicts.length === 1 ? 'Overlaps another event' : `Overlaps ${conflicts.length} events`}
-              </div>
-              <ul className="mt-1 flex flex-col gap-0.5">
-                {conflicts.map(conflict => (
-                  <li key={`${conflict.event.calendarId}:${conflict.event.id}`} className="truncate tabular-nums">{conflictLabel(conflict)}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-          {matchingCalendarEvent && (
-            <div className="dm-calendar-callout-success mt-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 text-[calc(12px*var(--font-scale))] font-medium text-[var(--success-solid)]">
-              <CalendarCheck aria-hidden="true" className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
-              Already in your calendar
-            </div>
+          <h3>{invite.summary || '(no title)'}</h3>
+          <p className="tabular-nums">{inviteTimeLabel(invite)}{repeat && ` · ${repeat}`}</p>
+          {(invite.location || guests) && (
+            <p className="ui-meta reader-invite-meta">
+              {invite.location && <span title={invite.location}><PlaceIcon aria-hidden="true" /><span className="truncate">{invite.location}</span></span>}
+              {guests && <span title={guests}><Users aria-hidden="true" /><span className="truncate">{guests}</span></span>}
+            </p>
           )}
         </div>
       </div>
 
-      {calendarAccess !== null && (
-        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-3 select-none">
+      {strip && (
+        <button type="button" className="reader-strip print-hidden" onClick={showDay} title="Show this day in the side panel"
+          aria-label="Show this day in the side panel" data-email-search-skip="">
+          <span className="reader-strip-track">
+            {strip.others.map(block => (
+              <span key={block.key} className="reader-strip-block" style={{ left: `${block.left}%`, width: `${block.width}%` }}>{block.title}</span>
+            ))}
+            <span className="reader-strip-block" data-new="" style={{ left: `${strip.event.left}%`, width: `${strip.event.width}%` }}>{strip.event.title}</span>
+          </span>
+          <span className="reader-strip-ticks" style={{ gridTemplateColumns: `repeat(${strip.ticks.length}, 1fr)` }}>
+            {strip.ticks.map(tick => <span key={tick.getTime()}>{formatTime(tick)}</span>)}
+          </span>
+        </button>
+      )}
+
+      {cancelled ? (
+        <p className="reader-invite-status" data-tone="danger"><TriangleAlert aria-hidden="true" />This event was cancelled</p>
+      ) : conflicts.length > 0 ? (
+        <p className="reader-invite-status" data-tone="warning">
+          <TriangleAlert aria-hidden="true" />
+          <span>Overlaps {conflicts.map(conflictLabel).join(', ')}</span>
+        </p>
+      ) : calendar.loaded && !past ? (
+        <p className="reader-invite-status" data-tone="success"><CircleCheck aria-hidden="true" />You’re free at this time</p>
+      ) : matching ? (
+        <p className="reader-invite-status" data-tone="success"><CalendarCheck aria-hidden="true" />Already in your calendar</p>
+      ) : null}
+
+      {calendar.connected !== null && (
+        <div className="reader-invite-actions print-hidden" data-email-search-skip="">
           {!canUseCalendar ? (
             <>
-              <span className="text-[calc(13px*var(--font-scale))] text-[var(--text-secondary)]">Connect Google Calendar to answer here.</span>
-              <button
-                type="button"
-                onClick={() => rsvp.connectCalendar(accountId)}
-                data-invite-connect-calendar
-                className={`${CAL_PRIMARY_BUTTON} ml-auto`}
-              >
-                Connect Calendar
-              </button>
+              <span className="ui-muted flex-1">Connect Google Calendar to answer here.</span>
+              <Button variant="primary" onClick={() => rsvp.connectCalendar(accountId)} data-invite-connect-calendar>Connect calendar</Button>
             </>
           ) : (
             <>
-              <span id={`invite-answer-${invite.uid}`} className="text-[calc(13px*var(--font-scale))] font-semibold text-[var(--text-primary)]">Going?</span>
-              <div role="group" aria-labelledby={`invite-answer-${invite.uid}`} className="flex flex-wrap items-center gap-1.5">
+              <span id={answerId} className="ui-muted">Going?</span>
+              <div role="group" aria-labelledby={answerId} className="reader-actions">
                 {ANSWERS.map(answer => {
-                  const hint = keyHint(answer.hint);
-                  const keyText = hint ? hintLabel(hint) : undefined;
+                  const hint = answer.hint ? hints[answer.hint] : null;
                   const pressed = currentAnswer === answer.status;
                   return (
-                    <button
-                      key={answer.status}
-                      type="button"
-                      data-invite-answer={answer.status}
-                      disabled={Boolean(pendingResponse)}
-                      aria-pressed={pressed}
-                      aria-keyshortcuts={hint?.aria}
-                      title={keyText ? `${answer.title} (${keyText})` : answer.title}
-                      onClick={() => void respond(answer.status)}
-                      className={pressed ? CAL_PRESSED_BUTTON : CAL_BUTTON}
-                    >
+                    <Button key={answer.status} variant={pressed ? 'primary' : 'secondary'} icon={pressed ? Check : undefined}
+                      data-invite-answer={answer.status} disabled={Boolean(pendingResponse)} aria-pressed={pressed}
+                      aria-keyshortcuts={hint?.aria} title={withKey(answer.title, hint && hintLabel(hint))}
+                      onClick={() => void respond(answer.status)}>
                       {pendingResponse === answer.status ? 'Saving…' : answer.label}
-                      {hint && hint.keys.length > 0 && <CalendarKeyCap>{keyText}</CalendarKeyCap>}
-                    </button>
+                    </Button>
                   );
                 })}
               </div>
-              {matchingCalendarEvent ? (
-                <button
-                  type="button"
-                  data-invite-open-calendar
-                  onClick={() => store.openCalendarEvent(matchingCalendarEvent)}
-                  className={`${CAL_BUTTON} ml-auto`}
-                >
-                  <CalendarCheck aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
-                  Open in calendar
-                </button>
+              <span className="flex-1" />
+              {matching ? (
+                <button type="button" className="ui-link" data-invite-open-calendar onClick={() => store.openCalendarEvent(matching)}>Open in calendar</button>
               ) : (
-                <button
-                  type="button"
-                  data-invite-add-calendar
-                  disabled={busy}
-                  onClick={() => void addToCalendar()}
-                  className={`${CAL_BUTTON} ml-auto`}
-                >
-                  <CalendarPlus aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
-                  {isAdding ? 'Adding…' : 'Add to calendar'}
-                </button>
+                <>
+                  <Button variant="ghost" icon={CalendarPlus} data-invite-add-calendar disabled={Boolean(pendingResponse) || isAdding}
+                    onClick={() => void addToCalendar()}>{isAdding ? 'Adding…' : 'Add to calendar'}</Button>
+                  <button type="button" className="ui-link" data-invite-open-calendar onClick={showDay}>Open day</button>
+                </>
               )}
             </>
           )}
         </div>
       )}
-    </div>
+    </section>
   );
 }

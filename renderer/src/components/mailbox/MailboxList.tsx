@@ -1,53 +1,37 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { buildAccountTags, type AccountTag } from '../../../../shared/accountTags';
-import { MAILBOX_ICONS } from './mailboxIcons';
-import { useAppStore } from '../../stores/AppStore';
-import { SortingExplanation } from './SortingExplanation';
-import { useInviteRsvp } from '../../hooks/useInviteRsvp';
-import { useEscapeLayer } from '../../hooks/useEscapeLayer';
+import { useEffect, useMemo, useRef, type CSSProperties, type MouseEvent } from 'react';
+import { MailX, Tag } from 'lucide-react';
+import { withKey } from '../../../../shared/appKeymap';
+import type { InboxGroup } from '../../../../shared/inboxGroups';
+import { conversationsLabel, laterSectionActionLabel } from '../../../../shared/inboxSections';
 import { threadNeedsInviteAnswer } from '../../../../shared/inviteRsvp';
-import { ThreadRow } from '../ThreadRow';
-import { MailboxEmptyState } from '../MailboxEmptyState';
-import { DraftList } from './DraftList';
-import { MailboxListSkeleton } from './MailboxListSkeleton';
-import { HandledForYouRow, SenderRuleOfferRow } from './SenderRuleRows';
-import {
-  CollapsedGroupRow,
-  LateDividerRow,
-  SearchHeaderRow,
-  SectionHeaderRow,
-  SectionThreadRow,
-  type SectionAction,
-} from './SectionRows';
-import { densityMetrics } from '../../lib/density';
-import { actionKeyHints } from '../../lib/actionKeyHints';
-import { SectionJumpBar } from './SectionJumpBar';
-import {
-  buildItemOffsets,
-  calculateVariableVirtualWindow,
-  scrollTopForItem,
-} from '../../lib/virtualList';
-import {
-  harborListItemHeight,
-  harborRowLayout,
-  itemIndexForThread,
-  listItemMetrics,
-  resolveCurrentSection,
-  sectionJumpDestination,
-  sectionJumpTargets,
-  type MailboxListItem,
-  type SectionJumpAnchor,
-} from '../../lib/inboxListItems';
-import { registerSectionJump } from '../../lib/sectionJumpBridge';
-import { isCollapsibleSection, laterSectionActionLabel, planClearBatch } from '../../../../shared/inboxSections';
 import { mailboxEmptyCopy } from '../../../../shared/mailboxEmptyCopy';
 import { MAILBOX_VIEW_LABELS } from '../../../../shared/mailboxNavigation';
-import type { DecisionEntry } from '../../../../shared/decision';
-import type { Decision, MailThread, SenderRuleHandledItem } from '../../../../shared/types';
-import './harborMailbox.css';
+import type { MailThread } from '../../../../shared/types';
+import { useInviteRsvp } from '../../hooks/useInviteRsvp';
+import { actionKeyHints, hintLabel } from '../../lib/actionKeyHints';
+import { listItemMetrics, selectableThreadIds, type MailboxListItem, type ThreadListItem } from '../../lib/inboxListItems';
+import { NO_LIST_FILTER, nextSelection } from '../../lib/inboxView';
+import { requestMessageJump } from '../../lib/messageJump';
+import { rowActionTitle, runRowAction } from '../../lib/rowActions';
+import { shownInviteStart } from '../../lib/rowInvites';
+import { requestSettingsTab } from '../../lib/settingsNavigation';
+import { rowActions, type RowAction } from '../../lib/threadRowModel';
+import { waitingInfo } from '../../lib/waiting';
+import { useAppStore } from '../../stores/AppStore';
+import { MailboxEmptyState } from '../MailboxEmptyState';
+import { goToPage } from '../shell/navigation';
+import { ThreadRow } from '../ThreadRow';
+import { DraftList } from './DraftList';
+import { MAILBOX_ICONS } from './mailboxIcons';
+import { MailboxListSkeleton } from './MailboxListSkeleton';
+import { DividerRow, SearchHeaderRow, SectionHeaderRow, ShowMoreRow, type SectionAction } from './SectionRows';
+import { HandledForYouRow, SenderRuleOfferRow } from './SenderRuleRows';
+import { useListViewport } from './useListViewport';
+import { useRowContext } from './useRowContext';
+import './mailbox.css';
 
 interface MailboxListProps {
-  onThreadContextMenu: (event: React.MouseEvent, thread: MailThread) => void;
+  onThreadContextMenu: (event: { clientX: number; clientY: number }, thread: MailThread) => void;
 }
 
 /**
@@ -57,502 +41,234 @@ interface MailboxListProps {
 export function MailboxList({ onThreadContextMenu }: MailboxListProps) {
   const store = useAppStore();
   const inviteRsvp = useInviteRsvp();
-  const accountNames = useMemo(
-    () => new Map(store.accounts.map(account => [account.email, account.displayName] as const)),
-    [store.accounts],
-  );
-  // Rows carry an account marker only where accounts are mixed.
-  const accountTags = useMemo(
-    () => (store.activeAccount?.id === 'unified' ? buildAccountTags(store.accounts.map(account => account.email)) : new Map<string, AccountTag>()),
-    [store.accounts, store.activeAccount?.id],
-  );
-  const listRef = useRef<HTMLDivElement>(null);
-  const [viewport, setViewport] = useState({ scrollTop: 0, height: 0 });
-  const [measuredFlatRowHeight, setMeasuredFlatRowHeight] = useState<number | null>(null);
-  const [lastSelectedThreadId, setLastSelectedThreadId] = useState<string | null>(null);
-  const [whyOpen, setWhyOpen] = useState(false);
-  const isDrafts = store.mailboxView === 'drafts';
+  const rows = useRowContext(store);
+  const anchorRef = useRef<string | null>(null);
+  const footRef = useRef<HTMLDivElement>(null);
+  const view = store.mailboxView;
+  const isDrafts = view === 'drafts';
+  const searching = Boolean(store.searchQuery.trim());
+  // Search reaches beyond the mailbox it started in.
+  const rowView = searching ? 'allMail' : view;
   const items = store.mailboxListItems;
   const { density, fontScale = 1, showAvatars } = store.settings.appearance;
+  const metrics = useMemo(() => listItemMetrics(density, fontScale), [density, fontScale]);
+  const hints = useMemo(() => actionKeyHints(store.settings.shortcuts), [store.settings.shortcuts]);
+  const order = useMemo(() => selectableThreadIds(items), [items]);
+  const reviewOpen = Boolean(store.groupViewStates.clear?.expanded);
+  const handledFocused = store.handledRowFocused && !store.openedThread;
 
-  useEffect(() => {
-    setWhyOpen(false);
-  }, [store.activeAccount?.id, store.mailboxView, store.searchQuery]);
-
-  useEscapeLayer(whyOpen, () => setWhyOpen(false));
-
-  const baseRowHeight = densityMetrics(density).threadRowHeight;
-  const estimatedFlatRowHeight = Math.max(56, Math.round(baseRowHeight * fontScale));
-  const metrics = useMemo(
-    () => listItemMetrics(baseRowHeight, fontScale, measuredFlatRowHeight ?? estimatedFlatRowHeight),
-    [baseRowHeight, estimatedFlatRowHeight, fontScale, measuredFlatRowHeight],
-  );
-  const heights = useMemo(() => items.map(item => harborListItemHeight(item, metrics)), [items, metrics]);
-  const offsets = useMemo(() => buildItemOffsets(heights), [heights]);
-  const threadRowCount = useMemo(() => items.reduce((sum, item) => sum + (item.kind === 'thread' ? 1 : 0), 0), [items]);
-  const firstSectionHeaderIndex = useMemo(
-    () => items.findIndex(item => item.kind === 'sectionHeader'),
-    [items],
-  );
-
-  const syncViewport = useCallback((element: HTMLDivElement) => {
-    setViewport(prev => {
-      const next = { scrollTop: element.scrollTop, height: element.clientHeight };
-      if (Math.abs(prev.scrollTop - next.scrollTop) < 1 && Math.abs(prev.height - next.height) < 1) return prev;
-      return next;
-    });
-  }, []);
-
-  useEffect(() => {
-    const element = listRef.current;
-    if (!element) return;
-    syncViewport(element);
-    const observer = new ResizeObserver(() => syncViewport(element));
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [syncViewport, store.mailboxView, isDrafts]);
-
-  // Flat rows (ThreadRow) size by content; measure one so the window math matches.
-  useEffect(() => {
-    if (isDrafts) return;
-    const frame = window.requestAnimationFrame(() => {
-      const row = listRef.current?.querySelector<HTMLElement>('[data-flat-row-wrapper] > [data-thread-row]');
-      const height = row?.getBoundingClientRect().height ?? 0;
-      if (height <= 0) return;
-      setMeasuredFlatRowHeight(prev => (prev !== null && Math.abs(prev - height) < 1 ? prev : Math.round(height)));
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [isDrafts, items.length, density, fontScale, showAvatars, viewport.height]);
-
-  // Keep the focused / opened row in view — only when that row changes.
-  // Items, offsets and the viewport are read through refs so a list update
-  // (decisions, sync deltas, checkbox toggles) never snaps the list back to
-  // the focused row while the user scrolls. A target that is not laid out yet
-  // (empty list, unmeasured viewport, row not loaded) stays pending until it is.
-  const targetThreadId = store.openedThread?.id || store.focusedThreadId;
-  const layoutRef = useRef({ items, offsets, oneLine: metrics.oneLine, viewportHeight: viewport.height });
-  layoutRef.current = { items, offsets, oneLine: metrics.oneLine, viewportHeight: viewport.height };
-  const pendingScrollTargetRef = useRef<string | null>(null);
-  // A section jump places the list itself and then focuses the section's first
-  // row; that focus change must not scroll again (it would push the header down).
-  const jumpFocusedThreadRef = useRef<string | null>(null);
-  useEffect(() => {
-    pendingScrollTargetRef.current = jumpFocusedThreadRef.current === targetThreadId ? null : targetThreadId;
-    jumpFocusedThreadRef.current = null;
-  }, [targetThreadId, store.mailboxView]);
-  const layoutReady = !isDrafts && items.length > 0 && viewport.height > 0;
-  useEffect(() => {
-    const target = pendingScrollTargetRef.current;
-    if (!target || !layoutReady) return;
-    const layout = layoutRef.current;
-    const targetIndex = itemIndexForThread(layout.items, target);
-    if (targetIndex === -1) return;
-    const element = listRef.current;
-    if (!element) return;
-    pendingScrollTargetRef.current = null;
-    const next = scrollTopForItem({
-      index: layout.offsets,
-      itemIndex: targetIndex,
-      viewportHeight: layout.viewportHeight,
-      currentScrollTop: element.scrollTop,
-      marginPx: layout.oneLine * 2,
-    });
-    if (Math.abs(element.scrollTop - next) < 1) return;
-    element.scrollTop = next;
-    setViewport(prev => ({ ...prev, scrollTop: next }));
-    // `items` is a dependency only so a pending target is retried when rows
-    // arrive; once it has scrolled, list updates are no-ops here.
-  }, [targetThreadId, store.mailboxView, layoutReady, items]);
-
-  // Opening a group for review brings its header to the top of the list, so
-  // the conversations the action covers are on screen next to the explanation.
-  const expandedGroups = (['clear', 'unsubscribe'] as const).filter(decision => store.groupViewStates[decision]?.expanded).join(',');
-  const previousExpandedGroups = useRef(expandedGroups);
-  useEffect(() => {
-    const before = new Set(previousExpandedGroups.current.split(',').filter(Boolean));
-    previousExpandedGroups.current = expandedGroups;
-    const opened = expandedGroups.split(',').filter(Boolean).find(decision => !before.has(decision));
-    const element = listRef.current;
-    if (!opened || !element) return;
-    const layout = layoutRef.current;
-    const headerIndex = layout.items.findIndex(item => item.kind === 'sectionHeader' && item.decision === opened);
-    if (headerIndex === -1) return;
-    const next = Math.max(0, Math.min(layout.offsets.offsets[headerIndex] ?? 0, element.scrollHeight - element.clientHeight));
-    element.scrollTop = next;
-    setViewport(prev => ({ ...prev, scrollTop: next }));
-    // `items` so the scroll runs once the expanded rows are laid out.
-  }, [expandedGroups, items]);
-
-  // --- Section jump (the bar above the list, `[` / `]`, the Prepared pane) ------
-  const jumpTargets = useMemo(() => (store.sectioned ? sectionJumpTargets(items) : []), [items, store.sectioned]);
-  // Where the last jump left the list; see `resolveCurrentSection` for how long it counts.
-  const [jumpAnchor, setJumpAnchor] = useState<SectionJumpAnchor | null>(null);
-  const targetItemIndex = useMemo(
-    () => (jumpTargets.length > 0 ? itemIndexForThread(items, targetThreadId) : -1),
-    [items, jumpTargets.length, targetThreadId],
-  );
-  const current = resolveCurrentSection({
-    targets: jumpTargets,
-    offsets,
-    scrollTop: viewport.scrollTop,
-    viewportHeight: viewport.height,
-    headerHeight: metrics.sectionHeader,
-    targetItemIndex,
-    targetThreadId,
-    anchor: jumpAnchor,
+  const { listRef, viewport, syncViewport, heights, virtualWindow } = useListViewport({
+    items, metrics,
+    targetThreadId: store.openedThread?.id || store.focusedThreadId,
+    focusedThreadId: store.focusedThreadId,
+    hasOpened: Boolean(store.openedThread),
+    grouped: store.inboxGrouped,
+    reviewOpen,
+    focus: id => { store.setHandledRowFocused(false); store.setFocusedThreadId(id); },
   });
-  // A jump counts only until the list scrolls or the keyboard moves. Forget it
-  // then, so coming back to the same position does not bring it back.
-  const anchorExpired = Boolean(jumpAnchor) && !current.anchored;
+
   useEffect(() => {
-    if (anchorExpired) setJumpAnchor(null);
-  }, [anchorExpired]);
+    if (handledFocused) footRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [handledFocused]);
 
-  const jumpRef = useRef({
-    jumpTo: (_decision: Decision): boolean => false,
-    jumpBy: (_delta: 1 | -1): boolean => false,
-  });
-  const jumpToSection = (decision: Decision): boolean => {
-    const element = listRef.current;
-    const target = jumpTargets.find(candidate => candidate.decision === decision);
-    // A hidden list (the reader replaces it in a narrow window) has no viewport to move.
-    if (!element || !target || viewport.height <= 0) return false;
-    element.scrollTop = Math.max(0, Math.min(offsets.offsets[target.index] ?? 0, element.scrollHeight - element.clientHeight));
-    const scrollTop = element.scrollTop;
-    setViewport(prev => ({ ...prev, scrollTop }));
-    // With a conversation open the list only scrolls: the reader, its draft and
-    // the opened row stay as they are. Otherwise the keyboard lands on the
-    // section's first row (for a collapsed group, on the group row; it stays collapsed).
-    const focusMoves = !store.openedThread && Boolean(target.firstThreadId);
-    if (focusMoves) {
-      store.setHandledRowFocused(false);
-      if (store.focusedThreadId !== target.firstThreadId) {
-        jumpFocusedThreadRef.current = target.firstThreadId;
-        store.setFocusedThreadId(target.firstThreadId);
-      }
-    }
-    setJumpAnchor({ decision, scrollTop, threadId: focusMoves ? target.firstThreadId : targetThreadId });
-    return true;
-  };
-  const jumpBySection = (delta: 1 | -1): boolean => {
-    if (jumpTargets.length === 0 || viewport.height <= 0) return false;
-    // The keys continue from the section the bar marks as current.
-    const destination = sectionJumpDestination(jumpTargets, current.decision, delta, current.atStart);
-    // At the first / last section the key is handled and nothing moves.
-    return destination ? jumpToSection(destination.decision) : true;
-  };
-  jumpRef.current = { jumpTo: jumpToSection, jumpBy: jumpBySection };
-  const hasJumpTargets = jumpTargets.length > 0;
-  useEffect(() => {
-    if (!hasJumpTargets) return;
-    return registerSectionJump({
-      jumpTo: decision => jumpRef.current.jumpTo(decision),
-      jumpBy: delta => jumpRef.current.jumpBy(delta),
-    });
-  }, [hasJumpTargets]);
-
-  const virtualWindow = useMemo(() => calculateVariableVirtualWindow({
-    index: offsets,
-    viewportHeight: viewport.height || 600,
-    scrollTop: viewport.scrollTop,
-    overscan: 8,
-  }), [offsets, viewport.height, viewport.scrollTop]);
-  const windowItems = items.slice(virtualWindow.startIndex, virtualWindow.endIndex);
-
-  const openThread = useCallback((thread: MailThread) => {
+  const openThread = (thread: MailThread, key?: string) => {
+    const excerpt = key ? rows.excerpts.get(key) : undefined;
+    if (excerpt && excerpt.messageId !== thread.signals?.lastMessageId) requestMessageJump(excerpt);
     store.setWorkspaceView('mail');
     void store.openThread(thread);
-  }, [store]);
-
-  /** Direct inspection of a rule-archived conversation before bringing it back. */
-  const inspectHandledItem = useCallback((item: SenderRuleHandledItem) => {
-    const normalizedAccount = item.accountId.trim().toLowerCase();
-    const existing = store.threads.find(
-      candidate => candidate.id === item.threadId && candidate.accountId.trim().toLowerCase() === normalizedAccount,
-    );
-    const target: MailThread = existing || {
-      id: item.threadId,
-      accountId: item.accountId,
-      subject: item.subject,
-      snippet: '',
-      lastMessageAt: item.handledAt,
-      senderNames: [item.senderName || item.senderEmail],
-      senderEmail: item.senderEmail,
-      labelIds: [],
-      hasAttachments: false,
-      isUnread: false,
-    };
-    openThread(target);
-  }, [openThread, store.threads]);
-
-  const handleSelectToggle = (event: React.MouseEvent, threadId: string) => {
-    const order = store.listNavigationThreads;
-    if (event.shiftKey && lastSelectedThreadId && store.selectedThreadIds.has(lastSelectedThreadId)) {
-      const lastIndex = order.findIndex(thread => thread.id === lastSelectedThreadId);
-      const clickedIndex = order.findIndex(thread => thread.id === threadId);
-      if (lastIndex !== -1 && clickedIndex !== -1) {
-        const range = order.slice(Math.min(lastIndex, clickedIndex), Math.max(lastIndex, clickedIndex) + 1);
-        const next = new Set(store.selectedThreadIds);
-        const shouldSelect = !store.selectedThreadIds.has(threadId);
-        for (const thread of range) {
-          if (shouldSelect) next.add(thread.id);
-          else next.delete(thread.id);
-        }
-        store.setSelectedThreadIds(next);
-        setLastSelectedThreadId(threadId);
-        return;
-      }
-    }
-    store.toggleThreadSelection(threadId);
-    setLastSelectedThreadId(threadId);
   };
 
-  const hints = useMemo(() => actionKeyHints(store.settings.shortcuts), [store.settings.shortcuts]);
-  // "All to tomorrow 09:00" in the Later header already says what each row's chip would repeat.
-  const laterTimeInHeader = useMemo(() => {
-    const later = store.decisionSections.find(section => section.decision === 'later');
-    return Boolean(later && later.entries.length > 0 && laterSectionActionLabel(later.entries) !== 'All to their suggested times');
-  }, [store.decisionSections]);
-  const sectionAction = (decision: Decision, entries: DecisionEntry[], collapsed: boolean): SectionAction | undefined => {
-    const first = entries[0]?.thread;
-    switch (decision) {
+  const toggleSelect = (event: MouseEvent, id: string) => {
+    const selected = store.selectedThreadIds;
+    const anchor = anchorRef.current && selected.has(anchorRef.current)
+      ? anchorRef.current
+      : selected.size === 0 ? store.openedThread?.id || null : Array.from(selected).pop() || null;
+    store.setSelectedThreadIds(nextSelection(selected, order, id, anchor, event.shiftKey));
+    anchorRef.current = id;
+  };
+
+  const groupActions = (group: InboxGroup): SectionAction[] => {
+    switch (group) {
+      case 'needsYou':
       case 'people':
-      case 'reply':
-        return first ? { label: 'Open first', keys: ['↩'], onRun: () => openThread(first) } : undefined;
-      case 'automated':
-        return first ? { label: 'One by one', keys: ['↩'], onRun: () => openThread(first) } : undefined;
-      case 'later':
-        return { label: laterSectionActionLabel(entries), keys: hints.remindLaterSection.keys, ariaKeyShortcuts: hints.remindLaterSection.aria, onRun: () => void store.remindLaterGroup() };
-      case 'clear': {
-        const count = collapsed
-          ? planClearBatch({ entries, frozenKeys: null }).length
-          : store.clearBatchThreads.length;
-        return {
-          label: `Archive ${count}`,
-          keys: hints.archiveClearSection.keys,
-          ariaKeyShortcuts: hints.archiveClearSection.aria,
-          onRun: () => void store.runClearGroupAction(),
-        };
+        return [];
+      case 'updates': {
+        const later = store.laterBatchEntries;
+        if (later.length === 0) return [];
+        return [{
+          id: 'snooze', label: `Snooze ${later.length}`,
+          title: withKey(`${laterSectionActionLabel(later)} (only what can wait)`, hintLabel(hints.remindLaterSection)),
+          shortcut: hints.remindLaterSection.aria,
+          onRun: () => void store.remindLaterGroup(),
+        }];
       }
-      case 'unsubscribe':
-        return {
-          label: 'Review, asks first',
-          keys: [],
-          busy: store.unsubscribeReviewBusy,
-          onRun: () => void store.reviewUnsubscribeGroup(),
-        };
-      default:
-        return undefined;
+      case 'lowPriority': {
+        const actions: SectionAction[] = [];
+        const count = store.clearBatchThreads.length;
+        if (store.unsubscribeBatchEntries.length > 0) {
+          actions.push({
+            id: 'unsubscribe', label: 'Unsubscribe', icon: MailX, title: 'Choose senders to unsubscribe from',
+            busy: store.unsubscribeReviewBusy, onRun: () => void store.reviewUnsubscribeGroup(),
+          });
+        }
+        if (count > 0 || (reviewOpen && store.decisionSections.some(section => section.decision === 'clear'))) {
+          actions.push({
+            id: 'archive', label: `Archive ${count}`, primary: reviewOpen, disabled: reviewOpen && count === 0,
+            title: withKey(reviewOpen ? `Archive ${conversationsLabel(count)}` : 'Review before archiving', hintLabel(hints.archiveClearSection)),
+            shortcut: hints.archiveClearSection.aria,
+            onRun: () => void store.runClearGroupAction(),
+          });
+        }
+        return actions;
+      }
+      default: { const never: never = group; return never; }
     }
+  };
+
+  const actionTitle = (action: RowAction) => rowActionTitle(action, hints);
+
+  const renderThread = (item: ThreadListItem, height: number) => {
+    const { thread, key, group, decision } = item;
+    const waiting = rowView === 'waiting' ? waitingInfo(thread, store.followUpRadar) : null;
+    const invite = decision ? rows.invites.get(key) : undefined;
+    const inviteAt = shownInviteStart(invite, thread.accountId, store.calendarEvents);
+    const answers = inviteAt && threadNeedsInviteAnswer(thread) && inviteRsvp.calendarConnected(thread.accountId);
+    return (
+      <ThreadRow
+        key={key}
+        thread={thread}
+        height={height}
+        section={item.section}
+        context={{
+          view: rowView, decision, waiting, inviteAt, inviteAllDay: invite?.isAllDay,
+          hasDraft: rows.drafted.has(key),
+          related: store.semanticMatchThreadIds.has(thread.id),
+          excerpt: rows.excerpts.get(key)?.snippet,
+          keptOut: Boolean(group && !group.inBatch && decision?.protected),
+        }}
+        isFocused={!handledFocused && !store.openedThread && store.focusedThreadId === thread.id}
+        isOpened={store.openedThread?.id === thread.id && store.openedThread.accountId === thread.accountId}
+        showAvatars={showAvatars}
+        avatarSize={metrics.avatar}
+        isSelected={store.selectedThreadIds.has(thread.id)}
+        isSelectionModeActive={store.selectedThreadIds.size > 0}
+        accountName={rows.accountNames.get(thread.accountId)}
+        accountTag={rows.accountTags.get(thread.accountId)}
+        label={rows.labelOf(thread)}
+        terms={rows.terms}
+        positionInSet={item.position}
+        setSize={order.length}
+        review={group}
+        rsvp={answers ? {
+          busy: inviteRsvp.isBusy(thread),
+          yesTitle: withKey('Accept and archive', hintLabel(hints.acceptInvite)),
+          noTitle: withKey('Decline and archive', hintLabel(hints.declineInvite)),
+          onAnswer: answer => void inviteRsvp.answer(thread, answer),
+        } : undefined}
+        actions={rowActions(thread, rowView, waiting)}
+        actionTitle={actionTitle}
+        onAction={action => runRowAction(store, action, thread, waiting)}
+        onClick={() => openThread(thread, key)}
+        onToggleSelect={event => toggleSelect(event, thread.id)}
+        onToggleChecked={group ? checked => store.setGroupRowChecked(group.decision, thread, checked) : undefined}
+        onContextMenu={event => onThreadContextMenu(event, thread)}
+      />
+    );
   };
 
   const renderItem = (item: MailboxListItem, index: number) => {
-    const absoluteIndex = virtualWindow.startIndex + index;
-    const height = heights[absoluteIndex];
+    const height = heights[virtualWindow.startIndex + index];
     switch (item.kind) {
+      case 'thread':
+        return renderThread(item, height);
       case 'searchHeader':
         return <SearchHeaderRow key={item.key} label={item.label} height={height} />;
       case 'sectionHeader':
         return (
-          <SectionHeaderRow
-            key={item.key}
-            decision={item.decision}
-            label={item.label}
-            count={item.count}
-            height={height}
-            action={sectionAction(item.decision, item.entries, false)}
-            includedCount={item.decision === 'clear' ? store.clearBatchThreads.length : undefined}
-            collapsible={isCollapsibleSection(item.decision)}
-            onCollapse={() => store.toggleSectionGroup(item.decision, false)}
-            why={absoluteIndex === firstSectionHeaderIndex
-              ? { open: whyOpen, onToggle: () => setWhyOpen(open => !open) }
-              : undefined}
-          />
+          <SectionHeaderRow key={item.key} decision={item.decision} group={item.group} label={item.label} count={item.count}
+            height={height} expanded actions={groupActions(item.group)}
+            onToggle={() => store.toggleSectionGroup(item.decision, false)} />
         );
       case 'collapsedGroup':
         return (
-          <CollapsedGroupRow
-            key={item.key}
-            decision={item.decision}
-            label={item.label}
-            count={item.count}
-            summary={item.summary}
-            height={height}
-            isFocused={!store.openedThread && !store.handledRowFocused && item.entries.some(entry => entry.thread.id === store.focusedThreadId)}
-            action={sectionAction(item.decision, item.entries, true)}
-            onExpand={() => {
-              if (item.entries[0]) store.setFocusedThreadId(item.entries[0].thread.id);
+          <SectionHeaderRow key={item.key} decision={item.decision} group={item.group} label={item.label} count={item.count}
+            height={height} expanded={false} summary={item.summary}
+            isFocused={!store.openedThread && !handledFocused && item.entries.some(entry => entry.thread.id === store.focusedThreadId)}
+            // Snoozing acts at once, so it is offered only while its rows are shown.
+            actions={item.group === 'updates' ? [] : groupActions(item.group)}
+            onToggle={() => {
+              if (item.entries[0] && !store.openedThread) store.setFocusedThreadId(item.entries[0].thread.id);
               store.toggleSectionGroup(item.decision, true);
-            }}
-          />
+            }} />
         );
+      case 'showMore':
+        return <ShowMoreRow key={item.key} label={item.label} hidden={item.hidden} height={height}
+          onToggle={() => store.setGroupUncapped(item.group, item.hidden > 0)} />;
+      case 'asideDivider':
+        return <DividerRow key={item.key} height={height} text={`Not archived with the others (${item.count}) · use Unsubscribe`} />;
       case 'lateDivider':
-        return <LateDividerRow key={item.key} count={item.count} height={height} />;
-      case 'thread': {
-        const thread = item.thread;
-        if (item.layout === 'flat' || !item.section || !item.decision) {
-          return (
-            <div key={item.key} role="presentation" data-flat-row-wrapper style={{ height }} className="shrink-0 overflow-hidden">
-              <ThreadRow
-                thread={thread}
-                isFocused={store.focusedThreadId === thread.id}
-                isOpened={store.openedThread?.id === thread.id}
-                showAvatars={showAvatars}
-                isSelected={store.selectedThreadIds.has(thread.id)}
-                isSelectionModeActive={store.selectedThreadIds.size > 0}
-                isSemanticMatch={store.semanticMatchThreadIds.has(thread.id)}
-                accountName={accountNames.get(thread.accountId)}
-                accountTag={accountTags.get(thread.accountId)}
-                positionInSet={item.position}
-                setSize={threadRowCount}
-                onClick={() => openThread(thread)}
-                onToggleSelect={(event) => handleSelectToggle(event, thread.id)}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  onThreadContextMenu(event, thread);
-                }}
-              />
-            </div>
-          );
-        }
-        const group = item.group;
-        const rowLayout = harborRowLayout(item);
-        return (
-          <SectionThreadRow
-            key={item.key}
-            thread={thread}
-            section={item.section}
-            decision={item.decision}
-            layout={rowLayout === 'flat' ? 'oneLine' : rowLayout}
-            height={height}
-            isFocused={!store.handledRowFocused && store.focusedThreadId === thread.id}
-            isOpened={store.openedThread?.id === thread.id}
-            isSelected={store.selectedThreadIds.has(thread.id)}
-            isSelectionModeActive={store.selectedThreadIds.size > 0}
-            positionInSet={item.position}
-            setSize={threadRowCount}
-            group={group ? { inBatch: group.inBatch, checked: group.checked } : undefined}
-            onOpen={() => openThread(thread)}
-            onToggleSelect={(event) => handleSelectToggle(event, thread.id)}
-            onToggleChecked={group ? (checked) => store.setGroupRowChecked(group.decision, thread, checked) : undefined}
-            onContextMenu={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              onThreadContextMenu(event, thread);
-            }}
-            accountName={accountNames.get(thread.accountId)}
-            accountTag={accountTags.get(thread.accountId)}
-            laterTimeInHeader={laterTimeInHeader}
-            rsvp={threadNeedsInviteAnswer(thread) ? {
-              calendarConnected: inviteRsvp.calendarConnected(thread.accountId),
-              busy: inviteRsvp.isBusy(thread),
-              onAnswer: (answer) => void inviteRsvp.answer(thread, answer),
-              onConnectCalendar: () => inviteRsvp.connectCalendar(thread.accountId),
-            } : undefined}
-          />
-        );
-      }
+        return <DividerRow key={item.key} height={height} text={`Arrived after you opened this group (${item.count}) · not included`} />;
+      default: { const never: never = item; return never; }
     }
   };
 
-  const emptyCopy = mailboxEmptyCopy(
-    store.mailboxView,
-    isDrafts ? '' : store.searchQuery,
-    store.settings.shortcuts,
-    { fetchingInbox: store.fetchingInbox && !isDrafts, loadFailed: store.mailboxListStatus === 'failed' && !isDrafts },
-  );
-  const EmptyIcon = MAILBOX_ICONS[store.mailboxView];
-  const rowCount = isDrafts ? store.draftsList.length : threadRowCount;
-  const listLabel = `${MAILBOX_VIEW_LABELS[store.mailboxView]} mailbox, ${rowCount} ${
-    isDrafts ? (rowCount === 1 ? 'draft' : 'drafts') : rowCount === 1 ? 'thread' : 'threads'
-  }`;
-  const hasRows = isDrafts ? store.draftsList.length > 0 : items.length > 0;
-
-  // Sender rules (SPEC §7): offer first, then "Handled for you", above the first section.
+  const filteredEmpty = store.listFiltered && !isDrafts && store.visibleThreads.length > 0;
+  const emptyCopy = mailboxEmptyCopy(view, isDrafts ? '' : store.searchQuery, store.settings.shortcuts, {
+    fetchingInbox: store.fetchingInbox && !isDrafts,
+    loadFailed: store.mailboxListStatus === 'failed' && !isDrafts,
+    filtered: filteredEmpty,
+    label: isDrafts ? undefined : rows.browsed?.name,
+  });
+  const draftCount = store.draftsList.length;
+  const hasRows = isDrafts ? draftCount > 0 : items.length > 0;
+  const listLabel = `${searching ? 'Results' : MAILBOX_VIEW_LABELS[view]}, ${isDrafts ? `${draftCount} ${draftCount === 1 ? 'draft' : 'drafts'}` : conversationsLabel(order.length)}`;
   const accountEmail = store.activeAccount && store.activeAccount.id !== 'unified' ? store.activeAccount.email : '';
-  const head = !isDrafts && (store.senderRuleOffer || store.handledItems.length > 0) ? (
-    <div className="flex shrink-0 flex-col">
-      {store.senderRuleOffer ? (
-        <SenderRuleOfferRow
-          offer={store.senderRuleOffer}
-          accountEmail={accountEmail}
-          busy={store.senderRuleOfferBusy}
-          onAccept={() => void store.acceptSenderRuleOffer()}
-          onDismiss={() => void store.dismissSenderRuleOffer()}
-        />
-      ) : null}
-      {store.handledItems.length > 0 ? (
-        <HandledForYouRow
-          items={store.handledItems}
-          expanded={store.handledExpanded}
-          isFocused={store.handledRowFocused && !store.openedThread}
-          onToggle={store.toggleHandledExpanded}
-          onInspect={inspectHandledItem}
-          inspectedThreadId={store.openedThread?.id ?? null}
-          onBringBack={(item) => void store.bringBackHandled(item)}
-          onBringBackAll={() => void store.bringBackAllHandled()}
-          onMarkReviewed={() => void store.markHandledReviewed()}
-        />
-      ) : null}
-    </div>
-  ) : null;
+  const showWaitingNote = view === 'waiting' && !searching && store.mailboxListStatus === 'ready';
+  const style = {
+    '--ml-line': `${metrics.line}px`,
+    '--ml-pad': `${(metrics.row - metrics.line * 3) / 2}px`,
+    ...(showAvatars ? { '--ml-av': `${metrics.avatar}px` } : {}),
+  } as CSSProperties;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-[var(--panel-bg)]">
-      {!isDrafts && (
-        <SectionJumpBar
-          targets={jumpTargets}
-          current={current.decision}
-          onJump={decision => void jumpToSection(decision)}
-          keysLabel={hints.jumpSection.keys.join(' ') || undefined}
-        />
+    <div className="ml-list" style={style} data-no-avatars={showAvatars ? undefined : 'true'}>
+      {!isDrafts && store.senderRuleOffer && (
+        <SenderRuleOfferRow offer={store.senderRuleOffer} accountEmail={accountEmail} busy={store.senderRuleOfferBusy}
+          onAccept={() => void store.acceptSenderRuleOffer()} onDismiss={() => void store.dismissSenderRuleOffer()} />
       )}
-      {whyOpen && store.sectioned && <SortingExplanation onClose={() => setWhyOpen(false)} />}
-      {head}
-      <div
-        ref={listRef}
-        data-mailbox-list={store.mailboxView}
-        style={{ overflowAnchor: 'none' }}
-        className="flex flex-1 flex-col overflow-y-auto"
-        role={hasRows ? 'list' : undefined}
-        aria-label={hasRows ? listLabel : undefined}
-        onScroll={(event) => syncViewport(event.currentTarget)}
-      >
+      <div ref={listRef} data-mailbox-list={view} className="ml-scroll" onScroll={event => syncViewport(event.currentTarget)}>
         {isDrafts ? (
-          store.draftsList.length === 0 ? (
-            <MailboxEmptyState icon={EmptyIcon} copy={emptyCopy} onClearSearch={() => store.setSearchQuery('')} />
-          ) : (
-            <DraftList />
-          )
+          draftCount === 0
+            ? <MailboxEmptyState icon={MAILBOX_ICONS[view]} copy={emptyCopy} onClearSearch={() => store.setSearchQuery('')} />
+            : <div role="list" aria-label={listLabel} className="contents"><DraftList metrics={metrics} accountTags={rows.accountTags} /></div>
         ) : items.length === 0 ? (
           // An empty list says "nothing here" only once its rows are known.
-          store.mailboxListStatus === 'loading' ? (
-            <MailboxListSkeleton
-              sectioned={store.sectioned}
-              metrics={metrics}
-              viewportHeight={viewport.height}
-              showAvatars={showAvatars}
-            />
-          ) : (
-            <MailboxEmptyState
-              icon={EmptyIcon}
-              copy={emptyCopy}
-              onClearSearch={() => store.setSearchQuery('')}
-              onRetryLoad={store.retryMailboxLoad}
-            />
-          )
+          store.mailboxListStatus === 'loading'
+            ? <MailboxListSkeleton sectioned={store.inboxGrouped} metrics={metrics} viewportHeight={viewport.height} showAvatars={showAvatars} />
+            : <MailboxEmptyState icon={rows.browsed ? Tag : MAILBOX_ICONS[view]} copy={emptyCopy} onClearSearch={() => store.setSearchQuery('')}
+                onRetryLoad={store.retryMailboxLoad} onClearFilter={() => store.setListFilter(NO_LIST_FILTER)} />
         ) : (
-          <div role="presentation" className="relative shrink-0" style={{ height: `${virtualWindow.totalHeight}px` }}>
-            <div
-              role="presentation"
-              className="absolute left-0 right-0 top-0 flex flex-col"
-              style={{ transform: `translateY(${virtualWindow.offsetTop}px)` }}
-            >
-              {windowItems.map(renderItem)}
+          <div role="list" aria-label={hasRows ? listLabel : undefined} className="ml-track" style={{ height: virtualWindow.totalHeight }}>
+            <div role="presentation" className="ml-window" style={{ transform: `translateY(${virtualWindow.offsetTop}px)` }}>
+              {items.slice(virtualWindow.startIndex, virtualWindow.endIndex).map(renderItem)}
             </div>
           </div>
         )}
+        <div ref={footRef} className="ml-foot">
+          {showWaitingNote && (
+            <p className="ml-note" data-waiting-note>
+              {!store.settings.inbox.enableFollowUps
+                ? 'Finding unanswered questions is off, so only mail with a reminder appears here. '
+                : hasRows ? 'Only mail where you asked for something or set a reminder. ' : ''}
+              Change this in{' '}
+              <button type="button" className="ui-link" onClick={() => { requestSettingsTab('inbox'); store.setSettingsOpen(true); }}>Settings</button>.
+            </p>
+          )}
+          {!isDrafts && store.handledItems.length > 0 && (
+            <HandledForYouRow count={store.handledItems.length} isFocused={handledFocused}
+              onOpen={() => { store.setHandledRowFocused(false); goToPage(store, 'activity'); }} />
+          )}
+        </div>
       </div>
     </div>
   );

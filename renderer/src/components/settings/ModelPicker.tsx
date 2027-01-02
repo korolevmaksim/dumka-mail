@@ -4,7 +4,7 @@
 // the user's key (see shared/aiModelCatalog.ts).
 import { useEffect, useMemo, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
-import { SETTINGS_BUTTON_CLASS, SETTINGS_INPUT_CLASS, SETTINGS_SELECT_CLASS } from './SettingsControls';
+import { IconButton } from '../ui';
 import { buildModelChoices } from '../../../../shared/aiModelCatalog';
 import { getAIProviderConfig, type ConfigurableAIProvider } from '../../../../shared/aiProviders';
 import type { ProviderModelsStatus } from '../../hooks/useProviderModels';
@@ -67,50 +67,34 @@ export function ModelPicker({ id, provider, value, onChange, catalog, status, on
           : onRefresh
             ? `The list from ${name} is not loaded yet.`
             : 'Test the connection to load the list of models.';
-  const statusTone = status === 'error' || choices.currentMissing ? 'text-[var(--danger-solid)]' : 'text-[var(--text-secondary)]';
+  const input = (inputId: string | undefined) => (
+    <input id={inputId} type="text" value={value} onChange={event => onChange(event.target.value.trim())}
+      placeholder={defaultLabel && !hasList ? defaultLabel : 'Model name, exactly as the provider spells it'}
+      aria-label={hasList ? 'Model name' : undefined} aria-describedby={describedBy}
+      autoComplete="off" spellCheck={false} disabled={disabled} autoFocus={hasList} className="ui-input st-grow" />
+  );
+  const problem = status === 'error' || (status !== 'loading' && choices.currentMissing);
 
   return (
-    <div className="flex flex-col gap-1.5" data-model-picker={provider}>
-      {hasList && (
-        <select
-          id={id}
-          value={selectValue}
-          onChange={event => choose(event.target.value)}
-          aria-describedby={describedBy}
-          disabled={disabled}
-          className={`${SETTINGS_SELECT_CLASS} w-full`}
-        >
-          {defaultLabel && <option value={DEFAULT}>{defaultLabel}</option>}
-          {!defaultLabel && value === '' && !typing && <option value={UNSET} disabled>Choose a model</option>}
-          {value !== '' && !listed && <option value={value}>{value}</option>}
-          {choices.models.map(model => <option key={model} value={model}>{model}</option>)}
-          <option value={OTHER}>Other… (type a model name)</option>
-        </select>
-      )}
-      {showInput && (
-        <input
-          id={hasList ? undefined : id}
-          type="text"
-          value={value}
-          onChange={event => onChange(event.target.value.trim())}
-          placeholder="Model name, exactly as the provider spells it"
-          aria-label={hasList ? 'Model name' : undefined}
-          aria-describedby={describedBy}
-          autoComplete="off"
-          spellCheck={false}
-          disabled={disabled}
-          className={SETTINGS_INPUT_CLASS}
-        />
-      )}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span role="status" aria-live="polite" data-model-picker-status className={`text-[calc(12px*var(--font-scale))] ${statusTone}`}>{statusText}</span>
+    <div className="st-field" data-model-picker={provider}>
+      <div className="st-line" data-nowrap>
+        {hasList ? (
+          <select id={id} value={selectValue} onChange={event => choose(event.target.value)} aria-describedby={describedBy}
+            disabled={disabled} className="ui-input st-select-full st-grow">
+            {defaultLabel && <option value={DEFAULT}>{defaultLabel}</option>}
+            {!defaultLabel && value === '' && !typing && <option value={UNSET} disabled>Choose a model</option>}
+            {value !== '' && !listed && <option value={value}>{value}</option>}
+            {choices.models.map(model => <option key={model} value={model}>{model}</option>)}
+            <option value={OTHER}>Other… (type a model name)</option>
+          </select>
+        ) : input(id)}
         {onRefresh && (
-          <button type="button" onClick={onRefresh} disabled={status === 'loading' || disabled} className={SETTINGS_BUTTON_CLASS}>
-            <RefreshCw aria-hidden="true" className={`h-3 w-3 ${status === 'loading' ? 'animate-spin motion-reduce:animate-none' : ''}`} />
-            Refresh list
-          </button>
+          <IconButton icon={RefreshCw} label="Refresh model list" className={status === 'loading' ? 'st-spin' : undefined}
+            disabled={status === 'loading' || disabled} onClick={onRefresh} />
         )}
       </div>
+      {hasList && showInput && input(undefined)}
+      <span role="status" aria-live="polite" data-model-picker-status className="st-status" data-tone={problem ? 'error' : 'neutral'}>{statusText}</span>
     </div>
   );
 }

@@ -1,9 +1,11 @@
+import type { AccountTag } from '../../../../shared/accountTags';
 import type { Draft } from '../../../../shared/types';
+import type { ListItemMetrics } from '../../lib/inboxListItems';
 import { emitToast } from '../../lib/toastBus';
 import { useAppStore } from '../../stores/AppStore';
 import { DraftRow } from './DraftRow';
 
-export function DraftList() {
+export function DraftList({ metrics, accountTags }: { metrics: ListItemMetrics; accountTags: ReadonlyMap<string, AccountTag> }) {
   const store = useAppStore();
   /** Cancels a pending scheduled send via the transactional IPC path. */
   const cancelScheduledDraft = async (draft: Draft) => {
@@ -44,13 +46,18 @@ export function DraftList() {
     store.setActiveDraft(draft);
   };
 
-  return store.draftsList.map(draft => (
+  return <div role="presentation" className="ml-drafts">{store.draftsList.map(draft => (
     <DraftRow
       key={draft.id}
       draft={draft}
+      height={metrics.row}
+      showAvatars={store.settings.appearance.showAvatars}
+      avatarSize={metrics.avatar}
+      active={store.activeDraft?.id === draft.id}
+      accountTag={accountTags.get(draft.accountId)}
       onOpen={() => void openDraftFromList(draft)}
       onDiscard={() => void store.discardDraft(draft.id)}
       onCancelSchedule={draft.sendAt ? () => void cancelScheduledDraft(draft) : undefined}
     />
-  ));
+  ))}</div>;
 }

@@ -8,6 +8,7 @@ import {
   calendarEventColor,
   calendarListColor,
   contrastRatio,
+  eventPalette,
   eventTintCss,
   mixRgb,
   normalizeHexColor,
@@ -85,6 +86,18 @@ describe('calendar event colours', () => {
       }
     });
   }
+
+  it('keeps tinted ink and the selected fill at WCAG AA for any colour', () => {
+    const steps = ['00', '33', '66', '99', 'cc', 'ff'];
+    const sweep = steps.flatMap(r => steps.flatMap(g => steps.map(b => `#${r}${g}${b}`)));
+    for (const color of [...EVENT_COLORS, ...sweep, '#777777', '#808080', '#b0b0b0', '#c08040']) {
+      for (const theme of ['light', 'dark'] as const) {
+        const palette = eventPalette(color, theme);
+        expect(contrastRatio(rgb(palette.ink), rgb(palette.tint)), `${color} ${theme}`).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(rgb(palette.onFill), rgb(palette.fill)), `${color} fill`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
 
   it('computes WCAG contrast correctly', () => {
     expect(contrastRatio(rgb('#000000'), rgb('#ffffff'))).toBeCloseTo(21, 5);

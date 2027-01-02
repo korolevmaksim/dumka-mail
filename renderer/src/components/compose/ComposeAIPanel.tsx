@@ -8,6 +8,7 @@ import { useEscapeLayer } from '../../hooks/useEscapeLayer';
 import { textOrHtmlToFragment } from '../../lib/composeHtmlHelpers';
 import { emitToast } from '../../lib/toastBus';
 import { canUseComposeAI, requestComposeText, type ComposeOperation } from './composeAI';
+import { Button, IconButton } from '../ui';
 import type { DraftEditorProps } from './DraftBody';
 
 export function ComposeAIPanel({ draft, editorRef, onClose }: DraftEditorProps & { onClose: () => void }) {
@@ -73,7 +74,7 @@ export function ComposeAIPanel({ draft, editorRef, onClose }: DraftEditorProps &
       if (text === null) return;
       const fragment = textOrHtmlToFragment(text);
       if (!fragment) {
-        emitToast({ type: 'warning', message: 'The model returned no usable text.' });
+        emitToast({ type: 'warning', message: 'AI returned no usable text.' });
         return;
       }
       if (mode === 'improve' && selection && selected) {
@@ -107,24 +108,23 @@ export function ComposeAIPanel({ draft, editorRef, onClose }: DraftEditorProps &
   if (!enabled) return null;
   return (
     <section className="compose-assist" aria-label="AI compose" aria-busy={busy}>
-      <div>
-        <Sparkles size={16} aria-hidden="true" />
-        <strong>AI compose</strong>
-        <span className="truncate">{draft.accountId}</span>
-        <button type="button" className="compose-tool" onClick={close}
-          aria-label={busy ? 'Cancel AI request' : 'Close AI compose'} title={busy ? 'Cancel AI request' : 'Close AI compose'}>
-          <X size={16} />
-        </button>
+      <div className="compose-assist-head">
+        <Sparkles aria-hidden="true" />
+        <strong>Write with AI</strong>
+        <span className="ui-meta truncate">{draft.accountId}</span>
+        <IconButton icon={X} size="sm" className="ml-auto" onClick={close} label={busy ? 'Cancel AI request' : 'Close AI compose'} />
       </div>
-      <textarea autoFocus value={instruction} readOnly={busy} onChange={event => setInstruction(event.target.value)}
-        aria-label="Writing instructions" placeholder="Tell AI what to write or how to improve the selected text." rows={2} />
-      <div>
-        <button type="button" disabled={busy} onClick={() => void run('improve')} className="compose-secondary">
-          Improve selection
-        </button>
-        <button type="button" disabled={busy} onClick={() => void run('draft')} className="compose-primary">
-          {busy ? 'Writing…' : 'Generate draft'}
-        </button>
+      <textarea autoFocus className="ui-input" value={instruction} readOnly={busy} onChange={event => setInstruction(event.target.value)}
+        onKeyDown={event => {
+          if (event.key === 'Enter' && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.nativeEvent.isComposing && instruction.trim()) {
+            event.preventDefault();
+            void run('draft');
+          }
+        }}
+        aria-label="Writing instructions" placeholder="Describe what you want to write, or how to improve it…" rows={2} />
+      <div className="compose-form-actions">
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run('improve')}>Improve text</Button>
+        <Button size="sm" variant="ai" icon={Sparkles} disabled={busy} onClick={() => void run('draft')}>{busy ? 'Writing…' : 'Write draft'}</Button>
       </div>
     </section>
   );

@@ -1,86 +1,80 @@
-import { ArrowRight, ArrowUpRight, CalendarDays, FilePenLine, Handshake, ListChecks, MailSearch, MessagesSquare, Paperclip, PenLine, ShieldCheck, Sparkles, type LucideIcon } from 'lucide-react';
-import { AI_NO_PROVIDER_PROMPT } from '../../../../../shared/aiErrors';
-import { conversationFiles, messagesOfThread, type AskAccess } from '../../../lib/askDumka';
-import { requestSettingsAccount, requestSettingsTab } from '../../../lib/settingsNavigation';
+import { ArrowUpRight, Inbox, Lock, PenLine, Sparkles } from 'lucide-react';
+import { conversationFiles, messagesOfThread } from '../../../lib/askDumka';
+import { useShellState } from '../../../lib/shellState';
 import { useAppStore } from '../../../stores/AppStore';
+import { openSettings } from '../../panel/panelNavigation';
+import { Button, EmptyState } from '../../ui';
 import { AIPromptShortcutStrip } from '../AIPromptShortcutStrip';
+import type { AskView } from './askView';
 
 interface Starter {
-  icon: LucideIcon;
   label: string;
   run: () => void;
   /** Starts the question and leaves the rest to the person. */
   fills?: boolean;
 }
 
-export function AskStarters({ access, noProvider, onFill, onAsked }: {
-  access: AskAccess;
+export function AskStarters({ view, noProvider, onFill, onAsked }: {
+  view: AskView;
   noProvider: boolean;
   onFill: (text: string) => void;
   /** The pressed button disappears with the first message: the caller keeps the focus in the panel. */
   onAsked: () => void;
 }) {
   const store = useAppStore();
-  const thread = store.openedThread;
-
-  const openSettings = (accountId?: string) => {
-    if (accountId) requestSettingsAccount(accountId);
-    else requestSettingsTab('ai');
-    store.setAiPanelOpen(false);
-    store.setWorkspaceView('mail');
-    store.setCleanupOpen(false);
-    store.setSettingsOpen(true);
-  };
+  const page = useShellState(state => state.page);
+  const { access, thread } = view;
 
   if (access.status === 'noAccount') {
-    return <section className="ask-start"><h3>No account connected</h3><p>Connect a Gmail account to ask about your mail.</p></section>;
+    return <EmptyState icon={Inbox} title="No account connected">Connect a Gmail account to ask about your mail.</EmptyState>;
   }
   if (access.status === 'off') {
+    const one = access.blocked.length === 1;
     return (
-      <section className="ask-start" data-ask-access="off">
-        <ShieldCheck aria-hidden="true" className="ask-start-mark" />
-        <h3>Mail access is off</h3>
-        <p>Nothing from {access.blocked.length === 1 ? access.blocked[0] : 'these accounts'} is sent to a model until you allow it.</p>
-        {access.blocked.map(accountId => (
-          <button key={accountId} type="button" data-ask-primary onClick={() => openSettings(accountId)}>
-            <ShieldCheck aria-hidden="true" /><span>Review access{access.blocked.length > 1 ? ` for ${accountId}` : ''}</span><ArrowRight aria-hidden="true" />
-          </button>
-        ))}
-      </section>
+      <div className="ask-blocked" data-ask-access="off">
+        <EmptyState icon={Lock} title={one ? 'AI is off for this account' : 'AI is off for these accounts'} actions={access.blocked.map(accountId => (
+          <Button key={accountId} data-ask-primary onClick={() => openSettings(store, { accountId })}>
+            <span className="truncate">{one ? 'Review AI access' : `Review ${accountId}`}</span>
+          </Button>
+        ))}>
+          Nothing from {one ? access.blocked[0] : 'these accounts'} is sent to AI until you allow it.
+        </EmptyState>
+      </div>
     );
   }
   if (noProvider) {
     return (
-      <section className="ask-start">
-        <h3>No model is set up</h3>
-        <p>Nothing is sent until you choose a provider and a model.</p>
-        <button type="button" data-ask-primary onClick={() => openSettings()}>
-          <Sparkles aria-hidden="true" /><span>{AI_NO_PROVIDER_PROMPT}</span><ArrowRight aria-hidden="true" />
-        </button>
-      </section>
+      <div className="ask-blocked">
+        <EmptyState icon={Sparkles} title="AI is not set up"
+          actions={<Button variant="ai" data-ask-primary onClick={() => openSettings(store, { tab: 'ai' })}>Set up AI</Button>}>
+          Nothing is sent until you choose a provider and a model.
+        </EmptyState>
+      </div>
     );
   }
 
   const messages = messagesOfThread(thread, store.openedThreadMessages);
   const files = conversationFiles(messages);
   const latest = messages.at(-1);
-  const ask = (text: string) => () => { void store.sendAIMessage(text); onAsked(); };
-  const query = store.searchQuery.trim();
-  const starters: Starter[] = thread ? [
-    { icon: MessagesSquare, label: latest?.senderEmail.toLowerCase() === thread.accountId.toLowerCase() ? 'What am I waiting for?' : 'What does the sender need?' },
-    files.length > 0
-      ? { icon: Paperclip, label: 'Which files are in this thread?' }
-      : { icon: CalendarDays, label: 'Which dates or deadlines are mentioned?' },
-    ...(messages.length > 3 ? [{ icon: ListChecks, label: 'Summarize this thread', run: () => { void store.runAIAction('summarize'); onAsked(); } }] : []),
-    { icon: FilePenLine, label: 'Draft a reply for review', run: () => { void store.runAIAction('draftReply'); onAsked(); } },
-  ].map(item => ({ run: ask(item.label), ...item })) : [
-    query
-      ? { icon: MailSearch, label: `Find mail matching “${query}”`, run: ask(`Find mail matching: ${query}`) }
-      : { icon: MailSearch, label: 'Find mail about…', run: () => onFill('Find mail about '), fills: true },
-    { icon: Handshake, label: 'What was agreed about…', run: () => onFill('What was agreed about '), fills: true },
-    ...(store.calendarLists.length > 0 || store.calendarEvents.length > 0
-      ? [{ icon: CalendarDays, label: 'What is on my calendar today?', run: ask('What is on my calendar today?') }] : []),
+  const ask = (label: string, text = label): Starter => ({ label, run: () => { void store.sendAIMessage(text); onAsked(); } });
+  const fill = (label: string, text: string): Starter => ({ label, run: () => onFill(text), fills: true });
+  const act = (label: string, action: 'summarize' | 'draftReply'): Starter => ({ label, run: () => { void store.runAIAction(action); onAsked(); } });
+  const inCalendar = store.workspaceView === 'calendar';
+  const query = inCalendar || page ? '' : store.searchQuery.trim();
+  const hasCalendar = store.calendarLists.length > 0 || store.calendarEvents.length > 0;
+  const calendarStarters = hasCalendar
+    ? [ask('What is on my calendar today?'), ...(inCalendar ? [ask('When am I free for an hour this week?')] : [])]
+    : [];
+  const mailStarters = [
+    query ? ask(`Find mail matching “${query}”`, `Find mail matching: ${query}`) : fill('Find mail about…', 'Find mail about '),
+    fill('What was agreed about…', 'What was agreed about '),
   ];
+  const starters: Starter[] = thread ? [
+    ask(latest?.senderEmail.toLowerCase() === thread.accountId.toLowerCase() ? 'What am I waiting for?' : 'What does the sender need?'),
+    ask(files.length > 0 ? 'Which files are in this conversation?' : 'Which dates or deadlines are mentioned?'),
+    ...(messages.length > 3 ? [act('Summarize this conversation', 'summarize')] : []),
+    act('Draft a reply for review', 'draftReply'),
+  ] : inCalendar ? [...calendarStarters, ...mailStarters] : [...mailStarters, ...calendarStarters];
   const loading = Boolean(thread) && messages.length === 0;
   const scope = [
     `${messages.length} message${messages.length === 1 ? '' : 's'}`,
@@ -89,19 +83,19 @@ export function AskStarters({ access, noProvider, onFill, onAsked }: {
 
   return (
     <section className="ask-start">
-      <h3>{thread ? 'Start with the message' : 'Ask about your mail'}</h3>
-      <p>{!thread ? 'The model sees only the matching excerpts.'
-        : !loading ? `${scope} in scope · Sent to the model when you ask`
+      <span className="ask-start-mark"><Sparkles aria-hidden="true" /></span>
+      <h3>{thread ? 'Ask about this conversation' : 'What are you looking for?'}</h3>
+      <p className="ui-meta">{!thread ? 'Searches the mail stored on this Mac. AI sees only the matching excerpts.'
+        : !loading ? `${scope} in scope · Sent to AI when you ask`
           : store.openedThreadMessagesStatus === 'loading' ? 'Loading the messages…' : 'The messages of this conversation are not loaded.'}</p>
-      {starters.map(({ icon: Icon, label, run, fills }) => (
-        <button key={label} type="button" onClick={run} disabled={store.aiPanelLoading || loading}>
-          <Icon aria-hidden="true" /><span>{label}</span>{fills ? <PenLine aria-hidden="true" /> : <ArrowUpRight aria-hidden="true" />}
-        </button>
-      ))}
+      <div className="ask-starters">
+        {starters.map(({ label, run, fills }) => (
+          <button key={label} type="button" onClick={run} disabled={store.aiPanelLoading || loading}>
+            <span>{label}</span>{fills ? <PenLine aria-hidden="true" /> : <ArrowUpRight aria-hidden="true" />}
+          </button>
+        ))}
+      </div>
       <AIPromptShortcutStrip onRun={onAsked} />
-      <button type="button" className="ask-access" onClick={() => openSettings(access.accountIds.length === 1 ? access.accountIds[0] : undefined)}>
-        <ShieldCheck aria-hidden="true" /><span>Review AI permissions</span>
-      </button>
     </section>
   );
 }

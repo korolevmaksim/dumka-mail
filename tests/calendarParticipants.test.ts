@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CalendarEvent } from '../shared/types';
 import {
+  calendarEventGuests,
   calendarEventParticipants,
   calendarParticipantPreview,
   calendarParticipantsAccessibleLabel,
@@ -67,6 +68,14 @@ describe('calendar event participants', () => {
     const item = event({ organizerEmail: 'me@example.com' });
 
     expect(calendarParticipantPreview(item)).toBeNull();
-    expect(calendarParticipantsAccessibleLabel(item)).toBe('1 participant: me@example.com');
+    expect(calendarParticipantsAccessibleLabel(item)).toBeNull();
+  });
+
+  it('treats events with nobody else as solo', () => {
+    expect(calendarEventGuests(event({ organizerEmail: 'me@example.com', attendees: [{ email: 'ME@example.com' }] }))).toEqual([]);
+    expect(calendarEventGuests(event({ organizerEmail: 'owner@example.com' }))).toEqual([]);
+    expect(calendarEventGuests(event({ organizerEmail: 'abc@group.calendar.google.com', attendees: [{ email: 'me@example.com' }] }))).toEqual([]);
+    expect(calendarParticipantPreview(event({ attendees: [{ email: 'me@example.com' }] }))).toBeNull();
+    expect(calendarEventGuests(event({ organizerEmail: 'ada@example.com', attendees: [{ email: 'me@example.com' }] }))).toHaveLength(2);
   });
 });

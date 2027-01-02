@@ -1,14 +1,16 @@
-// The stated deadline, what the calendar already has before it, and a hold for
-// writing the reply. The calendar is read when this is opened and changed only
-// by "Add hold" and "Remove hold".
+// The stated deadline, what the calendar already has before it, and time
+// blocked for the reply. Availability is read when this is opened; the calendar
+// changes only through "Add to calendar" and "Remove".
 import { useEffect, useId, useMemo, useState } from 'react';
-import { ChevronRight, Clock } from 'lucide-react';
+import { CalendarPlus, Check, Clock3, X } from 'lucide-react';
 import { useAppStore } from '../../../stores/AppStore';
 import { useInviteRsvp } from '../../../hooks/useInviteRsvp';
 import { emitToast } from '../../../lib/toastBus';
 import { formatDuration, formatEventWhen, formatTime, formatWeekdayDay } from '../../../../../shared/dateFormat';
 import type { CalendarEvent, MailThread } from '../../../../../shared/types';
+import { Button, IconButton, Segmented } from '../../ui';
 import { deadlineDetail, type Deadline } from '../facts/mentions';
+import { SourceLink } from '../source/SourceLink';
 import { findHold, freeHoldSlots, HOLD_MINUTES, holdCalendarId, holdTitle, nextCommitment, ownCalendars } from './timePlan';
 import { useTimeHold } from './useTimeHold';
 
@@ -29,9 +31,9 @@ function sameDay(a: Date, b: Date): boolean {
 
 export function deadlineLabel(deadline: Deadline, now: Date): string {
   // Another time zone is named: repeat the words instead of a converted time.
-  if (deadline.zoneStated) return `Needed ${deadline.phrase}`;
-  if (!deadline.timeStated) return sameDay(deadline.at, now) ? 'Needed today' : `Needed by ${formatWeekdayDay(deadline.at, now)}`;
-  return `Needed by ${formatTime(deadline.at)}${sameDay(deadline.at, now) ? '' : `, ${formatWeekdayDay(deadline.at, now)}`}`;
+  if (deadline.zoneStated) return `Due ${deadline.phrase}`;
+  const day = sameDay(deadline.at, now) ? 'today' : formatWeekdayDay(deadline.at, now);
+  return deadline.timeStated ? `Due ${day}, ${formatTime(deadline.at)}` : `Due ${day}`;
 }
 
 export function commitmentLabel(event: CalendarEvent, now: Date): string {
@@ -48,9 +50,10 @@ interface TimePlannerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSource: (messageId: string, quote: string) => void;
+  onPreview?: (messageId: string, quote: string | null) => void;
 }
 
-export function TimePlanner({ thread, messageId, deadline, open, onOpenChange, onSource }: TimePlannerProps) {
+export function TimePlanner({ thread, messageId, deadline, open, onOpenChange, onSource, onPreview }: TimePlannerProps) {
   const store = useAppStore();
   const rsvp = useInviteRsvp();
   const now = useNow();
@@ -58,12 +61,18 @@ export function TimePlanner({ thread, messageId, deadline, open, onOpenChange, o
   const [minutes, setMinutes] = useState<number>(HOLD_MINUTES[0]);
   const [picked, setPicked] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
+  const [adding, setAdding] = useState(false);
 
   // A deadline in another time zone cannot bound the plan; it is shown in words only.
   const limit = deadline && !deadline.zoneStated ? deadline.at : null;
   const passed = Boolean(limit && limit <= now);
   const hold = useTimeHold(thread, messageId, limit);
   const { record, availability, check } = hold;
+  useEffect(() => {
+    if (!adding || hold.busy) return;
+    setAdding(false);
+    if (record) onOpenChange(false);
+  }, [adding, hold.busy, onOpenChange, record]);
   const connected = open ? rsvp.calendarConnected(thread.accountId) : null;
 
   useEffect(() => {
@@ -95,100 +104,80 @@ export function TimePlanner({ thread, messageId, deadline, open, onOpenChange, o
       .finally(() => setConnecting(false));
   };
 
-  const title = record
-    ? `Time held ${formatEventWhen(record.startAt, record.endAt, now)}`
-    : deadline ? deadlineLabel(deadline, now) : 'Time for this reply';
-  const aside = passed && !record ? 'This time has passed' : next ? commitmentLabel(next, now) : '';
+  const held = record ? `Blocked ${formatEventWhen(record.startAt, record.endAt, now)}` : '';
+  const title = deadline ? deadlineLabel(deadline, now) : held || 'Time for this reply';
+  const aside = passed && !record ? 'Passed' : next && !record ? commitmentLabel(next, now) : '';
 
   return (
-    <section className="reader-time print-hidden" aria-label="Time for this reply" data-reader-time>
-      <button
-        type="button"
-        className="reader-time-strip"
-        aria-expanded={open}
-        aria-controls={open ? panelId : undefined}
-        title={deadline ? deadlineDetail(deadline) : undefined}
-        onClick={() => onOpenChange(!open)}
-      >
-        <Clock aria-hidden="true" />
-        <strong>{title}</strong>
-        <span>{aside}</span>
-        <em>{record ? 'Manage' : 'Plan time'} <ChevronRight aria-hidden="true" /></em>
-      </button>
+    <section className="reader-fact-group" aria-label="Time for this reply" data-reader-time>
+      <div className="reader-fact">
+        <Clock3 aria-hidden="true" data-tone={deadline && !passed ? 'warning' : undefined} />
+        <div className="reader-fact-main">
+          {deadline ? (
+            <SourceLink messageId={deadline.messageId} quote={deadline.quote} onSource={onSource} onPreview={onPreview}
+              title={`${deadlineDetail(deadline)}. Show where this is written`}>{title}</SourceLink>
+          ) : <strong>{title}</strong>}
+          {aside && <span className="ui-meta truncate">{aside}</span>}
+        </div>
+        <Button size="sm" icon={record ? Check : CalendarPlus} aria-expanded={open} aria-controls={open ? panelId : undefined}
+          className={record ? 'reader-held' : undefined} onClick={() => onOpenChange(!open)} data-reader-block-time>
+          {record ? (deadline ? held : 'Manage') : 'Block time'}
+        </Button>
+        {!deadline && !record && <IconButton icon={X} size="sm" label="Close" onClick={() => onOpenChange(false)} />}
+      </div>
       {open && (
-        <div id={panelId} className="reader-time-plan">
-          {deadline && (
-            <p className="reader-note">
-              <button type="button" className="reader-link" onClick={() => onSource(deadline.messageId, deadline.quote)}>“{deadline.phrase}”</button>
-              {' '}{deadlineDetail(deadline)}.
-            </p>
-          )}
+        <div id={panelId} className="reader-plan">
+          {deadline && <p className="ui-meta">“{deadline.phrase}” · {deadlineDetail(deadline)}.</p>}
           {record ? (
             <>
               <p><strong>{holdTitle(thread.subject)}</strong><br />{formatEventWhen(record.startAt, record.endAt, now)} · No guests</p>
               <div className="reader-actions">
-                <button type="button" className="reader-choice" disabled={hold.busy} onClick={() => void hold.remove()}>
-                  {hold.busy ? 'Removing…' : 'Remove hold'}
-                </button>
+                <Button size="sm" disabled={hold.busy} onClick={() => void hold.remove()}>{hold.busy ? 'Removing…' : 'Remove'}</Button>
                 {heldEvent && heldEvent.status !== 'missing' && (
-                  <button type="button" className="reader-skip" onClick={() => store.openCalendarEvent(heldEvent.event)}>Open in Calendar</button>
+                  <Button size="sm" variant="ghost" onClick={() => store.openCalendarEvent(heldEvent.event)}>Open in calendar</Button>
                 )}
               </div>
             </>
           ) : connected === false ? (
             <div className="reader-actions">
               <span>Connect Google Calendar to see when you are free.</span>
-              <button type="button" className="reader-choice" disabled={connecting} onClick={connect}>{connecting ? 'Connecting…' : 'Connect Calendar'}</button>
+              <Button size="sm" disabled={connecting} onClick={connect}>{connecting ? 'Connecting…' : 'Connect calendar'}</Button>
             </div>
           ) : availability.status === 'failed' ? (
             <div className="reader-actions" role="alert">
               <span>{availability.message} No times are suggested without it.</span>
-              <button type="button" className="reader-choice" onClick={() => void check()}>Try again</button>
+              <Button size="sm" onClick={() => void check()}>Try again</Button>
             </div>
           ) : availability.status !== 'ready' ? (
-            <p className="reader-note" role="status">Checking your calendar…</p>
+            <p className="ui-meta" role="status">Checking your calendar…</p>
           ) : (
             <>
-              <div className="reader-actions" role="group" aria-label="Length">
-                {HOLD_MINUTES.map(value => (
-                  <button key={value} type="button" className="reader-choice" aria-pressed={minutes === value} onClick={() => setMinutes(value)}>
-                    {formatDuration(value)}
-                  </button>
-                ))}
+              <div>
+                <Segmented label="Length" value={String(minutes)} onChange={value => setMinutes(Number(value))}
+                  options={HOLD_MINUTES.map(value => ({ value: String(value), label: formatDuration(value) }))} />
               </div>
               {slot ? (
                 <>
                   <div className="reader-actions" role="group" aria-label="Free times">
                     {slots.map(entry => (
-                      <button
-                        key={entry.startAt}
-                        type="button"
-                        className="reader-choice"
-                        aria-pressed={entry === slot}
-                        onClick={() => setPicked(entry.startAt)}
-                      >
+                      <button key={entry.startAt} type="button" className="ui-chip" aria-pressed={entry === slot} onClick={() => setPicked(entry.startAt)}>
                         {formatEventWhen(entry.startAt, entry.endAt, now)}
                       </button>
                     ))}
                   </div>
-                  <div className="reader-time-approve">
+                  <div className="reader-plan-approve">
                     <p>
                       <strong>{holdTitle(thread.subject)}</strong><br />
-                      {formatEventWhen(slot.startAt, slot.endAt, now)} · {calendarName} · No guests · Linked to this conversation
+                      <span className="ui-meta">{formatEventWhen(slot.startAt, slot.endAt, now)} · {calendarName} · No guests · Linked to this conversation</span>
                     </p>
-                    <button
-                      type="button"
-                      className="reader-primary"
-                      disabled={hold.busy}
-                      onClick={() => void hold.add({ startAt: slot.startAt, endAt: slot.endAt })}
-                    >
-                      {hold.busy ? 'Adding…' : 'Add hold'}
-                    </button>
+                    <Button size="sm" variant="primary" disabled={hold.busy} onClick={() => { setAdding(true); void hold.add({ startAt: slot.startAt, endAt: slot.endAt }); }}>
+                      {hold.busy ? 'Adding…' : 'Add to calendar'}
+                    </Button>
                   </div>
                 </>
               ) : (
-                <p className="reader-note" role="status">
-                  No free {formatDuration(minutes)} in your available hours{limit && !passed ? ' before then' : ''}. Try a shorter time, or look in Calendar.
+                <p className="ui-meta" role="status">
+                  No free {formatDuration(minutes)} in your available hours{limit && !passed ? ' before then' : ''}. Try a shorter time, or look in the calendar.
                 </p>
               )}
             </>

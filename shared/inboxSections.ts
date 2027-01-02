@@ -15,6 +15,7 @@ import {
   type DecisionThread,
 } from './decision';
 import { isAIProviderUnavailable } from './aiErrors';
+import { formatDateTime, formatTime, formatWeekdayDay } from './dateFormat';
 import type { AIProviderDescriptor, Decision, ThreadDecision, ThreadDecisionRecord } from './types';
 
 /** Cached decision records of one thread (`thread_decisions` rows, split by source). */
@@ -125,35 +126,6 @@ export function normalizeUserDecisionRecord(value: unknown): ThreadDecisionRecor
   };
 }
 
-export const SECTION_LABELS: Record<Decision, string> = {
-  reply: 'Reply',
-  read: 'Read',
-  event: 'Event',
-  later: 'Later',
-  clear: 'Clear',
-  unsubscribe: 'Unsubscribe',
-  people: 'People',
-  automated: 'Automated, not sorted',
-};
-
-/** Section names in the jump bar above the list, where width is short; headers keep the full label. */
-export const SECTION_JUMP_LABELS: Record<Decision, string> = {
-  ...SECTION_LABELS,
-  automated: 'Automated',
-};
-
-/** Sections shown as one collapsed row until opened (SPEC §2). */
-export const COLLAPSED_BY_DEFAULT: readonly Decision[] = ['clear', 'unsubscribe'];
-
-export function isCollapsibleSection(decision: Decision): boolean {
-  return COLLAPSED_BY_DEFAULT.includes(decision);
-}
-
-/** Rows in these sections use the two-line layout (second line = reason). */
-export function isTwoLineSection(decision: Decision): boolean {
-  return decision === 'reply' || decision === 'people';
-}
-
 export function threadEntryKey(thread: { accountId: string; id: string }): string {
   return `${thread.accountId.trim().toLowerCase()}:${thread.id}`;
 }
@@ -175,13 +147,13 @@ export function laterTimeFor(decision: Pick<ThreadDecision, 'laterAt'>, now: Dat
 
 /** "Tomorrow 09:00" / "Wed 17:00" / "Dec 12, 09:00" for chips and section actions (month before day, 24-hour, as everywhere). */
 export function formatLaterChip(at: Date, now: Date = new Date()): string {
-  const time = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+  const time = formatTime(at);
   const startOfDay = (value: Date) => new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
   const days = Math.round((startOfDay(at) - startOfDay(now)) / (24 * 60 * 60 * 1000));
   if (days === 0) return `Today ${time}`;
   if (days === 1) return `Tomorrow ${time}`;
-  if (days > 1 && days < 7) return `${at.toLocaleDateString('en-US', { weekday: 'short' })} ${time}`;
-  return `${at.toLocaleDateString('en-US', { month: 'short' })} ${at.getDate()}, ${time}`;
+  if (days > 1 && days < 7) return `${formatWeekdayDay(at, now).split(',')[0]} ${time}`;
+  return formatDateTime(at, now);
 }
 
 // --- Group batches -------------------------------------------------------------
@@ -305,8 +277,8 @@ export function explainClearBatch<T extends { lastMessageAt: string; accountId: 
   }));
   const summary = byModel
     ? mixed
-      ? 'Bulk mail, and conversations the model read as routine: nothing in them asks you for an answer. The reason for each one is below.'
-      : 'The model read these as routine: nothing in them asks you for an answer. Its reason for each one is below.'
+      ? 'Bulk mail, and conversations AI read as routine: nothing in them asks you for an answer. The reason for each one is below.'
+      : 'AI read these as routine: nothing in them asks you for an answer. Its reason for each one is below.'
     : mixed
       ? 'Bulk mail, and conversations you moved here yourself.'
       : 'You moved these here yourself.';
@@ -317,7 +289,7 @@ export function explainClearBatch<T extends { lastMessageAt: string; accountId: 
   };
 }
 
-/** One section action label for the Later header, e.g. "All to tomorrow 09:00". */
+/** What the group snooze does, e.g. "Snooze 3 until tomorrow 09:00". */
 export function laterSectionActionLabel(
   entries: readonly DecisionEntry<{ lastMessageAt: string; accountId: string; id: string }>[],
   now: Date = new Date(),
@@ -325,9 +297,9 @@ export function laterSectionActionLabel(
   const times = new Set(entries.map(entry => laterTimeFor(entry.decision, now).getTime()));
   if (times.size === 1) {
     const [only] = Array.from(times);
-    return `All to ${formatLaterChip(new Date(only), now).replace(/^Tomorrow/, 'tomorrow').replace(/^Today/, 'today')}`;
+    return `Snooze ${entries.length} until ${formatLaterChip(new Date(only), now).replace(/^Tomorrow/, 'tomorrow').replace(/^Today/, 'today')}`;
   }
-  return 'All to their suggested times';
+  return `Snooze ${entries.length} until their suggested times`;
 }
 
 // --- Sender summaries ------------------------------------------------------------
@@ -347,57 +319,21 @@ export function summarizeSenders(threads: readonly { senderNames: string[]; send
   return Array.from(counts, ([label, count]) => (count > 1 ? `${label} ${count}` : label)).join(', ');
 }
 
-// --- "Prepared for you" ----------------------------------------------------------
+// --- Idle reading pane -----------------------------------------------------------
 
-export interface PreparedLine {
-  decision: Decision;
-  count: number;
-  text: string;
-  /** Key that acts on the section, as shown (`↩` opens the first row). Empty when only a button acts. */
-  keys: string[];
+export function conversationsLabel(count: number): string {
+  return `${count} ${count === 1 ? 'conversation' : 'conversations'}`;
 }
 
-function many(count: number, one: string, other: string): string {
-  return count === 1 ? one : other;
+/** Title and one quiet line for the reading pane while no inbox conversation is open. */
+export function idleInboxCopy(input: { total: number; unread: number; needsYou: number; filtered: boolean }): { title: string; body: string } {
+  const { total, unread, needsYou, filtered } = input;
+  if (filtered) {
+    return total === 0
+      ? { title: 'Nothing matches this filter', body: 'Clear the filter to see your whole inbox.' }
+      : { title: `${conversationsLabel(total)} ${total === 1 ? 'matches' : 'match'}`, body: 'Only conversations that match your filter are listed.' };
+  }
+  const title = `${conversationsLabel(total)} in your inbox`;
+  if (needsYou > 0) return { title, body: `${needsYou} ${needsYou === 1 ? 'needs' : 'need'} you${unread > 0 ? `, ${unread} unread` : ''}.` };
+  return { title, body: unread > 0 ? `${unread} unread.` : 'Everything here has been read.' };
 }
-
-/**
- * One line per non-empty section, claiming only what this mode does: without
- * a model there are no drafts, summaries or Later suggestions.
- */
-export function preparedLines(
-  sections: readonly { decision: Decision; entries: readonly DecisionEntry<{ lastMessageAt: string; accountId: string; id: string; senderEmail: string }>[] }[],
-  now: Date = new Date(),
-): PreparedLine[] {
-  return sections.filter(section => section.entries.length > 0).map(section => {
-    const count = section.entries.length;
-    switch (section.decision) {
-      case 'people':
-        return { decision: 'people', count, text: many(count, 'conversation from a person', 'conversations from people'), keys: ['↩'] };
-      case 'reply':
-        return { decision: 'reply', count, text: many(count, 'conversation waiting for your reply', 'conversations waiting for your reply'), keys: ['↩'] };
-      case 'read':
-        return { decision: 'read', count, text: many(count, 'message to read, nothing to answer', 'messages to read, nothing to answer'), keys: ['↩'] };
-      case 'event':
-        return { decision: 'event', count, text: many(count, 'invitation waiting for your answer', 'invitations waiting for your answer'), keys: ['↩'] };
-      case 'automated':
-        return { decision: 'automated', count, text: many(count, 'automated message, not sorted', 'automated messages, not sorted'), keys: ['↩'] };
-      case 'later':
-        return {
-          decision: 'later',
-          count,
-          text: `${many(count, 'conversation', 'conversations')} to come back to: ${laterSectionActionLabel(section.entries, now).replace(/^All to /, '')}`,
-          keys: ['⇧', 'H'],
-        };
-      case 'clear':
-        return { decision: 'clear', count, text: many(count, 'routine conversation ready to archive', 'routine conversations ready to archive together'), keys: ['⇧', 'E'] };
-      case 'unsubscribe': {
-        const senders = new Set(section.entries.map(entry => `${entry.thread.accountId}:${entry.thread.senderEmail.toLowerCase()}`)).size;
-        return { decision: 'unsubscribe', count: senders, text: many(senders, 'sender you can unsubscribe from, always with a confirmation', 'senders you can unsubscribe from, always with a confirmation'), keys: [] };
-      }
-    }
-  });
-}
-
-export const PREPARED_UNTOUCHED_SENTENCE = 'Nothing has changed in Gmail yet.';
-export const PREPARED_UNDO_SENTENCE = 'Archiving and Later can be undone with Z. Sending and unsubscribing always ask first.';

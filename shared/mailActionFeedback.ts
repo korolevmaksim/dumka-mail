@@ -111,8 +111,19 @@ export function aggregateMailActionResults(results: MailActionExecutionResult[])
   };
 }
 
+const KIND_COPY: Partial<Record<ActionKind, string>> = {
+  markRead: 'Marked as read',
+  markUnread: 'Marked as unread',
+  muteThread: 'Muted',
+  unmuteThread: 'Unmuted',
+  setReminder: 'Snoozed',
+  clearReminder: 'Snooze removed',
+  forwardThread: 'Conversation forwarded',
+  calendarRSVP: 'Response sent',
+};
+
 function kindTitle(kind: ActionKind): string {
-  return ACTION_KIND_META[kind].title;
+  return KIND_COPY[kind] ?? ACTION_KIND_META[kind].title;
 }
 
 function successMessage(kind: ActionKind): string {
@@ -129,15 +140,15 @@ function queuedMessage(kind: ActionKind): string {
   switch (kind) {
     case 'send':
     case 'sendDraft':
-      return 'Message queued — will send when Gmail is reachable.';
+      return 'Message queued. It will be sent when Gmail is reachable.';
     default:
-      return `${kindTitle(kind)}. Queued — will sync when Gmail is reachable.`;
+      return `${kindTitle(kind)}. Will sync when Gmail is reachable.`;
   }
 }
 
 function errorMessage(kind: ActionKind, result: MailActionExecutionResult): string {
   if (result.errorMessage?.trim()) return result.errorMessage;
-  return `Could not complete: ${kindTitle(kind).toLowerCase()}.`;
+  return kind === 'send' || kind === 'sendDraft' ? 'Could not send this message.' : `That did not work: ${kindTitle(kind).toLowerCase()}.`;
 }
 
 function batchSuccessMessage(kind: ActionKind, count: number): string {
@@ -157,7 +168,7 @@ export function resolveMailActionFeedback(input: ResolveMailActionFeedbackInput)
         silent: false,
         tone: result.offline ? 'info' : 'success',
         message: result.offline
-          ? `Queued ${succeeded} actions — will sync when Gmail is reachable.`
+          ? `${batchSuccessMessage(kind, succeeded)} Will sync when Gmail is reachable.`
           : batchSuccessMessage(kind, succeeded),
         action: !undo && isReversibleMailActionKind(kind) ? 'undo' : null,
       };
@@ -166,7 +177,7 @@ export function resolveMailActionFeedback(input: ResolveMailActionFeedbackInput)
       return {
         silent: false,
         tone: 'error',
-        message: result.errorMessage || `Could not complete ${count} actions.`,
+        message: result.errorMessage || `Could not update ${count} conversations.`,
         action: result.retryable === false ? null : 'retry',
       };
     }

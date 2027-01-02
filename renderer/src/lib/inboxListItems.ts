@@ -1,15 +1,18 @@
 // Flattens the mailbox into the items of one virtualized list: thread rows,
-// section headers, collapsed group rows, the "arrived later" divider and the
-// search-result headers. Pure; heights come from `inboxItemHeights`.
+// group headers, "Show more" rows, the dividers of a group under review and
+// the search-result headers. Pure; heights come from `listItemMetrics`.
+import { isBatchEligible, type DecisionEntry, type DecisionSection } from '../../../shared/decision';
 import {
-  SECTION_LABELS,
-  isCollapsibleSection,
-  isTwoLineSection,
-  summarizeSenders,
-  threadEntryKey,
-} from '../../../shared/inboxSections';
-import type { DecisionEntry, DecisionSection } from '../../../shared/decision';
+  INBOX_GROUP_CAP,
+  INBOX_GROUP_KEY,
+  INBOX_GROUP_LABELS,
+  groupIntoInbox,
+  type InboxGroup,
+  type InboxGroupSection,
+} from '../../../shared/inboxGroups';
+import { summarizeSenders, threadEntryKey } from '../../../shared/inboxSections';
 import type { Decision, MailThread, ThreadDecision } from '../../../shared/types';
+import { listRowMetrics, type WorkspaceDensity } from './density';
 import { itemIndexAt, totalItemsHeight, type ItemOffsets } from './virtualList';
 
 export interface GroupViewState {
@@ -20,20 +23,28 @@ export interface GroupViewState {
   excludedKeys: ReadonlySet<string>;
 }
 
+/** Keyed by `INBOX_GROUP_KEY`. A group without an entry is in its default state. */
 export type GroupViewStates = Partial<Record<Decision, GroupViewState>>;
 
-export type ThreadRowLayout = 'flat' | 'oneLine' | 'twoLine';
+/** Only Low priority starts collapsed, and opening it is a review of what its action covers. */
+export function isReviewGroup(group: InboxGroup): boolean {
+  return group === 'lowPriority';
+}
+
+export function isGroupExpanded(group: InboxGroup, groups: GroupViewStates): boolean {
+  return groups[INBOX_GROUP_KEY[group]]?.expanded ?? !isReviewGroup(group);
+}
 
 export interface ThreadListItem {
   kind: 'thread';
   key: string;
   thread: MailThread;
-  layout: ThreadRowLayout;
   /** 1-based position among thread rows (aria-posinset). */
   position: number;
+  /** `INBOX_GROUP_KEY` of the group the row is listed in. */
   section?: Decision;
   decision?: ThreadDecision;
-  /** Present for rows of an opened Clear / Unsubscribe group. */
+  /** Present for rows of the group under review. */
   group?: {
     decision: Decision;
     /** Part of the frozen set: carries a checkbox and joins the group action when checked. */
@@ -46,6 +57,7 @@ export interface SectionHeaderItem {
   kind: 'sectionHeader';
   key: string;
   decision: Decision;
+  group: InboxGroup;
   label: string;
   count: number;
   entries: DecisionEntry[];
@@ -55,14 +67,33 @@ export interface CollapsedGroupItem {
   kind: 'collapsedGroup';
   key: string;
   decision: Decision;
+  group: InboxGroup;
   label: string;
   count: number;
   summary: string;
   entries: DecisionEntry[];
 }
 
+export interface ShowMoreItem {
+  kind: 'showMore';
+  key: string;
+  decision: Decision;
+  group: InboxGroup;
+  label: string;
+  /** Rows hidden by the cap; 0 when the group shows everything and the row hides them again. */
+  hidden: number;
+}
+
 export interface LateDividerItem {
   kind: 'lateDivider';
+  key: string;
+  decision: Decision;
+  count: number;
+}
+
+/** Rows of the reviewed group that its archive action never covers. */
+export interface AsideDividerItem {
+  kind: 'asideDivider';
   key: string;
   decision: Decision;
   count: number;
@@ -74,23 +105,61 @@ export interface SearchHeaderItem {
   label: string;
 }
 
-export type MailboxListItem = ThreadListItem | SectionHeaderItem | CollapsedGroupItem | LateDividerItem | SearchHeaderItem;
+export type MailboxListItem =
+  | ThreadListItem | SectionHeaderItem | CollapsedGroupItem | ShowMoreItem
+  | LateDividerItem | AsideDividerItem | SearchHeaderItem;
 
-/** Flat list (search results, Sent, Later, …) with the optional "Top results" split. */
+/** Flat list (search results, Sent, Snoozed, …) with the optional "Top results" split. */
 export function buildFlatListItems(threads: readonly MailThread[], searchTopCount = 0): MailboxListItem[] {
   const items: MailboxListItem[] = [];
   threads.forEach((thread, index) => {
     if (searchTopCount > 0 && index === 0) items.push({ kind: 'searchHeader', key: 'search:top', label: 'Top results' });
     if (searchTopCount > 0 && index === searchTopCount) items.push({ kind: 'searchHeader', key: 'search:all', label: 'All matches' });
-    items.push({ kind: 'thread', key: threadEntryKey(thread), thread, layout: 'flat', position: index + 1 });
+    items.push({ kind: 'thread', key: threadEntryKey(thread), thread, position: index + 1 });
   });
   return items;
 }
 
-/** Sectioned inbox. Collapsible sections render as one row until opened. */
-export function buildSectionListItems(
-  sections: readonly DecisionSection[],
+/** The inbox as one chronological list. Rows keep their decision for tags and actions. */
+export function buildNewestListItems(sections: readonly DecisionSection[]): MailboxListItem[] {
+  const time = (entry: DecisionEntry) => Date.parse(entry.thread.lastMessageAt) || 0;
+  return sections.flatMap(section => section.entries)
+    .sort((a, b) => time(b) - time(a))
+    .map((entry, index) => ({
+      kind: 'thread', key: threadEntryKey(entry.thread), thread: entry.thread, position: index + 1, decision: entry.decision,
+    }));
+}
+
+export interface GroupListOptions {
+  /** Groups whose cap the person lifted. */
+  uncapped?: ReadonlySet<InboxGroup>;
+  /** No caps at all (a filter is on). */
+  noCaps?: boolean;
+  /** Thread keys that stay visible beyond the cap: the open and the focused conversation. */
+  pinned?: ReadonlySet<string>;
+}
+
+/**
+ * The rows a capped group shows: the first ones, unread mail from people,
+ * pinned rows, and rows the group's snooze action covers, so that action
+ * never reaches a hidden conversation.
+ */
+export function cappedEntries(section: InboxGroupSection, pinned?: ReadonlySet<string>): DecisionEntry[] {
+  const cap = INBOX_GROUP_CAP[section.group];
+  if (cap === null || section.entries.length <= cap) return section.entries;
+  return section.entries.filter((entry, index) => index < cap
+    || (section.group === 'people' && entry.thread.isUnread)
+    || isBatchEligible(entry.decision)
+    || Boolean(pinned?.has(threadEntryKey(entry.thread))));
+}
+
+const SUMMARY_ROWS = 12;
+
+/** Grouped inbox. */
+export function buildGroupListItems(
+  sections: readonly InboxGroupSection[],
   groups: GroupViewStates = {},
+  options: GroupListOptions = {},
 ): MailboxListItem[] {
   const items: MailboxListItem[] = [];
   let position = 0;
@@ -100,7 +169,6 @@ export function buildSectionListItems(
       kind: 'thread',
       key: threadEntryKey(entry.thread),
       thread: entry.thread,
-      layout: isTwoLineSection(section) && entry.decision.reason ? 'twoLine' : 'oneLine',
       position,
       section,
       decision: entry.decision,
@@ -109,128 +177,103 @@ export function buildSectionListItems(
   };
 
   for (const section of sections) {
-    const label = SECTION_LABELS[section.decision];
-    const state = groups[section.decision];
-    if (isCollapsibleSection(section.decision) && !state?.expanded) {
+    const { group, entries } = section;
+    const decision = INBOX_GROUP_KEY[group];
+    const head = { decision, group, label: INBOX_GROUP_LABELS[group], count: entries.length, entries };
+    if (!isGroupExpanded(group, groups)) {
       items.push({
-        kind: 'collapsedGroup',
-        key: `group:${section.decision}`,
-        decision: section.decision,
-        label,
-        count: section.entries.length,
-        summary: summarizeSenders(section.entries.map(entry => entry.thread)),
-        entries: section.entries,
+        kind: 'collapsedGroup', key: `group:${decision}`, ...head,
+        summary: summarizeSenders(entries.slice(0, SUMMARY_ROWS).map(entry => entry.thread)),
       });
       continue;
     }
+    items.push({ kind: 'sectionHeader', key: `group:${decision}`, ...head });
 
-    items.push({
-      kind: 'sectionHeader',
-      key: `section:${section.decision}`,
-      decision: section.decision,
-      label,
-      count: section.entries.length,
-      entries: section.entries,
-    });
-
-    if (!isCollapsibleSection(section.decision) || !state) {
-      for (const entry of section.entries) pushThread(entry, section.decision);
-      continue;
-    }
-
-    const frozen: DecisionEntry[] = [];
-    const late: DecisionEntry[] = [];
-    for (const entry of section.entries) {
-      if (!state.frozenKeys || state.frozenKeys.has(threadEntryKey(entry.thread))) frozen.push(entry);
-      else late.push(entry);
-    }
-    for (const entry of frozen) {
-      const key = threadEntryKey(entry.thread);
-      pushThread(entry, section.decision, {
-        decision: section.decision,
-        inBatch: !entry.decision.protected,
-        checked: !entry.decision.protected && !state.excludedKeys.has(key),
-      });
-    }
-    if (late.length > 0) {
-      items.push({ kind: 'lateDivider', key: `late:${section.decision}`, decision: section.decision, count: late.length });
-      for (const entry of late) {
-        pushThread(entry, section.decision, { decision: section.decision, inBatch: false, checked: false });
+    const state = groups[decision];
+    if (isReviewGroup(group) && state) {
+      const frozen: DecisionEntry[] = [];
+      const aside: DecisionEntry[] = [];
+      const late: DecisionEntry[] = [];
+      for (const entry of entries) {
+        if (state.frozenKeys && !state.frozenKeys.has(threadEntryKey(entry.thread))) late.push(entry);
+        else if (entry.decision.decision === 'clear') frozen.push(entry);
+        else aside.push(entry);
       }
+      const outside = { decision, inBatch: false, checked: false };
+      for (const entry of frozen) {
+        const inBatch = isBatchEligible(entry.decision);
+        pushThread(entry, decision, {
+          decision, inBatch, checked: inBatch && !state.excludedKeys.has(threadEntryKey(entry.thread)),
+        });
+      }
+      if (aside.length > 0) {
+        if (frozen.length > 0) items.push({ kind: 'asideDivider', key: `aside:${decision}`, decision, count: aside.length });
+        for (const entry of aside) pushThread(entry, decision, outside);
+      }
+      if (late.length > 0) {
+        items.push({ kind: 'lateDivider', key: `late:${decision}`, decision, count: late.length });
+        for (const entry of late) pushThread(entry, decision, outside);
+      }
+      continue;
+    }
+
+    const capped = options.noCaps ? entries : cappedEntries(section, options.pinned);
+    const hidden = entries.length - capped.length;
+    const lifted = Boolean(options.uncapped?.has(group));
+    for (const entry of lifted ? entries : capped) pushThread(entry, decision);
+    if (hidden > 0) {
+      items.push({ kind: 'showMore', key: `more:${decision}`, decision, group, label: head.label, hidden: lifted ? 0 : hidden });
     }
   }
   return items;
 }
 
+/** Grouped inbox straight from decision sections. */
+export function buildSectionListItems(
+  sections: readonly DecisionSection[],
+  groups: GroupViewStates = {},
+  options: GroupListOptions & { now?: number } = {},
+): MailboxListItem[] {
+  return buildGroupListItems(groupIntoInbox(sections, options.now), groups, options);
+}
+
 export interface ListItemMetrics {
-  flatRow: number;
-  oneLine: number;
-  twoLine: number;
-  /** Three-line Harbor row: sender + time, subject + chips, attribution + reason. */
-  threeLine: number;
+  row: number;
+  /** One text line inside a row. */
+  line: number;
+  avatar: number;
   sectionHeader: number;
-  collapsedGroup: number;
+  more: number;
   divider: number;
 }
 
-/** Row heights for a density / font scale. Rows render with exactly these heights. */
-export function listItemMetrics(baseRowHeight: number, fontScale: number, flatRowHeight: number): ListItemMetrics {
+/** Row heights for a density and font scale. Rows render with exactly these heights. */
+export function listItemMetrics(density: WorkspaceDensity, fontScale: number): ListItemMetrics {
   const scale = Number.isFinite(fontScale) && fontScale > 0 ? fontScale : 1;
-  const base = Math.max(28, baseRowHeight);
+  const base = listRowMetrics(density);
+  // Tags are 18px tall at every scale.
+  const line = Math.max(18, Math.round(base.line * scale));
+  const scaled = (value: number) => Math.round(value * Math.max(1, scale));
   return {
-    flatRow: Math.max(1, Math.round(flatRowHeight)),
-    oneLine: Math.round(base * scale),
-    twoLine: Math.round(base * 1.7 * scale),
-    threeLine: Math.round((base + 42) * scale),
-    sectionHeader: Math.round((base - 3) * scale),
-    collapsedGroup: Math.round((base + 6) * scale),
-    divider: Math.round(24 * scale),
+    row: line * 3 + base.padding * 2,
+    line,
+    avatar: base.avatar,
+    sectionHeader: scaled(base.header),
+    more: scaled(base.more),
+    divider: scaled(28),
   };
-}
-
-/**
- * Sections whose conversations use Harbor's stacked three-line row
- * (sender + metadata, subject + action chips, truthful attribution + reason).
- */
-export function isHarborStackedSection(decision: Decision | undefined): boolean {
-  return decision === 'reply'
-    || decision === 'people'
-    || decision === 'event'
-    || decision === 'later'
-    || decision === 'read';
-}
-
-export type HarborRowLayout = 'flat' | 'oneLine' | 'stacked';
-
-/** Effective visual layout for a mailbox thread item in the Harbor list. */
-export function harborRowLayout(item: ThreadListItem): HarborRowLayout {
-  if (item.layout === 'flat' || !item.section || !item.decision) return 'flat';
-  if (isHarborStackedSection(item.section)) return 'stacked';
-  return item.layout === 'twoLine' ? 'stacked' : 'oneLine';
-}
-
-/** Virtualized row height matching the Harbor stacked/compact row layouts. */
-export function harborListItemHeight(item: MailboxListItem, metrics: ListItemMetrics): number {
-  if (item.kind === 'thread') {
-    const layout = harborRowLayout(item);
-    if (layout === 'flat') return metrics.flatRow;
-    return layout === 'stacked' ? metrics.threeLine : metrics.oneLine;
-  }
-  return listItemHeight(item, metrics);
 }
 
 export function listItemHeight(item: MailboxListItem, metrics: ListItemMetrics): number {
   switch (item.kind) {
-    case 'thread':
-      return item.layout === 'flat' ? metrics.flatRow : item.layout === 'twoLine' ? metrics.twoLine : metrics.oneLine;
+    case 'thread': return metrics.row;
     case 'sectionHeader':
-      return metrics.sectionHeader;
     case 'collapsedGroup':
-      return metrics.collapsedGroup;
+    case 'searchHeader': return metrics.sectionHeader;
+    case 'showMore': return metrics.more;
     case 'lateDivider':
-      return metrics.divider;
-    case 'searchHeader':
-      return metrics.flatRow;
+    case 'asideDivider': return metrics.divider;
+    default: { const never: never = item; return never; }
   }
 }
 
@@ -248,9 +291,15 @@ export function navigationThreads(items: readonly MailboxListItem[]): MailThread
   return threads;
 }
 
+/** The first conversation shown as its own row. */
+export function firstListedThread(items: readonly MailboxListItem[]): MailThread | null {
+  for (const item of items) if (item.kind === 'thread') return item.thread;
+  return null;
+}
+
 /**
  * `⌘A`: only threads shown as their own row. Threads inside a collapsed group
- * are hidden behind the group row and are not selected.
+ * or behind "Show more" are not selected.
  */
 export function selectableThreadIds(items: readonly MailboxListItem[]): string[] {
   const ids: string[] = [];
@@ -269,7 +318,7 @@ export function itemIndexForThread(items: readonly MailboxListItem[], threadId: 
   return -1;
 }
 
-/** The collapsed group whose stand-in (first thread) is `threadId`, if any. */
+/** The collapsed group that holds `threadId`, if any. */
 export function collapsedGroupForThread(items: readonly MailboxListItem[], threadId: string | null | undefined): CollapsedGroupItem | null {
   if (!threadId) return null;
   for (const item of items) {
@@ -278,7 +327,7 @@ export function collapsedGroupForThread(items: readonly MailboxListItem[], threa
   return null;
 }
 
-// --- Section jump (the bar above the list, `[` / `]`) ---------------------------
+// --- Group jump (`[` / `]`, the command palette) ---------------------------
 
 export interface SectionJumpTarget {
   decision: Decision;
@@ -371,7 +420,7 @@ export interface CurrentSection {
 }
 
 /**
- * The section the jump bar marks and `[` / `]` continue from.
+ * The group `[` / `]` continue from.
  *
  * 1. Right after a jump, the section jumped to. Near the end of the list its
  *    header cannot reach the top, so the position alone would name another

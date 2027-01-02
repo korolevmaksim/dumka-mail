@@ -16,6 +16,7 @@ import {
   DRAFT_DISCARD_UNDO_MS,
   draftSaveStatusLabel,
   findReusableThreadDraft,
+  isEmptyNewDraft,
   shouldPersistDraftWrite,
   undoSendScheduledAt,
   undoSendWorkerScheduledAt,
@@ -138,6 +139,10 @@ export function useDraftsState({
     if (writeInFlightRef.current) await writeInFlightRef.current;
     const draft = pendingWriteRef.current || activeDraftRef.current;
     if (!draft) return;
+    if (isUntouchedNewDraft(draft)) {
+      pendingWriteRef.current = null;
+      return;
+    }
     const reason: DraftPersistReason = pendingWriteRef.current ? 'autosave' : 'explicit';
     const persistReason = shouldPersistDraftWrite({ keepDraftsAcrossLaunches, autoSaveDrafts, reason })
       ? reason
@@ -172,8 +177,43 @@ export function useDraftsState({
     void flushDraftPersistence();
   };
 
+  /** The new message started here and not sent or scheduled since; closing it empty leaves nothing behind. */
+  const freshDraftIdRef = useRef<string | null>(null);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+
+  const isUntouchedNewDraft = (draft: Draft): boolean => {
+    if (freshDraftIdRef.current !== draft.id) return false;
+    const { compose, profile } = settingsRef.current;
+    const blank = buildInitialDraftBodyWithSignature('', compose, profile, draft.accountId);
+    return isEmptyNewDraft(draft, [blank.bodyPlain, htmlFragmentToPlainText(blank.bodyHtml || '')]);
+  };
+
+  /** Removes an empty new message without a toast; a write still on its way lands first. */
+  const dropEmptyDraft = (draft: Draft) => {
+    freshDraftIdRef.current = null;
+    if (pendingWriteRef.current?.id === draft.id) {
+      if (writeTimerRef.current) {
+        clearTimeout(writeTimerRef.current);
+        writeTimerRef.current = null;
+      }
+      pendingWriteRef.current = null;
+    }
+    setDiscardedDraftIds(current => [...current, draft.id]);
+    const earlier = writeInFlightRef.current ?? Promise.resolve();
+    void earlier
+      .then(() => window.electronAPI.deleteDraft(draft.id))
+      .then(() => reloadDrafts.current())
+      .catch(error => console.error('Could not remove the empty draft:', error))
+      .finally(() => setDiscardedDraftIds(current => current.filter(id => id !== draft.id)));
+  };
+
   const replaceActiveDraft = (incoming: Draft | null) => {
     const current = activeDraftRef.current;
+    if (current && current.id !== incoming?.id && current.id === freshDraftIdRef.current) {
+      if (isUntouchedNewDraft(current)) dropEmptyDraft(current);
+      else freshDraftIdRef.current = null;
+    }
     const draft = incoming && current && current.id === incoming.id && current.updatedAt > incoming.updatedAt
       ? current
       : incoming;
@@ -311,8 +351,14 @@ export function useDraftsState({
     };
 
     replaceActiveDraft(draft);
-    setDraftSaveStatus('unsaved');
     setComposeLayout('floating');
+    if (isEmptyNewDraft(draft, [draft.bodyPlain])) {
+      // Stored with the first edit, so an untouched one never shows up in Drafts.
+      freshDraftIdRef.current = draft.id;
+      setDraftSaveStatus('idle');
+      return draft;
+    }
+    setDraftSaveStatus('unsaved');
     queueDraftWrite(draft, 'create');
     return draft;
   };
@@ -591,6 +637,7 @@ export function useDraftsState({
       }
       pendingWriteRef.current = null;
     }
+    if (freshDraftIdRef.current === draftId) freshDraftIdRef.current = null;
     if (activeDraftRef.current?.id === draftId) {
       replaceActiveDraft(null);
       setDraftSaveStatus('idle');
@@ -989,6 +1036,7 @@ export function useDraftsState({
     }
 
     commitPendingSendNow();
+    freshDraftIdRef.current = null;
 
     const sendAt = date.toISOString();
     const rfcMessageId = currentDraft.rfcMessageId || createRfcMessageId();
@@ -1054,6 +1102,7 @@ export function useDraftsState({
     // Never drop a second send during the undo window: the earlier message
     // goes out now and this one gets its own window.
     commitPendingSendNow();
+    freshDraftIdRef.current = null;
 
     await flushDraftPersistence();
     const rfcMessageId = draftToSend.rfcMessageId || createRfcMessageId();
@@ -1174,6 +1223,11 @@ export function useDraftsState({
   const closeDraftKeepingIt = async () => {
     const draft = activeDraftRef.current;
     if (!draft) return;
+    if (isUntouchedNewDraft(draft)) {
+      replaceActiveDraft(null);
+      setDraftSaveStatus('idle');
+      return;
+    }
     await flushDraftPersistence();
     const persisted = shouldPersistDraftWrite({ keepDraftsAcrossLaunches, autoSaveDrafts, reason: 'explicit' });
     replaceActiveDraft(null);
