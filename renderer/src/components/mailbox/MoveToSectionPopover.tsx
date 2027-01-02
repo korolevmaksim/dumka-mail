@@ -5,7 +5,7 @@ import { ownKeyUntilRelease } from '../../lib/heldKeys';
 import { sectionOrder } from '../../../../shared/decision';
 import { SECTION_LABELS } from '../../../../shared/inboxSections';
 import { senderSectionPopoverHint } from '../../../../shared/senderSections';
-import type { Decision, MailThread } from '../../../../shared/types';
+import type { Decision, MailThread, ThreadDecision } from '../../../../shared/types';
 import { Kbd } from './SectionRows';
 import './harborMailbox.css';
 
@@ -13,6 +13,7 @@ interface MoveToSectionPopoverProps {
   thread: MailThread;
   hasModel: boolean;
   currentSection: Decision | null;
+  decision?: ThreadDecision | null;
   /**
    * The sender's name when the choice can be made standing for the sender
    * (`⇧` + a section); null when it cannot (the account's own message, an

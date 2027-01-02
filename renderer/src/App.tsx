@@ -3,8 +3,14 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { useAppStore, AppStoreProvider } from './stores/AppStore';
 import { useKeyboard } from './hooks/useKeyboard';
 import { escapeLayerCount, useEscapeLayer } from './hooks/useEscapeLayer';
-import { Inbox, Mail } from 'lucide-react';
-import { HarborDialog, type HarborPanel } from './components/layout/HarborDialog';
+import { MailOpen, Send } from 'lucide-react';
+import { Sidebar } from './components/shell/Sidebar';
+import { goToPage } from './components/shell/navigation';
+import { ActivityPage } from './components/pages/ActivityPage';
+import { PeoplePage } from './components/pages/PeoplePage';
+import { SidePanel } from './components/panel/SidePanel';
+import { EmptyState } from './components/ui';
+import { closeSideTab, getShellState, onShellRequest, openShellPage, requestShell, setShellState, useShellState } from './lib/shellState';
 import { BatchActions } from './components/layout/BatchActions';
 import { ConversationMenu } from './components/layout/ConversationMenu';
 import { SearchFindings } from './components/layout/SearchFindings';
@@ -16,8 +22,6 @@ import { GoogleAuthBanner } from './components/GoogleAuthBanner';
 import { MailboxSyncBanner } from './components/MailboxSyncBanner';
 import { ConnectGmailPanel } from './components/ConnectGmailPanel';
 import { SettingsPanel } from './components/settings/SettingsPanel';
-import { LeftRail } from './components/layout/LeftRail';
-import { AICopilotPanel } from './components/layout/AICopilotPanel';
 import { SearchCockpitBar } from './components/layout/SearchCockpitBar';
 import { BottomShortcutBar } from './components/layout/BottomShortcutBar';
 import { CommandPalette } from './components/layout/CommandPalette';
@@ -33,7 +37,7 @@ import { senderSectionAvailability } from '../../shared/senderSections';
 import { senderSectionSenderName } from './stores/useSenderSections';
 import { SenderRuleConsentDialog } from './components/mailbox/SenderRuleRows';
 import { UnsubscribeConfirmSheet } from './components/UnsubscribeConfirmSheet';
-import { NARROW_MAIL_LAYOUT_QUERY, useMediaQuery } from './hooks/useMediaQuery';
+import { COMPACT_SIDEBAR_QUERY, NARROW_MAIL_LAYOUT_QUERY, useMediaQuery } from './hooks/useMediaQuery';
 import { useInviteRsvp } from './hooks/useInviteRsvp';
 import { useNoReplyReminders } from './hooks/useNoReplyReminders';
 import { useHeldScheduledSends } from './hooks/useHeldScheduledSends';
@@ -56,10 +60,17 @@ function AppContent() {
   useHeldScheduledSends();
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [shortcutGuideOpen, setShortcutGuideOpen] = useState(false);
-  const [reminderTargetThread, setReminderTargetThread] = useState<MailThread | null>(null);
-  const [harborPanel, setHarborPanel] = useState<HarborPanel | null>(null);
-  const [collapsed, setCollapsed] = useState(false);
-  const mailVisible = store.workspaceView !== 'calendar' && !store.settingsOpen;
+  const [reminderTargets, setReminderTargets] = useState<MailThread[] | null>(null);
+  const reminderTargetThread = reminderTargets?.[0] ?? null;
+  const compactByDefault = useMediaQuery(COMPACT_SIDEBAR_QUERY);
+  const [collapsedChoice, setCollapsed] = useState<boolean | null>(null);
+  const collapsed = collapsedChoice ?? compactByDefault;
+  const page = useShellState(state => state.page);
+  const sideTab = useShellState(state => state.sideTab);
+  const readingOverlay = useShellState(state => state.readingOverlay);
+  const inCalendar = store.workspaceView === 'calendar';
+  const hasAccounts = store.accounts.length > 0;
+  const mailVisible = !inCalendar && !page;
   const [moveToSectionThread, setMoveToSectionThread] = useState<MailThread | null>(null);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
@@ -103,7 +114,8 @@ function AppContent() {
     if (!window.electronAPI || !window.electronAPI.onExecuteCommand) return;
     const unsubscribe = window.electronAPI.onExecuteCommand((cmdId: string) => {
       const editing = cmdId === 'edit.undo' && isTextEditingElement(document.activeElement);
-      if (!editing && (escapeLayerCount() || document.querySelector('[role="dialog"][aria-modal="true"]'))) return;
+      const closesSettings = cmdId === 'view.settings' && store.settingsOpen;
+      if (!editing && (escapeLayerCount() || (!closesSettings && document.querySelector('[role="dialog"][aria-modal="true"]')))) return;
       if (!editing && (store.settingsOpen || store.workspaceView === 'calendar') && cmdId === 'edit.undo') return;
       switch (cmdId) {
         case 'file.newDraft': {
@@ -125,7 +137,6 @@ function AppContent() {
           store.setAiPanelOpen(!store.aiPanelOpen);
           break;
         case 'view.settings':
-          store.setWorkspaceView('mail');
           store.setSettingsOpen(!store.settingsOpen);
           store.setCleanupOpen(false);
           break;
@@ -247,7 +258,7 @@ function AppContent() {
 
   useEffect(() => {
     if (!reminderTargetThread) return;
-    const close = () => setReminderTargetThread(null);
+    const close = () => setReminderTargets(null);
     window.addEventListener('click', close);
     return () => window.removeEventListener('click', close);
   }, [reminderTargetThread]);
@@ -286,7 +297,7 @@ function AppContent() {
 
   const openReminderPicker = (thread: MailThread) => {
     setCommandPaletteOpen(false);
-    setReminderTargetThread(thread);
+    setReminderTargets([thread]);
   };
 
   const openReminderForCurrentTarget = () => {
@@ -308,7 +319,48 @@ function AppContent() {
     setMoveToSectionThread(target);
   };
 
-  const focusSearch = () => window.requestAnimationFrame(() => searchInputRef.current?.focus());
+  const focusSearch = () => {
+    openShellPage(null);
+    if (store.workspaceView === 'calendar') store.setWorkspaceView('mail');
+    if (store.openedThread && (narrowLayout || !store.enablePreviewPane)) void store.openThread(null);
+    window.requestAnimationFrame(() => window.requestAnimationFrame(() => searchInputRef.current?.focus()));
+  };
+
+  const shellRef = useRef({ store, focusSearch });
+  shellRef.current = { store, focusSearch };
+  useEffect(() => onShellRequest(request => {
+    switch (request.type) {
+      case 'snooze':
+        if (request.threads.length === 0) return false;
+        setCommandPaletteOpen(false);
+        // Opened after the click that asked for it, which would otherwise dismiss the menu.
+        window.setTimeout(() => setReminderTargets(request.threads), 0);
+        return true;
+      case 'move': setMoveToSectionThread(request.thread); return true;
+      case 'commands': setCommandPaletteOpen(true); return true;
+      case 'shortcuts': setShortcutGuideOpen(true); return true;
+      case 'search': shellRef.current.focusSearch(); return true;
+      case 'ask':
+        closeSideTab();
+        shellRef.current.store.setAiPanelOpen(true);
+        return true;
+      default: return false;
+    }
+  }), []);
+
+  // A conversation opened from elsewhere (a notification, a source in Ask Dumka) brings the mailbox back.
+  const openedKey = store.openedThread ? `${store.openedThread.accountId}:${store.openedThread.id}` : null;
+  const previousOpened = useRef(openedKey);
+  useEffect(() => {
+    if (openedKey && openedKey !== previousOpened.current) {
+      openShellPage(null);
+      requestShell({ type: 'closeReadingOverlay' });
+    }
+    previousOpened.current = openedKey;
+  }, [openedKey]);
+  useEffect(() => { if (store.aiPanelOpen) closeSideTab(); }, [store.aiPanelOpen]);
+  useEffect(() => { if (sideTab && shellRef.current.store.aiPanelOpen) shellRef.current.store.setAiPanelOpen(false); }, [sideTab]);
+  const readingSlot = useCallback((node: HTMLElement | null) => setShellState({ readingSlot: node }), []);
   useKeyboard({
     isComposeActive: !!store.activeDraft,
     isSearchActive: !!store.searchQuery,
@@ -342,20 +394,31 @@ function AppContent() {
       } else if (commandPaletteOpen) {
         setCommandPaletteOpen(false);
       } else if (reminderTargetThread) {
-        setReminderTargetThread(null);
+        setReminderTargets(null);
       } else if (moveToSectionThread) {
         setMoveToSectionThread(null);
       } else if (store.settingsOpen) {
         store.setSettingsOpen(false);
       } else if (store.cleanupOpen) {
         store.setCleanupOpen(false);
+      } else if (requestShell({ type: 'closeReadingOverlay' })) {
+        // A file preview in the reading area closes first.
+      } else if (store.activeDraft && document.activeElement?.closest('[data-reply-dock], .dm-compose')) {
+        void store.closeDraftKeepingIt();
+      } else if (mailVisible && store.selectedThreadIds.size > 0) {
+        store.clearThreadSelection();
       } else if (store.aiPanelOpen) {
-        // The floating Ask Dumka panel sits over the reader and the reply dock;
-        // it returns focus to where it was opened from when it unmounts.
+        // Ask Dumka returns focus to where it was opened from when it unmounts.
         store.setAiPanelOpen(false);
+      } else if (getShellState().sideTab) {
+        closeSideTab();
       } else if (store.activeDraft) {
         // Esc in the reply/compose editor keeps the draft (SPEC §3).
         void store.closeDraftKeepingIt();
+      } else if (getShellState().page && !inCalendar) {
+        openShellPage(null);
+      } else if (inCalendar) {
+        // The calendar handles its own layers.
       } else if (store.workspaceView === 'today') {
         store.setWorkspaceView('mail');
       } else if (store.openedThread) {
@@ -367,15 +430,14 @@ function AppContent() {
   });
 
   const hasOpenThread = Boolean(store.openedThread);
-  // Three columns at most: rail, list, reading area (SPEC §2/§3). Below
-  // 1100 px (or with the preview pane off) an open thread replaces the list;
-  // Esc goes back.
-  const readerReplacesList = hasOpenThread && (narrowLayout || !store.enablePreviewPane);
-  const showReadingArea = hasOpenThread || (store.enablePreviewPane && !narrowLayout);
-  const listWidthMode: ListWidthMode = hasOpenThread ? 'reading' : 'home';
-  const storedListWidth = listWidthMode === 'reading' ? store.settings.appearance.listWidthReading : store.settings.appearance.listWidthHome;
-  // The list and the reading area share what the window leaves after the rail.
-  const sharedWidth = Math.max(0, viewportWidth - (listColumnRef.current?.getBoundingClientRect().left ?? 0));
+  // Below 1000 px (or with the preview pane off) an open conversation replaces
+  // the list; Esc goes back.
+  const readerReplacesList = (hasOpenThread || readingOverlay) && (narrowLayout || !store.enablePreviewPane);
+  const showReadingArea = hasOpenThread || readingOverlay || (store.enablePreviewPane && !narrowLayout);
+  // One width whether or not a conversation is open, so the list never jumps.
+  const listWidthMode: ListWidthMode = 'reading';
+  const storedListWidth = store.settings.appearance.listWidthReading;
+  const sharedWidth = Math.max(0, viewportWidth - (collapsed ? 60 : 224) - 8);
   const listWidth = !showReadingArea
     ? '100%'
     : listWidthPreview !== null ? `${listWidthPreview}px` : resolveListWidth(storedListWidth, listWidthMode, sharedWidth);
@@ -391,40 +453,36 @@ function AppContent() {
     : <DoneSummaryPane />;
 
   return (
-    <div data-compact-nav={collapsed} className="dm-app-shell flex flex-col h-screen w-full overflow-hidden select-none text-[calc(12px*var(--font-scale))] leading-tight">
-      <SearchCockpitBar ref={searchInputRef} collapsed={collapsed} toggleRail={() => setCollapsed(!collapsed)}
-        openCommands={() => setCommandPaletteOpen(true)} openPanel={setHarborPanel} />
-      <div className="dm-app-layout flex flex-row flex-1 overflow-hidden relative">
-        {mailVisible && <LeftRail openPanel={setHarborPanel} openCommands={() => setCommandPaletteOpen(true)}
-          openShortcuts={() => setShortcutGuideOpen(true)} />}
+    <div data-compact-nav={collapsed} data-bare={!hasAccounts} data-side-panel={Boolean(store.aiPanelOpen || sideTab)}
+      className="dm-app-shell flex flex-col h-screen w-full overflow-hidden select-none text-[calc(13px*var(--font-scale))]">
+      {!hasAccounts && <div className="shell-bare-drag" aria-hidden="true" />}
+      <div className="dm-app-layout flex flex-row flex-1 min-h-0 overflow-hidden relative">
+        {hasAccounts && <Sidebar compact={collapsed} onToggleCompact={() => setCollapsed(!collapsed)} />}
 
-        {/* MAIN LAYOUT SPLIT: Left Workspace | Right Context panels */}
-        <div className="dm-workspace-frame flex flex-1 flex-col overflow-hidden bg-[var(--app-bg)]">
+        <div className="dm-workspace-frame flex flex-1 flex-col overflow-hidden">
           <GoogleAuthBanner />
           <MailboxSyncBanner />
-          <div className="flex min-h-0 flex-1 overflow-hidden">
-          {/* The assistant (⌘J) floats over the reading area; it is no longer a column. */}
-          {store.aiPanelOpen && <AICopilotPanel floatingOnly />}
-
-          <div className="dm-workspace relative flex flex-col flex-1 overflow-hidden">
-            {store.workspaceView === 'calendar' && (
-              <div className="absolute inset-0 z-30">
+          <div className="shell-columns">
+          <div className="dm-workspace relative flex flex-col flex-1 min-w-0 overflow-hidden">
+            {inCalendar && (
+              <div className="shell-calendar">
                 <CalendarWorkspace />
               </div>
             )}
 
-            <div className="flex flex-1 overflow-hidden">
-              {store.settingsOpen ? (
-                <SettingsPanel />
-              ) : store.accounts.length === 0 ? (
+            <div className="flex flex-1 min-h-0 overflow-hidden" inert={inCalendar || undefined}>
+              {!hasAccounts ? (
                 <ConnectGmailPanel />
+              ) : page === 'activity' ? (
+                <ActivityPage />
+              ) : page === 'people' ? (
+                <PeoplePage />
               ) : (
                 <>
-                  {/* MAILBOX LIST */}
                   <div
                     ref={listColumnRef}
-                    className="dm-thread-list relative flex h-full shrink-0 flex-col overflow-hidden border-r border-[var(--border)]"
-                    data-list-width={hasOpenThread ? 'reading' : 'home'}
+                    className="dm-thread-list relative flex h-full shrink-0 flex-col overflow-hidden"
+                    data-list-width="reading"
                     style={{
                       width: listWidth,
                       maxWidth: showReadingArea ? 'calc(100% - 420px)' : undefined,
@@ -434,18 +492,20 @@ function AppContent() {
                     {showReadingArea && !readerReplacesList && (
                       <ListResizeHandle mode={listWidthMode} listRef={listColumnRef} onPreview={setListWidthPreview} />
                     )}
-                    <MailboxListHeader onOpenCommandPalette={() => setCommandPaletteOpen(true)} />
-                    {mailVisible && !readerReplacesList && <AttachmentShelf />}
+                    <SearchCockpitBar ref={searchInputRef} />
+                    {store.mailboxView !== 'drafts' && store.selectedThreadIds.size > 0
+                      ? <BatchActions />
+                      : <MailboxListHeader onOpenCommandPalette={() => setCommandPaletteOpen(true)} />}
+                    {!inCalendar && <AttachmentShelf />}
                     <MailboxList
                       key={mailboxListScopeKey(store.activeAccount?.id, store.mailboxView)}
                       onThreadContextMenu={(event, thread) => setContextMenu({ x: event.clientX, y: event.clientY, thread })}
                     />
-
-                    {store.mailboxView !== 'drafts' && store.selectedThreadIds.size > 0 && <BatchActions />}
                   </div>
 
-                  {/* READING AREA */}
-                  {showReadingArea && (store.openedThread ? (
+                  {showReadingArea && <div className="shell-reading" data-overlay={readingOverlay}>
+                  <div className="shell-reading-slot" ref={readingSlot} />
+                  {store.openedThread ? (
                     <ThreadReader
                       key={`${store.openedThread.accountId}:${store.openedThread.id}`}
                       thread={store.openedThread}
@@ -457,38 +517,33 @@ function AppContent() {
                   ) : idleReadingPane ? (
                     idleReadingPane
                   ) : (
-                    <div className="flex-1 flex flex-col items-center justify-center text-[var(--text-secondary)] bg-[var(--panel-bg)]">
-                      <Mail className="w-12 h-12 mb-3 opacity-25" />
-                      <p className="font-medium text-[calc(13px*var(--font-scale))]">No thread selected</p>
-                      <p className="text-[calc(11px*var(--font-scale))] opacity-75 mt-1">Press Enter or O on any row to open the reader.</p>
-                    </div>
-                  ))}
+                    <EmptyState icon={MailOpen} title="No conversation open">Choose a conversation from the list.</EmptyState>
+                  )}
+                  </div>}
                 </>
               )}
             </div>
           </div>
+          {hasAccounts && <SidePanel />}
           </div>
         </div>
       </div>
 
-      {/* 4. UNDO SEND TRANSITIONAL BANNER */}
-      {store.pendingSend && (
-        <div className="dm-overlay absolute bottom-8 left-1/2 -translate-x-1/2 panel-surface bg-[var(--panel-bg)] border border-[var(--warning)]/40 rounded-xl shadow-2xl px-4 py-2.5 flex items-center gap-3.5 z-50 select-none fade-in-up">
-          <span className="flex items-center justify-center w-6 h-6 rounded-full bg-[var(--warning)]/15 text-[var(--warning-solid)]">
-            <Inbox className="w-3.5 h-3.5" />
-          </span>
-          <div className="flex flex-col leading-tight">
-            <span className="text-[calc(12px*var(--font-scale))] font-medium text-[var(--text-primary)]">
-              Sending in {store.pendingSendSeconds}s…
-            </span>
-            <span className="text-[calc(11px*var(--font-scale))] text-[var(--text-tertiary)]">Undo window active</span>
+      {store.settingsOpen && (
+        <div className="shell-settings" onMouseDown={event => { if (event.target === event.currentTarget) store.setSettingsOpen(false); }}>
+          <div className="shell-settings-window" role="dialog" aria-modal="true" aria-label="Settings">
+            <SettingsPanel />
           </div>
-          <button
-            onClick={() => void store.cancelPendingSend()}
-            className="px-3 py-1.5 text-[calc(11px*var(--font-scale))] bg-[var(--warning-fill)] text-[var(--on-accent)] rounded-lg cursor-pointer font-semibold hover:opacity-90 transition-opacity"
-          >
-            Cancel Send
-          </button>
+        </div>
+      )}
+
+      {store.pendingSend && (
+        <div className="shell-toasts shell-pending-send" role="status">
+          <div className="shell-toast fade-in-up">
+            <Send aria-hidden="true" />
+            <span className="flex-1 tabular-nums">Sending in {store.pendingSendSeconds}s…</span>
+            <button type="button" onClick={() => void store.cancelPendingSend()}>Undo</button>
+          </div>
         </div>
       )}
 
@@ -498,10 +553,11 @@ function AppContent() {
         onSearchFocus={focusSearch}
         onOpenShortcutGuide={() => setShortcutGuideOpen(true)}
         extraCommands={[
-          { id: 'open-accounts', group: 'settings', title: 'Switch account or theme', action: () => setHarborPanel('accounts') },
-          ...(mailVisible ? [
-            { id: 'open-activity', group: 'navigation', title: 'Activity and permissions', action: () => setHarborPanel('activity') },
-            { id: 'toggle-sidebar', group: 'navigation', title: collapsed ? 'Show sidebar' : 'Collapse sidebar', action: () => setCollapsed(!collapsed) },
+          { id: 'open-accounts', group: 'settings', title: 'Switch account or theme', action: () => { window.setTimeout(() => requestShell({ type: 'accounts' }), 0); } },
+          ...(hasAccounts ? [
+            { id: 'open-activity', group: 'navigation', title: 'Activity and permissions', action: () => goToPage(store, 'activity') },
+            { id: 'open-people', group: 'navigation', title: 'People', keywords: ['contacts'], action: () => goToPage(store, 'people') },
+            { id: 'toggle-sidebar', group: 'navigation', title: collapsed ? 'Expand sidebar' : 'Collapse sidebar', action: () => setCollapsed(!collapsed) },
           ] : []),
           ...(mailVisible && !readerReplacesList && store.mailboxView !== 'drafts' ? [{
             id: 'toggle-files', group: 'navigation', title: 'Toggle recent attachments', keywords: ['files'],
@@ -538,12 +594,16 @@ function AppContent() {
       {/* Floating Compose Drawer Overlay */}
       <FloatingComposeDrawer />
 
-      {reminderTargetThread && (
+      {reminderTargets && reminderTargetThread && (
         <SnoozeMenu
           floating
-          targetSubject={reminderTargetThread.subject}
-          onPick={(date) => store.snoozeThread(reminderTargetThread, date)}
-          onClose={() => setReminderTargetThread(null)}
+          targetSubject={reminderTargets.length > 1 ? `${reminderTargets.length} conversations` : reminderTargetThread.subject}
+          onPick={async (date) => {
+            if (reminderTargets.length === 1) { await store.snoozeThread(reminderTargetThread, date); return; }
+            store.clearThreadSelection();
+            await store.snoozeThreads(reminderTargets, date);
+          }}
+          onClose={() => setReminderTargets(null)}
         />
       )}
 
@@ -552,6 +612,7 @@ function AppContent() {
           thread={moveToSectionThread}
           hasModel={store.hasModel}
           currentSection={store.sectionOfThread(moveToSectionThread)}
+          decision={store.decisionOfThread(moveToSectionThread)}
           alwaysForSender={senderSectionAvailability(moveToSectionThread, moveToSectionThread.accountId) === 'available'
             ? senderSectionSenderName(moveToSectionThread)
             : null}
@@ -570,7 +631,6 @@ function AppContent() {
       )}
 
       {contextMenu && <ConversationMenu target={contextMenu} close={() => setContextMenu(null)} move={setMoveToSectionThread} />}
-      {harborPanel && <HarborDialog panel={harborPanel} onClose={() => setHarborPanel(null)} />}
       {store.senderRuleConsent && (
         <SenderRuleConsentDialog
           consent={store.senderRuleConsent}

@@ -279,6 +279,10 @@ export function useInboxSections({
     return decisionByThreadKey.get(threadEntryKey(thread))?.decision || null;
   }, [decisionByThreadKey]);
 
+  const decisionOfThread = useCallback((thread: MailThread | null | undefined): ThreadDecision | null => (
+    thread ? decisionByThreadKey.get(threadEntryKey(thread)) || null : null
+  ), [decisionByThreadKey]);
+
   const focusedThread = useMemo(
     () => (focusedThreadId ? listNavigationThreads.find(thread => thread.id === focusedThreadId) || null : null),
     [focusedThreadId, listNavigationThreads],
@@ -380,13 +384,8 @@ export function useInboxSections({
     await executeBatchMailAction('markDone', threads.map(thread => thread.id));
   }, [batchInputFor, executeBatchMailAction, groups.clear?.expanded, sectionFor, toggleSectionGroup]);
 
-  /** `⇧H` on Later: remind every row at its suggested time as one undoable batch. */
-  const remindLaterGroup = useCallback(async () => {
-    const plan = planLaterBatch(batchInputFor('later'));
-    if (plan.length === 0) {
-      emitToast({ type: 'info', message: 'Nothing in Later to schedule.' });
-      return;
-    }
+  /** Snoozes several conversations as one undoable batch. */
+  const snoozeBatch = useCallback(async (plan: Array<{ thread: MailThread; at: Date }>) => {
     const batchId = crypto.randomUUID();
     const results = await Promise.all(plan.map(item => executeMailAction(
       'setReminder',
@@ -409,9 +408,21 @@ export function useInboxSections({
           emitToast({ type: 'error', message: 'Could not undo.' });
         });
       },
-      onRetry: () => { void remindLaterGroup(); },
+      onRetry: () => { void snoozeBatch(plan); },
     });
-  }, [batchInputFor, executeMailAction, undoMailActionBatch]);
+  }, [executeMailAction, undoMailActionBatch]);
+
+  const snoozeThreads = useCallback((threads: MailThread[], at: Date) => snoozeBatch(threads.map(thread => ({ thread, at }))), [snoozeBatch]);
+
+  /** `⇧H`: snooze every conversation that can wait until its suggested time. */
+  const remindLaterGroup = useCallback(async () => {
+    const plan = planLaterBatch(batchInputFor('later'));
+    if (plan.length === 0) {
+      emitToast({ type: 'info', message: 'Nothing here is suggested for later.' });
+      return;
+    }
+    await snoozeBatch(plan);
+  }, [batchInputFor, snoozeBatch]);
 
   /** `Review` on Unsubscribe: resolve each checked sender's method, then confirm in the sheet. */
   const reviewUnsubscribeGroup = useCallback(async () => {
@@ -544,6 +555,8 @@ export function useInboxSections({
     focusedCollapsedGroup,
     clearBatchThreads,
     sectionOfThread,
+    decisionOfThread,
+    snoozeThreads,
     toggleSectionGroup,
     setGroupRowChecked,
     runClearGroupAction,

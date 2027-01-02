@@ -465,6 +465,10 @@ export function useSettingsState() {
     document.documentElement.setAttribute('data-interface-style', settings.appearance.interfaceStyle);
   }, [settings.appearance.interfaceStyle]);
 
+  useEffect(() => {
+    document.documentElement.setAttribute('data-sidebar', settings.appearance.sidebarStyle === 'plain' ? 'plain' : 'tinted');
+  }, [settings.appearance.sidebarStyle]);
+
   // Apply layout density
   useEffect(() => {
     document.documentElement.setAttribute('data-density', settings.appearance.density);

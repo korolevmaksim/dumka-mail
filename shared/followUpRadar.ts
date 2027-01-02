@@ -8,6 +8,7 @@ import type {
   MessageID,
   ThreadID,
 } from './types';
+import { asksForResponse } from './inboxGroups';
 
 export interface FollowUpThreadInput {
   thread: MailThread;
@@ -21,6 +22,7 @@ export interface BuildFollowUpRadarItemInput extends FollowUpThreadInput {
   thresholdHours?: number;
   /** Maximum age in hours; outbound messages older than this are excluded. */
   maxAgeHours?: number;
+  requireAsk?: boolean;
 }
 
 export interface BuildFollowUpRadarResultInput {
@@ -31,6 +33,7 @@ export interface BuildFollowUpRadarResultInput {
   thresholdHours?: number;
   maxAgeHours?: number;
   maxItems?: number;
+  requireAsk?: boolean;
 }
 
 /** Default minimum wait before a sent thread is a follow-up candidate (2 days). */
@@ -75,6 +78,20 @@ const ASK_TERMS = [
   '?',
 ];
 const BULK_TERMS = ['newsletter', 'digest', 'notification', 'receipt', 'invoice'];
+
+const QUOTE_START = /(?:^|\n)\s*(?:>|On [^\n]{5,160}wrote:|-{2,}\s*(?:Original|Forwarded)|From:\s|--\s*$)|\sOn (?:Mon|Tue|Wed|Thu|Fri|Sat|Sun|\d)[^\n]{5,160}wrote:/i;
+const BROAD_ASK = /\b(?:let (?:me|us) know|following up|follow(?:ing)?[- ]up|checking in|circling back|any (?:update|news|chance|thoughts)|looking forward to (?:hearing|your)|awaiting|waiting (?:for|on)|get back to me|i(?:['’]d| would) (?:like|love|appreciate) (?:to know|if you|your)|please (?:advise|confirm|let|send|share|review|provide|approve|sign|get back))\b|(?:жду|ожидаю|напоминаю|подскаж|сообщи|напиши|ответь|proszę|czekam)/iu;
+const CLOSING_ONLY = /\b(?:let (?:me|us) know if (?:you (?:have|need|want) any(?:thing)?|there(?:['’]s| is) anything|i can)|feel free to|no need to (?:reply|respond)|don['’]t hesitate)\b[^.!?]*[.!?]?/giu;
+
+/** Whether the part of a sent message its author wrote expects an answer. */
+export function expectsReply(message: Pick<MailMessage, 'subject' | 'snippet' | 'bodyPlain'>): boolean {
+  const raw = (message.bodyPlain || message.snippet || '').slice(0, 2000)
+    .replace(/&#39;|&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+  const cut = raw.search(QUOTE_START);
+  const own = (cut >= 0 ? raw.slice(0, cut) : raw).replace(/(?:https?:\/\/|www\.)\S+/gi, ' ').replace(CLOSING_ONLY, ' ');
+  if (/[?？]/.test(own) || BROAD_ASK.test(own)) return true;
+  return own.split(/\n+/).some(line => asksForResponse(line));
+}
 
 function hasLabel(message: Pick<MailMessage, 'labelIds'>, label: string): boolean {
   return message.labelIds.some(item => item.toUpperCase() === label);
@@ -187,6 +204,7 @@ export function buildFollowUpRadarItem({
   state,
   thresholdHours = DEFAULT_THRESHOLD_HOURS,
   maxAgeHours = DEFAULT_MAX_AGE_HOURS,
+  requireAsk = false,
 }: BuildFollowUpRadarItemInput): FollowUpRadarItem | null {
   if (!thread.labelIds.some(label => label.toUpperCase() === 'SENT')) return null;
   const timeline = sortedMessages(messages).filter(isActiveMessage);
@@ -201,6 +219,7 @@ export function buildFollowUpRadarItem({
   const ageHours = Math.max(0, (now.getTime() - Date.parse(latest.receivedAt)) / 3_600_000);
   if (ageHours < ageWindow.thresholdHours) return null;
   if (ageHours > ageWindow.maxAgeHours) return null;
+  if (requireAsk && (!expectsReply(latest) || externalRecipients(latest, accountId).every(r => isNoReplyAddress(r.email)))) return null;
 
   const latestIndex = timeline.length - 1;
   const previousInbound = [...timeline.slice(0, latestIndex)]
@@ -233,6 +252,7 @@ export function buildFollowUpRadarResult({
   thresholdHours = DEFAULT_THRESHOLD_HOURS,
   maxAgeHours = DEFAULT_MAX_AGE_HOURS,
   maxItems = DEFAULT_MAX_ITEMS,
+  requireAsk = false,
 }: BuildFollowUpRadarResultInput): FollowUpRadarResult {
   const ageWindow = normalizeFollowUpAgeWindow(thresholdHours, maxAgeHours);
   const stateByKey = new Map(states.map(state => [
@@ -247,6 +267,7 @@ export function buildFollowUpRadarResult({
       now,
       thresholdHours: ageWindow.thresholdHours,
       maxAgeHours: ageWindow.maxAgeHours,
+      requireAsk,
       state: stateByKey.get(followUpStateKey(accountId, input.thread.id, sortedMessages(input.messages).filter(isActiveMessage).at(-1)?.id || '')),
     }))
     .filter((item): item is FollowUpRadarItem => Boolean(item))

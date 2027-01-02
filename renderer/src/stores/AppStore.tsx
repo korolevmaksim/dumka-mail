@@ -302,7 +302,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
     useTranslucentPanels: false,
     enablePreviewPane: true,
     fontScale: 1.0,
-    readerMaxWidth: 'standard'
+    readerMaxWidth: 'standard',
+    sidebarStyle: 'tinted',
+    inboxOrder: 'priority'
   },
   data: {
     autoBackupEnabled: false,
@@ -373,6 +375,8 @@ export function mergeSettings(parsed: any): AppSettings {
   if (!['classic', 'soft'].includes(merged.appearance.interfaceStyle)) {
     merged.appearance.interfaceStyle = 'classic';
   }
+  if (merged.appearance.sidebarStyle !== 'plain') merged.appearance.sidebarStyle = 'tinted';
+  if (merged.appearance.inboxOrder !== 'newest') merged.appearance.inboxOrder = 'priority';
   // Adopt Harbor only for the previous out-of-box swatch. Future selections of blue stay blue.
   if (parsedSchemaVersion < 23 && merged.appearance.accentColorHex === '#668FEA') {
     merged.appearance.accentColorHex = DEFAULT_SETTINGS.appearance.accentColorHex;

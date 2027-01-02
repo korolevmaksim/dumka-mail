@@ -8,6 +8,7 @@ import { escapeLayerCount } from './useEscapeLayer';
 import { nextMailboxView } from '../../../shared/mailboxNavigation';
 import { composeOrConnectAccount } from '../lib/composeOrConnect';
 import { emitToast } from '../lib/toastBus';
+import { getShellState, openShellPage, requestShell } from '../lib/shellState';
 import type { MailThread } from '../../../shared/types';
 
 interface KeyboardOptions {
@@ -41,7 +42,7 @@ function overlayOpen(): boolean {
 }
 
 /** Focus on a button or a select of these windows is not focus on the mailbox behind them. */
-const FLOATING_WINDOWS = '[data-ask-dumka-panel],.dm-compose';
+const FLOATING_WINDOWS = '[data-ask-dumka-panel],[data-side-panel-root],.dm-compose';
 
 export function useKeyboard(options: KeyboardOptions) {
   const store = useAppStore();
@@ -102,7 +103,8 @@ export function createKeyDownHandler(
       return;
     }
 
-    const outsideMail = currentStore.workspaceView === 'calendar' || currentStore.settingsOpen;
+    const shell = getShellState();
+    const outsideMail = currentStore.workspaceView === 'calendar' || currentStore.settingsOpen || Boolean(shell.page) || shell.readingOverlay;
     const inEditor = activeEl instanceof HTMLElement && activeEl.closest('.dm-compose,[data-reply-dock]');
     if (isMetaOrCtrl && e.key === 'Enter' && (overlayOpen() || (!inEditor && (outsideMail || isInputFocused)))) return;
 
@@ -149,6 +151,17 @@ export function createKeyDownHandler(
 
     // An open menu or popover owns the rest: the list must not move, and no
     // conversation may change, behind it.
+    if (!overlayOpen() && shell.page && !currentStore.settingsOpen && currentStore.workspaceView !== 'calendar') {
+      if (noModifiers && (e.code === 'Slash' || e.key === '/')) {
+        e.preventDefault();
+        openShellPage(null);
+        currentOptions.onSearchFocus();
+      } else if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key === '?' && deriveShortcuts(currentStore.settings.shortcuts).singleKey) {
+        e.preventDefault();
+        currentOptions.onOpenShortcutGuide();
+      }
+      return;
+    }
     if (overlayOpen() || outsideMail) return;
 
     // Command/Ctrl + A: Select All Threads
@@ -470,7 +483,7 @@ export function createKeyDownHandler(
         if (target) currentOptions.onOpenReminder(target);
         return;
       case 'summarize':
-        if (currentStore.openedThread) currentStore.runAIAction('summarize');
+        if (currentStore.openedThread && !requestShell({ type: 'summarize' })) currentStore.runAIAction('summarize');
         return;
       case 'compose':
         composeOrConnectAccount(currentStore);

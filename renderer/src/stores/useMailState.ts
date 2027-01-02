@@ -913,6 +913,7 @@ export function useMailState({
         maxAgeHours: maxAgeDays * 24,
         maxItems: inboxSettings.followUpMaxItems,
         sentThreadScanLimit: DEFAULT_FOLLOW_UP_SCAN_LIMIT,
+        requireAsk: true,
       };
       const results = await Promise.all(accountIds.map(accountId => (
         window.electronAPI.listFollowUpRadarItems(accountId, options)
@@ -985,6 +986,7 @@ export function useMailState({
   const waitingOptions = useMemo<WaitingMailboxOptions>(() => ({
     radarThreadKeys: new Set((followUpRadar?.items || []).map(item => waitingThreadKey(item.accountId, item.threadId))),
     maxAgeDays: inboxSettings.followUpMaxAgeDays,
+    trackedOnly: true,
   }), [followUpRadar, inboxSettings.followUpMaxAgeDays]);
   const waitingThreads = useMemo(() => {
     const now = new Date();

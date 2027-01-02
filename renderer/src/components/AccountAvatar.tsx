@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Account } from '../../../shared/types';
+import { initialsOf } from './ui/controls';
 
 /** Deterministic avatar color from an email/name string. */
 export function colorFromString(s: string): string {
@@ -9,43 +10,37 @@ export function colorFromString(s: string): string {
   return `hsl(${hue}, 52%, 52%)`;
 }
 
+/** Gravatar answers with a generated pattern when it has no photo; initials read better. */
+export function accountPhotoUrl(url: string | undefined | null): string | null {
+  if (!url) return null;
+  return url.replace(/([?&])d=identicon\b/, '$1d=404');
+}
+
+function accountInitials(acc: Account): string {
+  return initialsOf(acc.displayName?.trim() || acc.email);
+}
+
 export function AccountAvatar({ acc, showAvatars = true }: { acc: Account; showAvatars?: boolean }) {
   const [imgError, setImgError] = useState(false);
+  const photo = accountPhotoUrl(acc.avatarUrl);
 
-  if (showAvatars && acc.avatarUrl && !imgError) {
-    return (
-      <img
-        src={acc.avatarUrl}
-        alt={acc.email}
-        className="w-full h-full rounded-xl object-cover"
-        onError={() => setImgError(true)}
-      />
-    );
+  if (showAvatars && photo && !imgError) {
+    return <img src={photo} alt="" className="w-full h-full object-cover" onError={() => setImgError(true)} />;
   }
-
-  return <>{acc.email.substring(0, 2).toUpperCase()}</>;
+  return <>{accountInitials(acc)}</>;
 }
 
 export function SettingsAccountAvatar({ acc }: { acc: Account }) {
   const [imgError, setImgError] = useState(false);
+  const photo = accountPhotoUrl(acc.avatarUrl);
 
-  if (acc.avatarUrl && !imgError) {
-    return (
-      <img
-        src={acc.avatarUrl}
-        alt={acc.email}
-        className="w-6 h-6 rounded-full object-cover border border-[var(--border)]"
-        onError={() => setImgError(true)}
-      />
-    );
+  if (photo && !imgError) {
+    return <img src={photo} alt="" className="w-6 h-6 shrink-0 rounded-[7px] object-cover" onError={() => setImgError(true)} />;
   }
-
   return (
-    <div
-      className="w-6 h-6 rounded-full flex items-center justify-center text-[calc(11px*var(--font-scale))] font-bold text-white shrink-0"
-      style={{ backgroundColor: acc.colorHex }}
-    >
-      {acc.email.substring(0, 2).toUpperCase()}
+    <div aria-hidden="true" className="w-6 h-6 rounded-[7px] flex items-center justify-center text-[11px] font-semibold text-white shrink-0"
+      style={{ backgroundColor: acc.colorHex }}>
+      {accountInitials(acc)}
     </div>
   );
 }

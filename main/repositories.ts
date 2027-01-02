@@ -2336,6 +2336,17 @@ export const FollowUpRadarRepo = {
     const threads = rows.map(mapThreadRow);
     const states = this.listStates(accountId);
     const messagesByThread = MessagesRepo.listMetadataForThreads(accountId, threads.map(thread => thread.id));
+    const requireAsk = options.requireAsk === true;
+    if (requireAsk) {
+      // The opening of the latest sent message is enough to see whether it asks for something.
+      const body = db.prepare('SELECT substr(body_plain, 1, 2000) AS body FROM messages WHERE account_id = ? AND id = ?');
+      for (const messages of messagesByThread.values()) {
+        const latest = messages[messages.length - 1];
+        if (!latest) continue;
+        const row = body.get(accountId, latest.id) as { body: string | null } | undefined;
+        if (row?.body) messages[messages.length - 1] = { ...latest, bodyPlain: row.body };
+      }
+    }
 
     return buildFollowUpRadarResult({
       accountId,
@@ -2348,6 +2359,7 @@ export const FollowUpRadarRepo = {
       thresholdHours,
       maxAgeHours,
       maxItems,
+      requireAsk,
     });
   },
 

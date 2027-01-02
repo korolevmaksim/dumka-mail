@@ -44,14 +44,14 @@ export function MailSyncIndicator({ searching, onOpen, navigation }: {
 }) {
   const { status, waiting } = useMailSyncStatus(searching);
   return (
-    <div role="status" className="harbor-status">
+    <div role="status" className="shell-status">
       {navigation && <span title={navigation}>
         <LoaderCircle size={16} aria-hidden="true" className="motion-safe:animate-spin" />
         <span className="sr-only">{navigation}</span>
       </span>}
       {status && (
-        <button type="button" className="harbor-sync" data-warning={status.warning || undefined}
-          data-pending-sync={waiting || undefined} aria-haspopup="dialog" onClick={onOpen}
+        <button type="button" className="shell-sync" data-warning={status.warning || undefined}
+          data-pending-sync={waiting || undefined} onClick={onOpen}
           title={status.detail} aria-label={`${status.label}. ${status.detail}. Open activity`}>
           <status.icon size={16} aria-hidden="true" />
           <span>{status.label}</span>
