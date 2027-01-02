@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, SlidersHorizontal } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Check, ChevronDown, Search, SlidersHorizontal } from 'lucide-react';
+import { filterSearchableOptions } from '../../../../../shared/searchableOptions';
 import type { AIProviderPreference } from '../../../../../shared/types';
 import { ConfigurableAIProvider, getAIProviderConfig, isConfigurableAIProvider, resolveConfiguredProviderModel } from '../../../../../shared/aiProviders';
 import { isAIProviderPreference } from '../../../../../shared/aiProviderPreference';
 import { useAppStore } from '../../../stores/AppStore';
 import { useEscapeLayer } from '../../../hooks/useEscapeLayer';
-import { SearchableSelect } from '../../common/SearchableSelect';
+import { Button, Popover, usePopover } from '../../ui';
 import {
   resolveAssistantModelProvider,
   resolveAssistantModelSummary,
@@ -53,7 +54,7 @@ const THINKING_CONTROLS: Partial<Record<ConfigurableAIProvider, {
       { value: 'low', label: 'Low' },
       { value: 'medium', label: 'Medium' },
       { value: 'high', label: 'High' },
-      { value: 'xhigh', label: 'XHigh' },
+      { value: 'xhigh', label: 'Extra high' },
       { value: 'max', label: 'Max' },
     ],
   },
@@ -68,24 +69,44 @@ const THINKING_CONTROLS: Partial<Record<ConfigurableAIProvider, {
   },
 };
 
+/** The provider's model list, unfolded inside the popover so nothing is clipped. */
+function ModelPicker({ value, options, onChange }: { value: string; options: string[]; onChange: (model: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  useEscapeLayer(open, () => setOpen(false));
+  const all = !value || options.includes(value) ? options : [value, ...options];
+  const shown = filterSearchableOptions(all, query);
+  const pick = (model: string) => { onChange(model); setOpen(false); };
+  return (
+    <div className="ask-model-picker">
+      <button type="button" className="ui-input ask-model-value" aria-expanded={open} aria-label={`Model: ${value || 'none chosen'}`}
+        onClick={() => { setQuery(''); setOpen(!open); }}>
+        <span>{value || 'Choose a model'}</span><ChevronDown aria-hidden="true" />
+      </button>
+      {open && <>
+        <label className="ui-search">
+          <Search aria-hidden="true" />
+          <input autoFocus value={query} placeholder="Search models" aria-label="Search models" onChange={event => setQuery(event.target.value)}
+            onKeyDown={event => { if (event.key === 'Enter' && shown[0]) { event.preventDefault(); pick(shown[0]); } }} />
+        </label>
+        <div role="listbox" aria-label="Models" className="ask-model-list">
+          {shown.length === 0 && <p className="ui-meta">No models found</p>}
+          {shown.map(model => (
+            <button key={model} type="button" role="option" aria-selected={model === value} className="ui-menu-item" onClick={() => pick(model)}>
+              <span className="min-w-0 flex-1 truncate">{model}</span>{model === value && <Check aria-hidden="true" />}
+            </button>
+          ))}
+        </div>
+      </>}
+    </div>
+  );
+}
+
 /** Provider, model and thinking level of Ask Dumka, one line until it is opened. */
 export function ModelControls() {
   const store = useAppStore();
-  const [aiControlsOpen, setAiControlsOpen] = useState(false);
-  const aiControlsRef = useRef<HTMLDivElement>(null);
-  // A layer inside the panel: Esc closes it first.
-  useEscapeLayer(aiControlsOpen, () => setAiControlsOpen(false));
-
-  useEffect(() => {
-    if (!aiControlsOpen) return;
-    const handlePointerDown = (event: PointerEvent) => {
-      if (!aiControlsRef.current?.contains(event.target as Node)) {
-        setAiControlsOpen(false);
-      }
-    };
-    window.addEventListener('pointerdown', handlePointerDown);
-    return () => window.removeEventListener('pointerdown', handlePointerDown);
-  }, [aiControlsOpen]);
+  const popover = usePopover();
+  const aiControlsOpen = popover.open;
 
   const [modelList, setModelList] = useState<string[]>([]);
   const [loadingModels, setLoadingModels] = useState(false);
@@ -194,74 +215,44 @@ export function ModelControls() {
     return () => { active = false; };
   }, [aiControlsOpen, modelProvider, cachedModels, modelCatalogApiKey, modelCatalogBaseUrl, configuredModel]);
 
-  return (
-    <div ref={aiControlsRef} className="ask-model">
-      <button
-        type="button"
-        onClick={() => setAiControlsOpen(open => !open)}
-        title="Model controls"
-        aria-label={`Model controls: ${controlsSummary || 'AI disabled'}`}
-        aria-expanded={aiControlsOpen}
-        aria-haspopup="dialog"
-      >
-        <SlidersHorizontal aria-hidden="true" />
-        <span>{controlsSummary || 'AI disabled'}</span>
-        <ChevronDown aria-hidden="true" />
-      </button>
-      {aiControlsOpen && (
-          <div role="dialog" aria-label="Model controls" className="dm-overlay ask-model-menu">
-            <div className="flex flex-col gap-2 text-[calc(12px*var(--font-scale))]">
-              <label className="flex items-center justify-between gap-3">
-                <span className="shrink-0 text-[var(--text-secondary)]">Provider</span>
-                <select
-                  value={store.aiProvider}
-                  onChange={(e) => void updateProvider(e.target.value)}
-                  className="min-w-0 flex-1 bg-[var(--panel-bg)] border border-[var(--control-border)] rounded px-1.5 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
-                >
-                  <option value="automatic">Automatic</option>
-                  <option value="openAI">OpenAI</option>
-                  <option value="anthropic">Anthropic</option>
-                  <option value="gemini">Gemini</option>
-                  <option value="openRouter">OpenRouter</option>
-                  <option value="deepSeek">DeepSeek</option>
-                  <option value="openAICompatible">Local Compatible</option>
-                  <option value="disabled">Disabled</option>
-                </select>
-              </label>
-              {modelProvider && (
-                <div className="flex items-center justify-between gap-3">
-                  <span className="shrink-0 text-[var(--text-secondary)]">Model</span>
-                  {loadingModels ? (
-                    <span className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)] animate-pulse">Loading…</span>
-                  ) : (
-                    <SearchableSelect
-                      value={configuredModel || store.aiModel}
-                      options={modelList}
-                      onChange={(model) => void updateModel(model)}
-                      placeholder="Search models"
-                      emptyLabel="No models found"
-                      className="min-w-0 flex-1"
-                    />
-                  )}
-                </div>
-              )}
-              {thinkingControl && (
-                <label className="flex items-center justify-between gap-3">
-                  <span className="shrink-0 text-[var(--text-secondary)]">Thinking</span>
-                  <select
-                    value={thinkingValue}
-                    onChange={(e) => void updateThinkingLevel(e.target.value)}
-                    className="min-w-0 flex-1 bg-[var(--panel-bg)] border border-[var(--control-border)] rounded px-1.5 py-1 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
-                  >
-                    {thinkingControl.options.map(option => (
-                      <option key={option.value} value={option.value}>{option.label}</option>
-                    ))}
-                  </select>
-                </label>
-              )}
-            </div>
+  return <>
+    <Button variant="ghost" size="sm" icon={SlidersHorizontal} className="ask-model" aria-haspopup="dialog"
+      title={`Model controls: ${controlsSummary || 'AI disabled'}`}
+      aria-label={`Model controls: ${controlsSummary || 'AI disabled'}`} {...popover.triggerProps}>
+      <span className="truncate">{controlsSummary || 'AI disabled'}</span>
+    </Button>
+    {popover.anchor && (
+      <Popover anchor={popover.anchor} onClose={popover.close} label="Model controls" align="end" width={300} className="ask-model-menu">
+        <label className="ask-model-field">
+          <span className="ui-label">Provider</span>
+          <select data-autofocus className="ui-input" value={store.aiProvider} onChange={e => void updateProvider(e.target.value)}>
+            <option value="automatic">Automatic</option>
+            <option value="openAI">OpenAI</option>
+            <option value="anthropic">Anthropic</option>
+            <option value="gemini">Gemini</option>
+            <option value="openRouter">OpenRouter</option>
+            <option value="deepSeek">DeepSeek</option>
+            <option value="openAICompatible">Local compatible</option>
+            <option value="disabled">Disabled</option>
+          </select>
+        </label>
+        {modelProvider && (
+          <div className="ask-model-field">
+            <span className="ui-label">Model</span>
+            {loadingModels
+              ? <span className="ui-meta animate-pulse">Loading…</span>
+              : <ModelPicker value={configuredModel || store.aiModel} options={modelList} onChange={model => void updateModel(model)} />}
           </div>
-      )}
-    </div>
-  );
+        )}
+        {thinkingControl && (
+          <label className="ask-model-field">
+            <span className="ui-label">Thinking</span>
+            <select className="ui-input" value={thinkingValue} onChange={e => void updateThinkingLevel(e.target.value)}>
+              {thinkingControl.options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </select>
+          </label>
+        )}
+      </Popover>
+    )}
+  </>;
 }

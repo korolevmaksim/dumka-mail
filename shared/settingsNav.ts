@@ -1,9 +1,15 @@
+/**
+ * Every id Settings can be opened with. The ids of the older, separate tabs
+ * stay valid: each one opens the page that now holds its content and reveals
+ * that part of the page.
+ */
 export type SettingsTabId =
   | 'accounts'
   | 'profile'
   | 'general'
   | 'inbox'
   | 'classification'
+  | 'rules'
   | 'labels'
   | 'contacts'
   | 'calendar'
@@ -19,70 +25,89 @@ export type SettingsTabId =
   | 'data'
   | 'about';
 
-/**
- * Settings navigation (SPEC §8): `Accounts` (one page per account, built from
- * the account list), `App` with five pages, and a collapsed `Advanced` group
- * that keeps every older tab unchanged.
- */
-export type SettingsNavSection = 'App' | 'Advanced';
+export type SettingsPageId = 'general' | 'accounts' | 'inbox' | 'ai' | 'rules' | 'writing' | 'calendar' | 'data';
+
+export interface SettingsPageInfo {
+  id: SettingsPageId;
+  name: string;
+  /** The id that opens this page at its top. */
+  tab: SettingsTabId;
+}
+
+export const SETTINGS_PAGES: readonly SettingsPageInfo[] = [
+  { id: 'general', name: 'General', tab: 'general' },
+  { id: 'accounts', name: 'Accounts', tab: 'accounts' },
+  { id: 'inbox', name: 'Inbox & notifications', tab: 'inbox' },
+  { id: 'ai', name: 'AI assistant', tab: 'ai' },
+  { id: 'rules', name: 'Rules', tab: 'rules' },
+  { id: 'writing', name: 'Writing', tab: 'compose' },
+  { id: 'calendar', name: 'Calendar', tab: 'calendar' },
+  { id: 'data', name: 'Privacy & data', tab: 'privacy' },
+];
 
 export interface SettingsNavItem {
   id: SettingsTabId;
-  section: SettingsNavSection;
+  page: SettingsPageId;
   name: string;
+  /** Part of the page to reveal (`data-settings-anchor`); absent opens the page at its top. */
+  anchor?: string;
   keywords: string;
 }
 
 export const SETTINGS_NAV_ITEMS: SettingsNavItem[] = [
-  { id: 'appearance', section: 'App', name: 'Appearance', keywords: 'theme density spacing dark light font text size scale accent color style reading pane message width pictures avatars translucent' },
-  { id: 'shortcuts', section: 'App', name: 'Shortcuts', keywords: 'keyboard keymap keys single-key command palette archive later superhuman gmail apple mail vim j k' },
-  { id: 'ai', section: 'App', name: 'AI model', keywords: 'ai openai anthropic gemini model provider api key add a model embeddings' },
-  { id: 'privacy', section: 'App', name: 'Privacy and data', keywords: 'privacy pictures images keychain remote search logs cache disconnect' },
-  { id: 'about', section: 'App', name: 'About', keywords: 'version app updates update speed offline' },
-  { id: 'accounts', section: 'Advanced', name: 'Connected accounts', keywords: 'gmail connect onboard contacts credentials' },
-  { id: 'profile', section: 'Advanced', name: 'Profile', keywords: 'name role company timezone' },
-  { id: 'inbox', section: 'Advanced', name: 'Inbox', keywords: 'split purchases linkedin automation follow-up reminders' },
-  { id: 'classification', section: 'Advanced', name: 'Classification', keywords: 'rules categories' },
-  { id: 'labels', section: 'Advanced', name: 'Labels', keywords: 'gmail labels' },
-  { id: 'compose', section: 'Advanced', name: 'Compose', keywords: 'drafts send signature undo font send later scheduled late hold' },
-  { id: 'contacts', section: 'Advanced', name: 'Contacts', keywords: 'people groups' },
-  { id: 'calendar', section: 'Advanced', name: 'Calendar', keywords: 'agenda events availability' },
-  { id: 'mcp', section: 'Advanced', name: 'MCP and search', keywords: 'mcp tools search tavily brave perplexity' },
-  { id: 'general', section: 'Advanced', name: 'General', keywords: 'startup language open at login launch background unread badge dock icon count' },
-  { id: 'snippets', section: 'Advanced', name: 'Snippets', keywords: 'templates' },
-  { id: 'notifications', section: 'Advanced', name: 'Notifications', keywords: 'alerts quiet hours sound' },
-  { id: 'logging', section: 'Advanced', name: 'Logging', keywords: 'diagnostics logs' },
-  { id: 'data', section: 'Advanced', name: 'Data and backup', keywords: 'backup restore export' },
+  { id: 'general', page: 'general', name: 'General', keywords: 'startup behavior behaviour open at login launch background unread badge dock icon count' },
+  { id: 'appearance', page: 'general', name: 'Appearance', anchor: 'appearance', keywords: 'theme density spacing dark light font text size scale accent color style reading pane message width pictures avatars sidebar' },
+  { id: 'shortcuts', page: 'general', name: 'Keyboard shortcuts', anchor: 'shortcuts', keywords: 'keyboard keymap keys single-key command palette archive snooze later superhuman gmail apple mail vim j k' },
+  { id: 'accounts', page: 'accounts', name: 'Accounts', keywords: 'gmail connect onboard credentials add account reconnect disconnect' },
+  { id: 'profile', page: 'accounts', name: 'Profile', anchor: 'profile', keywords: 'name role company' },
+  { id: 'contacts', page: 'accounts', name: 'Contacts', anchor: 'contacts', keywords: 'people groups address book' },
+  { id: 'inbox', page: 'inbox', name: 'Inbox', keywords: 'order priority newest follow-up follow ups waiting mark read archive' },
+  { id: 'notifications', page: 'inbox', name: 'Notifications', anchor: 'notifications', keywords: 'alerts quiet hours sound' },
+  { id: 'labels', page: 'inbox', name: 'Labels', anchor: 'labels', keywords: 'gmail labels folders tags' },
+  { id: 'ai', page: 'ai', name: 'AI assistant', keywords: 'ai openai anthropic gemini model provider api key add a model embeddings' },
+  { id: 'mcp', page: 'ai', name: 'Tools, MCP and web search', anchor: 'mcp', keywords: 'mcp tools search tavily brave perplexity' },
+  { id: 'rules', page: 'rules', name: 'Rules', keywords: 'sender rules automation filters archive on arrival' },
+  { id: 'classification', page: 'rules', name: 'Legacy categories', anchor: 'legacy-categories', keywords: 'classification rules categories tabs splits' },
+  { id: 'compose', page: 'writing', name: 'Writing', keywords: 'compose drafts send signature undo font send later scheduled late hold' },
+  { id: 'snippets', page: 'writing', name: 'Snippets', anchor: 'snippets', keywords: 'templates canned responses' },
+  { id: 'calendar', page: 'calendar', name: 'Calendar', keywords: 'agenda events availability meetings' },
+  { id: 'privacy', page: 'data', name: 'Privacy', keywords: 'privacy pictures images keychain remote search logs cache disconnect' },
+  { id: 'data', page: 'data', name: 'Backup and export', anchor: 'data', keywords: 'backup restore export storage mbox' },
+  { id: 'about', page: 'data', name: 'About', anchor: 'about', keywords: 'version app updates update speed offline' },
+  { id: 'logging', page: 'data', name: 'Diagnostics', anchor: 'logging', keywords: 'diagnostics logs logging troubleshooting' },
 ];
 
-export const SETTINGS_SECTION_ORDER: readonly SettingsNavSection[] = ['App', 'Advanced'];
-
 /** What an account page holds, so settings search can land on it. */
-export const ACCOUNT_PAGE_KEYWORDS = 'account signature after sending reply archive notifications agent sender rules model mail text calendar reconnect disconnect';
+export const ACCOUNT_PAGE_KEYWORDS = 'account signature after sending reply archive notifications agent sender rules model mail text ai access calendar contacts reconnect disconnect';
 
-function matches(needle: string, ...haystacks: string[]): boolean {
-  return haystacks.some(value => value.toLowerCase().includes(needle));
+export function settingsNavItem(tab: SettingsTabId): SettingsNavItem {
+  return SETTINGS_NAV_ITEMS.find(item => item.id === tab) ?? SETTINGS_NAV_ITEMS[0];
+}
+
+export function settingsPageForTab(tab: SettingsTabId): SettingsPageId {
+  return settingsNavItem(tab).page;
+}
+
+export function settingsPageInfo(page: SettingsPageId): SettingsPageInfo {
+  return SETTINGS_PAGES.find(item => item.id === page) ?? SETTINGS_PAGES[0];
+}
+
+/** Lowercased words of a query; every one of them has to match. */
+export function settingsQueryWords(query: string): string[] {
+  return query.toLowerCase().split(/\s+/).filter(word => word && word !== '&');
+}
+
+export function matchesSettingsQuery(query: string, ...haystacks: string[]): boolean {
+  const text = haystacks.join(' ').toLowerCase();
+  return settingsQueryWords(query).every(word => text.includes(word));
 }
 
 export function filterSettingsNavItems(query: string, items: SettingsNavItem[] = SETTINGS_NAV_ITEMS): SettingsNavItem[] {
-  const needle = query.trim().toLowerCase();
-  if (!needle) return items;
-  return items.filter(item => matches(needle, item.name, item.section, item.keywords));
+  if (settingsQueryWords(query).length === 0) return items;
+  return items.filter(item => matchesSettingsQuery(query, item.name, settingsPageInfo(item.page).name, item.keywords));
 }
 
-export function groupSettingsNavItems(items: SettingsNavItem[]): Array<{ section: SettingsNavSection; items: SettingsNavItem[] }> {
-  return SETTINGS_SECTION_ORDER
-    .map(section => ({ section, items: items.filter(item => item.section === section) }))
-    .filter(group => group.items.length > 0);
-}
-
-/** An account row stays visible in search when the query names the account or anything on its page. */
+/** An account stays visible in search when the query names the account or anything on its page. */
 export function accountMatchesSettingsQuery(query: string, accountEmail: string, displayName = ''): boolean {
-  const needle = query.trim().toLowerCase();
-  if (!needle) return true;
-  return matches(needle, accountEmail, displayName, 'accounts', ACCOUNT_PAGE_KEYWORDS);
-}
-
-export function settingsSectionForTab(tab: SettingsTabId): SettingsNavSection {
-  return SETTINGS_NAV_ITEMS.find(item => item.id === tab)?.section ?? 'Advanced';
+  return matchesSettingsQuery(query, accountEmail, displayName, 'accounts', ACCOUNT_PAGE_KEYWORDS);
 }

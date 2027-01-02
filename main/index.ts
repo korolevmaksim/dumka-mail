@@ -676,19 +676,6 @@ function restoreWindowState(): RestoredWindowState {
 function createWindow() {
   const iconPath = path.join(__dirname, '../../assets/icon.png');
 
-  // Read the persisted appearance preference to decide on native macOS vibrancy.
-  // (The CSS .panel-surface path toggles instantly; native vibrancy needs a relaunch.)
-  let translucent = false;
-  try {
-    const raw = SettingsRepo.get('appSettings');
-    if (raw) translucent = !!JSON.parse(raw)?.appearance?.useTranslucentPanels;
-  } catch { /* fall back to opaque */ }
-
-  const vibrancyOptions =
-    process.platform === 'darwin' && translucent
-      ? { vibrancy: 'under-window' as const, visualEffectState: 'active' as const }
-      : {};
-
   const restoredWindowState = restoreWindowState();
 
   mainWindow = new BrowserWindow({
@@ -701,7 +688,6 @@ function createWindow() {
     title: 'Dumka Mail',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
-    ...vibrancyOptions,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -1369,7 +1355,9 @@ registerSecureHandler('db:listSenderRuleHandled', (_, accountId: unknown) => {
 });
 registerSecureHandler('db:markSenderRuleHandledReviewed', (_, accountId: unknown) => {
   const id = requireAccountArg(accountId);
-  return id ? SenderRulesRepo.markHandledReviewed(id) : 0;
+  const reviewed = id ? SenderRulesRepo.markHandledReviewed(id) : 0;
+  if (id && reviewed > 0) SenderRulesService.announceChange(id);
+  return reviewed;
 });
 
 registerSecureHandler('db:saveThreads', (_, threads) => saveThreadsToDatabase(threads));
@@ -1392,7 +1380,7 @@ registerSecureHandler('api:getPendingOpenThread', () => {
   return pending;
 });
 
-registerSecureHandler('api:listFollowUpRadarItems', (_, accountId: string, options?: FollowUpRadarListOptions) => FollowUpRadarRepo.listItems(accountId, options));
+registerSecureHandler('api:listFollowUpRadarItems', (_, accountId: string, options?: FollowUpRadarListOptions) => databaseWorkerClient.followUpRadar(accountId, options));
 registerSecureHandler('api:dismissFollowUpRadarItem', (_, accountId: string, threadId: string, sentMessageId: string) => FollowUpRadarRepo.dismiss(accountId, threadId, sentMessageId));
 registerSecureHandler('api:snoozeFollowUpRadarItem', (_, accountId: string, threadId: string, sentMessageId: string, snoozedUntil: string) => FollowUpRadarRepo.snooze(accountId, threadId, sentMessageId, snoozedUntil));
 

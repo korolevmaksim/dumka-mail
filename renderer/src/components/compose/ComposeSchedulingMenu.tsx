@@ -1,6 +1,8 @@
-import { CalendarPlus, Link2 } from 'lucide-react';
+import { CalendarClock, Link2, Video } from 'lucide-react';
 import { SendLaterMenu } from './SendLaterMenu';
+import { ComposeMenuItem } from './ComposeMenuItem';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
+import { MenuLabel, MenuSeparator } from '../ui';
 
 interface ComposeSchedulingMenuProps {
   showSendLater?: boolean;
@@ -14,56 +16,17 @@ interface ComposeSchedulingMenuProps {
 }
 
 export function ComposeSchedulingMenu({
-  showSendLater = true,
-  onScheduleSend,
-  onInsertGoogleMeet,
-  onInsertAvailability,
-  onInsertCalendly,
-  onInsertCalCom,
-  onClose,
+  showSendLater = true, onScheduleSend, onInsertGoogleMeet, onInsertAvailability, onInsertCalendly, onInsertCalCom, onClose,
 }: ComposeSchedulingMenuProps) {
   useEscapeLayer(true, onClose);
   return (
-    <div className="dm-overlay compose-menu p-1.5" role="group" aria-label="Scheduling links">
-      {showSendLater && <SendLaterMenu onSchedule={onScheduleSend} onClose={onClose} floating={false} />}
-      <h3 className={showSendLater ? 'border-t border-[var(--border)]' : undefined}>Meeting and availability</h3>
-      <button
-        type="button"
-        onClick={onInsertGoogleMeet}
-        className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] hover:bg-[var(--hover-row)]"
-      >
-        <CalendarPlus className="h-3.5 w-3.5" />
-        <span>
-          Create Google Meet link
-          <span className="block text-[var(--text-secondary)] text-[calc(12px*var(--font-scale))]">
-            Adds a calendar event without sending invites
-          </span>
-        </span>
-      </button>
-      <button
-        type="button"
-        onClick={onInsertAvailability}
-        className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] hover:bg-[var(--hover-row)]"
-      >
-        <CalendarPlus className="h-3.5 w-3.5" />
-        Propose available times
-      </button>
-      <button
-        type="button"
-        onClick={onInsertCalendly}
-        className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] hover:bg-[var(--hover-row)]"
-      >
-        <Link2 className="h-3.5 w-3.5" />
-        Insert Calendly link
-      </button>
-      <button
-        type="button"
-        onClick={onInsertCalCom}
-        className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] hover:bg-[var(--hover-row)]"
-      >
-        <Link2 className="h-3.5 w-3.5" />
-        Insert Cal.com link
-      </button>
+    <div className="compose-menu" role="group" aria-label="Scheduling links">
+      {showSendLater && <><SendLaterMenu onSchedule={onScheduleSend} onClose={onClose} floating={false} /><MenuSeparator /></>}
+      <MenuLabel>Meeting and availability</MenuLabel>
+      <ComposeMenuItem icon={CalendarClock} onSelect={onInsertAvailability}>Insert available times</ComposeMenuItem>
+      <ComposeMenuItem icon={Video} detail="Adds a calendar event without sending invites" onSelect={onInsertGoogleMeet}>Create Google Meet link</ComposeMenuItem>
+      <ComposeMenuItem icon={Link2} onSelect={onInsertCalendly}>Insert Calendly link</ComposeMenuItem>
+      <ComposeMenuItem icon={Link2} onSelect={onInsertCalCom}>Insert Cal.com link</ComposeMenuItem>
     </div>
   );
 }

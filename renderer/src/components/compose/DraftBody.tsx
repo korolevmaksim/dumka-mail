@@ -1,5 +1,5 @@
-import { useState, type RefObject } from 'react';
-import { FileText, Image, MoreHorizontal, X } from 'lucide-react';
+import { useState, type ReactNode, type RefObject } from 'react';
+import { Ellipsis, Image, Paperclip, X } from 'lucide-react';
 import type { Draft } from '../../../../shared/types';
 import { useAppStore } from '../../stores/AppStore';
 import { canUseComposeAI, sameDraft } from './composeAI';
@@ -18,9 +18,11 @@ export function editorIdentity(draft: Draft, seed: number) {
 interface DraftBodyProps extends DraftEditorProps {
   inline?: boolean;
   onImageFile?: (file: File) => Promise<string | null>;
+  /** Shown beside the quoted-text toggle. */
+  aside?: ReactNode;
 }
 
-export function DraftBody({ draft, editorRef, inline, onImageFile }: DraftBodyProps) {
+export function DraftBody({ draft, editorRef, inline, onImageFile, aside }: DraftBodyProps) {
   const store = useAppStore();
   const { settings, getActiveDraft } = store;
   const live = getActiveDraft();
@@ -38,9 +40,7 @@ export function DraftBody({ draft, editorRef, inline, onImageFile }: DraftBodyPr
         draftId={editorIdentity(draft, store.draftBodySeed)}
         bodyPlain={current.bodyPlain}
         bodyHtml={current.bodyHtml}
-        placeholder={inline ? 'Write your reply' : aiEnabled
-          ? 'Write your email. Use the toolbar, paste an image, or ask AI to draft.'
-          : 'Write your email. Use the toolbar or paste an image.'}
+        placeholder={inline ? 'Write your reply…' : aiEnabled ? 'Write something, or ask AI to draft…' : 'Write something…'}
         spellCheck={settings.compose.spellCheck}
         fontSize={settings.compose.defaultFontSize}
         smartCompose={{
@@ -68,27 +68,30 @@ export function DraftBody({ draft, editorRef, inline, onImageFile }: DraftBodyPr
         onDropFiles={store.addDroppedFilesToDraft}
       />
       <DraftPlaceholderWarning bodyPlain={body.plain} bodyHtml={body.html} />
-      {hasQuote && (
+      {(hasQuote || aside) && (
         <div className="compose-quote">
-          <button type="button" className="compose-tool" aria-expanded={quoted}
-            title={quoted ? 'Hide quoted text' : 'Show quoted text'}
-            aria-label={quoted ? 'Hide quoted text' : 'Show quoted text'}
-            onClick={() => setQuoted(value => !value)}>
-            <MoreHorizontal size={16} />
-          </button>
+          {hasQuote && (
+            <button type="button" className="compose-quote-toggle" aria-expanded={quoted}
+              title={quoted ? 'Hide quoted text' : 'Show quoted text'}
+              aria-label={quoted ? 'Hide quoted text' : 'Show quoted text'}
+              onClick={() => setQuoted(value => !value)}>
+              <Ellipsis aria-hidden="true" />
+            </button>
+          )}
+          {aside}
         </div>
       )}
       {draft.attachments.length > 0 && (
         <div className="compose-attachments">
           {draft.attachments.map(file => (
-            <div key={file.id} title={file.filename}>
-              {file.isInline ? <Image size={15} /> : <FileText size={15} />}
+            <span key={file.id} className="compose-pill" data-file="" title={file.filename}>
+              {file.isInline ? <Image aria-hidden="true" /> : <Paperclip aria-hidden="true" />}
               <span className="truncate">{file.isInline ? 'Inline: ' : ''}{file.filename}</span>
               <button type="button" title={`Remove ${file.filename}`} aria-label={`Remove ${file.filename}`}
                 onClick={() => store.removeAttachmentFromDraft(file.id)}>
-                <X size={14} />
+                <X aria-hidden="true" />
               </button>
-            </div>
+            </span>
           ))}
         </div>
       )}

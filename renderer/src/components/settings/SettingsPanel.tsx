@@ -1,214 +1,251 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { ArrowLeft, AtSign, CalendarDays, ChevronRight, Inbox, PenLine, Search, Settings2, Shield, Sparkles, Workflow, X, type LucideIcon } from 'lucide-react';
 import { consumeRequestedSettingsTarget, subscribeSettingsTargetRequests, type SettingsTarget } from '../../lib/settingsNavigation';
-import { useEffect, useId, useMemo, useState } from 'react';
-import { ChevronRight, Plus } from 'lucide-react';
 import { useAppStore } from '../../stores/AppStore';
-import { SettingsAccountAvatar } from '../AccountAvatar';
-import { MCPAndSearchSettingsPanel } from './MCPAndSearchSettingsPanel';
+import { SETTINGS_PAGES, accountMatchesSettingsQuery, settingsNavItem, settingsPageInfo, type SettingsPageId } from '../../../../shared/settingsNav';
+import { searchSettings } from '../../../../shared/settingsSearch';
+import { EmptyState, IconButton } from '../ui';
+import { AccountMark, accountKey, connectedAccounts } from './accountActions';
 import { AccountSettingsPage } from './AccountSettingsPage';
-import { AccountsTab, ProfileTab, GeneralTab, InboxTab, ComposeTab, ShortcutsTab, SnippetsTab, NotificationsTab, PrivacyTab } from './tabs/BasicSettingsTabs';
-import { AboutTab } from './tabs/AboutTab';
-import { AppearanceSettingsTab } from './tabs/AppearanceSettingsTab';
-import { ClassificationSettingsTab } from './tabs/ClassificationSettingsTab';
-import { AIModelTab } from './tabs/AIModelTab';
-import { ContactsTab } from './tabs/ContactsSettingsTab';
-import { CalendarSettingsTab, LabelsTab } from './tabs/WorkspaceSettingsTabs';
-import { DataBackupTab } from './tabs/DataBackupTab';
-import { LoggingSettingsTab } from './LoggingSettingsTab';
-import { normalizeAccountId } from '../../../../shared/accountSettings';
-import {
-  accountMatchesSettingsQuery,
-  filterSettingsNavItems,
-  groupSettingsNavItems,
-  settingsSectionForTab,
-  type SettingsTabId,
-} from '../../../../shared/settingsNav';
-import type { Account } from '../../../../shared/types';
-import './settingsHarbor.css';
+import { SettingsNavigationContext, type SettingsNavigation, type SettingsReveal } from './settingsContext';
+import { SystemLogViewer } from './SystemLogViewer';
+import { AccountsPage } from './tabs/AccountProfileTabs';
+import { AIPage } from './tabs/AIModelTab';
+import { CalendarPage } from './tabs/CalendarSettingsPage';
+import { WritingPage } from './tabs/ComposeSettingsTab';
+import { GeneralPage } from './tabs/GeneralSettingsTabs';
+import { InboxPage } from './tabs/InboxSettingsPage';
+import { PrivacyDataPage } from './tabs/PrivacyDataPage';
+import { RulesPage } from './tabs/RulesSettingsPage';
+import { SettingsCard } from './tabs/SettingsPageParts';
+import { useSettingsFocus } from './useSettingsFocus';
+import './settings.css';
 
-const SECTION_LABEL_CLASS = 'dm-settings-nav-section px-2 pb-1 pt-2 text-[calc(12px*var(--font-scale))] font-semibold text-[var(--text-tertiary)]';
+const ICONS: Record<SettingsPageId, LucideIcon> = {
+  general: Settings2, accounts: AtSign, inbox: Inbox, ai: Sparkles, rules: Workflow, writing: PenLine, calendar: CalendarDays, data: Shield,
+};
 
-function navRowClass(active: boolean): string {
-  return `dm-settings-nav-row w-full flex items-center gap-2 px-2.5 rounded-[var(--row-radius)] transition-colors text-[calc(13px*var(--font-scale))] text-left cursor-pointer h-[var(--settings-sidebar-row-h)] min-h-[30px] ${
-    active
-      ? 'bg-[var(--accent-surface)] text-[var(--accent-solid)] font-semibold'
-      : 'font-medium text-[var(--text-secondary)] hover:bg-[var(--hover-row)] hover:text-[var(--text-primary)]'
-  }`;
-}
+type View = { page: SettingsPageId; accountId?: string; logs?: boolean };
 
-function TabContent({ tab }: { tab: SettingsTabId }) {
-  switch (tab) {
-    case 'accounts': return <AccountsTab />;
-    case 'profile': return <ProfileTab />;
-    case 'general': return <GeneralTab />;
-    case 'inbox': return <InboxTab />;
-    case 'classification': return <ClassificationSettingsTab />;
-    case 'labels': return <LabelsTab />;
-    case 'contacts': return <ContactsTab />;
-    case 'calendar': return <CalendarSettingsTab />;
-    case 'compose': return <ComposeTab />;
-    case 'shortcuts': return <ShortcutsTab />;
-    case 'snippets': return <SnippetsTab />;
-    case 'notifications': return <NotificationsTab />;
-    case 'ai': return <AIModelTab />;
-    case 'mcp': return <MCPAndSearchSettingsPanel />;
-    case 'privacy': return <PrivacyTab />;
-    case 'appearance': return <AppearanceSettingsTab />;
-    case 'logging': return <LoggingSettingsTab />;
-    case 'data': return <DataBackupTab />;
-    case 'about': return <AboutTab />;
+function PageContent({ page }: { page: SettingsPageId }) {
+  switch (page) {
+    case 'general': return <GeneralPage />;
+    case 'accounts': return <AccountsPage />;
+    case 'inbox': return <InboxPage />;
+    case 'ai': return <AIPage />;
+    case 'rules': return <RulesPage />;
+    case 'writing': return <WritingPage />;
+    case 'calendar': return <CalendarPage />;
+    case 'data': return <PrivacyDataPage />;
+    default: { const never: never = page; return never; }
   }
 }
 
-/** Where Settings opens: the active account's page, else the first account, else the account list. */
-function fallbackTarget(accounts: Account[], activeAccount: Account | null): SettingsTarget {
-  const active = activeAccount && activeAccount.id !== 'unified' ? activeAccount : null;
-  const account = active || accounts[0];
-  return account ? { kind: 'account', accountId: normalizeAccountId(account.email) } : { kind: 'tab', tab: 'accounts' };
+let revealCount = 0;
+const revealOf = (target: string | undefined): SettingsReveal | null => (target ? { target, nonce: ++revealCount } : null);
+
+function resolve(target: SettingsTarget | null): { view: View; reveal: SettingsReveal | null } {
+  if (!target) return { view: { page: 'general' }, reveal: null };
+  if (target.kind === 'account') return { view: { page: 'accounts', accountId: target.accountId }, reveal: null };
+  const item = settingsNavItem(target.tab);
+  return { view: { page: item.page }, reveal: revealOf(item.anchor) };
+}
+
+function findTarget(root: HTMLElement, target: string): HTMLElement | null {
+  const escaped = CSS.escape(target);
+  // The last match wins: a part shown twice is looked for in Advanced, where it always is.
+  const matches = root.querySelectorAll<HTMLElement>(`[data-settings-anchor="${escaped}"], [data-setting-row="${escaped}"]`);
+  return matches[matches.length - 1] ?? null;
 }
 
 export function SettingsPanel() {
   const store = useAppStore();
-  const [requested, setRequested] = useState<SettingsTarget | null>(() => consumeRequestedSettingsTarget());
-  const [settingsQuery, setSettingsQuery] = useState('');
-  const [advancedOpen, setAdvancedOpen] = useState(() => requested?.kind === 'tab' && settingsSectionForTab(requested.tab) === 'Advanced');
-  const advancedListId = useId();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const [state, setState] = useState(() => resolve(consumeRequestedSettingsTarget()));
+  const [query, setQuery] = useState('');
+  useSettingsFocus(rootRef);
 
-  useEffect(() => subscribeSettingsTargetRequests(target => {
-    consumeRequestedSettingsTarget();
-    setRequested(target);
-    if (target.kind === 'tab' && settingsSectionForTab(target.tab) === 'Advanced') setAdvancedOpen(true);
-  }), []);
+  useEffect(() => {
+    const take = (target: SettingsTarget) => {
+      consumeRequestedSettingsTarget();
+      setQuery('');
+      setState(resolve(target));
+    };
+    const missed = consumeRequestedSettingsTarget();
+    if (missed) take(missed);
+    return subscribeSettingsTargetRequests(take);
+  }, []);
 
-  const accounts = store.accounts.filter(account => account.id !== 'unified');
-  // A requested account that is gone (e.g. just disconnected) falls back.
-  const selection: SettingsTarget = requested && (requested.kind === 'tab'
-    || accounts.some(account => normalizeAccountId(account.email) === requested.accountId))
-    ? requested
-    : fallbackTarget(accounts, store.activeAccount);
-  const selectedAccount = selection.kind === 'account'
-    ? accounts.find(account => normalizeAccountId(account.email) === selection.accountId) ?? null
-    : null;
+  const go = useCallback((view: View, target?: string) => {
+    setQuery('');
+    setState({ view, reveal: revealOf(target) });
+  }, []);
+  const navigation = useMemo<SettingsNavigation>(() => ({
+    reveal: state.reveal,
+    openPage: (page, target) => go({ page }, target),
+    openAccount: accountId => go({ page: 'accounts', accountId }),
+    openLogs: () => go({ page: 'data', logs: true }),
+  }), [go, state.reveal]);
 
-  const searching = settingsQuery.trim().length > 0;
-  const groupedTabs = useMemo(() => groupSettingsNavItems(filterSettingsNavItems(settingsQuery)), [settingsQuery]);
-  const visibleAccounts = accounts.filter(account => accountMatchesSettingsQuery(settingsQuery, account.email, account.displayName));
-  const nothingFound = searching && groupedTabs.length === 0 && visibleAccounts.length === 0;
+  const accounts = connectedAccounts(store.accounts);
+  const account = state.view.accountId ? accounts.find(item => accountKey(item) === state.view.accountId) : undefined;
+  const { page, logs } = state.view;
+  const searching = query.trim().length > 0;
+  const results = useMemo(() => searchSettings(query), [query]);
+  const foundAccounts = searching ? accounts.filter(item => accountMatchesSettingsQuery(query, item.email, item.displayName)) : [];
 
-  const select = (target: SettingsTarget) => setRequested(target);
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return;
+    body.scrollTop = 0;
+    const reveal = state.reveal;
+    if (!reveal) return;
+    let frame = 0;
+    let tries = 0;
+    let marked: HTMLElement | null = null;
+    let timer = 0;
+    // Collapsed parts open in an effect of their own, so look again for a moment.
+    const look = () => {
+      const element = findTarget(body, reveal.target);
+      if (!element) {
+        if (++tries < 20) frame = window.setTimeout(look, 25);
+        return;
+      }
+      element.scrollIntoView({ block: element.hasAttribute('data-setting-row') ? 'center' : 'start' });
+      marked = element;
+      element.setAttribute('data-settings-revealed', '');
+      timer = window.setTimeout(() => element.removeAttribute('data-settings-revealed'), 1600);
+    };
+    frame = window.setTimeout(look, 0);
+    return () => {
+      window.clearTimeout(frame);
+      window.clearTimeout(timer);
+      marked?.removeAttribute('data-settings-revealed');
+    };
+  }, [state]);
+
+  /** After a jump from search or a sub-page the pressed control is gone; keep focus in the window. */
+  const keepFocus = () => window.setTimeout(() => {
+    if (!rootRef.current?.contains(document.activeElement) || document.activeElement === searchRef.current) {
+      rootRef.current?.focus({ preventScroll: true });
+    }
+  }, 0);
+  const open = (view: View, target?: string) => { go(view, target); keepFocus(); };
+
+  const onSearchKey = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Enter') {
+      if (results[0]) open({ page: results[0].page }, results[0].target);
+      else if (foundAccounts[0]) open({ page: 'accounts', accountId: accountKey(foundAccounts[0]) });
+    } else if (event.key === 'ArrowDown' && searching) {
+      event.preventDefault();
+      bodyRef.current?.querySelector<HTMLElement>('.st-result')?.focus();
+    }
+  };
+  const onResultsKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('.st-result'));
+    const index = items.findIndex(item => item === document.activeElement);
+    event.preventDefault();
+    if (event.key === 'ArrowUp' && index <= 0) searchRef.current?.focus();
+    else items[Math.min(items.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1))]?.focus();
+  };
+
+  const counts = new Map<SettingsPageId, number>();
+  for (const result of results) counts.set(result.page, (counts.get(result.page) ?? 0) + 1);
+  if (foundAccounts.length) counts.set('accounts', (counts.get('accounts') ?? 0) + foundAccounts.length);
+  const navPages = searching ? SETTINGS_PAGES.filter(item => counts.has(item.id)) : SETTINGS_PAGES;
+
+  const back = searching ? null : account ? () => open({ page: 'accounts' }) : logs ? () => open({ page: 'data' }, 'logs') : null;
+  const title = searching ? 'Results' : account ? account.email : logs ? 'Logs' : settingsPageInfo(page).name;
+  const nothing = searching && results.length === 0 && foundAccounts.length === 0;
 
   return (
-    <div className="dm-settings flex-1 flex bg-[var(--panel-bg)] select-none h-full overflow-hidden">
-      <nav aria-label="Settings" className="dm-settings-sidebar w-[220px] shrink-0 border-r border-[var(--border)] bg-[var(--rail-bg)] p-3 flex flex-col gap-1 overflow-y-auto">
-        <h2 className="px-2 mb-1 text-[calc(15px*var(--font-scale))] font-bold tracking-[-0.01em] text-[var(--text-primary)]">Settings</h2>
-        <input
-          type="search"
-          value={settingsQuery}
-          onChange={event => setSettingsQuery(event.target.value)}
-          placeholder="Search settings"
-          aria-label="Search settings"
-          className="mb-2 w-full rounded-[var(--control-radius)] border border-[var(--control-border)] bg-[var(--panel-bg)] px-2.5 py-1.5 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-solid)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)] focus-visible:outline-offset-1"
-        />
-
-        {nothingFound && (
-          <p className="px-2 text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">No matching settings.</p>
-        )}
-
-        {(!searching || visibleAccounts.length > 0) && (
-          <div className="mb-2" role="group" aria-labelledby="settings-nav-accounts">
-            <div id="settings-nav-accounts" className={SECTION_LABEL_CLASS}>Accounts</div>
-            {visibleAccounts.map(account => {
-              const accountId = normalizeAccountId(account.email);
-              const active = selection.kind === 'account' && selection.accountId === accountId;
-              return (
-                <button
-                  key={account.id}
-                  type="button"
-                  data-settings-account={accountId}
-                  onClick={() => select({ kind: 'account', accountId })}
-                  aria-current={active ? 'page' : undefined}
-                  title={account.email}
-                  className={navRowClass(active)}
-                >
-                  <span className="shrink-0 scale-[0.8]"><SettingsAccountAvatar acc={account} /></span>
-                  <span className="min-w-0 truncate">{account.email}</span>
-                </button>
-              );
-            })}
-            {!searching && (
-              <button
-                type="button"
-                data-settings-add-account
-                onClick={() => void store.onboardAccount('')}
-                className={navRowClass(false)}
-              >
-                <Plus aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-                <span>Add account</span>
-              </button>
-            )}
+    <SettingsNavigationContext.Provider value={navigation}>
+      <div ref={rootRef} className="dm-settings st-root st-scope" tabIndex={-1}>
+        <nav aria-label="Settings" className="dm-settings-sidebar st-nav">
+          <div className="ui-search">
+            <Search aria-hidden="true" />
+            <input ref={searchRef} type="text" role="searchbox" value={query} onKeyDown={onSearchKey}
+              onChange={event => {
+                setQuery(event.target.value);
+                if (state.reveal) setState({ view: state.view, reveal: null });
+              }}
+              placeholder="Search settings" aria-label="Search settings" spellCheck={false} />
+            {query && <IconButton icon={X} size="sm" label="Clear search" onClick={() => { setQuery(''); searchRef.current?.focus(); }} />}
           </div>
-        )}
+          {nothing && <p className="st-nav-empty">No matching settings</p>}
+          {navPages.map(item => {
+            const Icon = ICONS[item.id];
+            return (
+              <button key={item.id} type="button" className="st-nav-row" data-settings-tab={item.tab} data-settings-nav={item.id}
+                aria-current={!searching && page === item.id ? 'page' : undefined} onClick={() => go({ page: item.id })}>
+                <Icon aria-hidden="true" />
+                <span>{item.name}</span>
+                {searching && <small>{counts.get(item.id)}</small>}
+              </button>
+            );
+          })}
+        </nav>
 
-        {groupedTabs.map(group => {
-          const isAdvanced = group.section === 'Advanced';
-          const expanded = !isAdvanced || advancedOpen || searching;
-          const labelId = `settings-nav-${group.section.toLowerCase()}`;
-          return (
-            <div key={group.section} className="mb-2" role="group" aria-labelledby={labelId}>
-              {isAdvanced ? (
-                <button
-                  type="button"
-                  id={labelId}
-                  onClick={() => setAdvancedOpen(open => !open)}
-                  aria-expanded={expanded}
-                  aria-controls={advancedListId}
-                  disabled={searching}
-                  className={`dm-settings-nav-section-toggle ${SECTION_LABEL_CLASS} flex w-full items-center gap-1 rounded-[var(--row-radius)] cursor-pointer hover:text-[var(--text-primary)] disabled:cursor-default`}
-                >
-                  <ChevronRight aria-hidden="true" className={`h-3 w-3 transition-transform ${expanded ? 'rotate-90' : ''}`} />
-                  Advanced
-                </button>
+        <div className="st-main">
+          <header className="st-head" data-back={back ? '' : undefined}>
+            {back && <IconButton icon={ArrowLeft} label={logs ? 'Back to Privacy & data' : 'Back to accounts'} onClick={back} />}
+            <h2 className="ui-title" title={title}>{title}</h2>
+            <IconButton icon={X} label="Close settings" onClick={() => store.setSettingsOpen(false)} />
+          </header>
+
+          {searching ? (
+            <div className="dm-settings-content st-body" ref={bodyRef} key="results" onKeyDown={onResultsKey}>
+              {nothing ? (
+                <EmptyState icon={Search} title="No settings found">Nothing matches “{query.trim()}”.</EmptyState>
               ) : (
-                <div id={labelId} className={SECTION_LABEL_CLASS}>{group.section}</div>
-              )}
-              {expanded && (
-                <div id={isAdvanced ? advancedListId : undefined} className="flex flex-col gap-0.5">
-                  {group.items.map(tab => {
-                    const active = selection.kind === 'tab' && selection.tab === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        data-settings-tab={tab.id}
-                        onClick={() => select({ kind: 'tab', tab: tab.id })}
-                        aria-current={active ? 'page' : undefined}
-                        className={`${navRowClass(active)} ${isAdvanced ? 'pl-6' : ''}`}
-                      >
-                        <span className="truncate">{tab.name}</span>
+                <div className="st-page">
+                  <SettingsCard label="Search results">
+                    {results.map(result => {
+                      const Icon = ICONS[result.page];
+                      const pageName = settingsPageInfo(result.page).name;
+                      return (
+                        <button key={`${result.page}:${result.target ?? ''}:${result.title}`} type="button" className="st-result" data-settings-result={result.target ?? result.page}
+                          onClick={() => open({ page: result.page }, result.target)}>
+                          <Icon aria-hidden="true" />
+                          <span className="st-row-text">
+                            <span className="st-title">{result.title}</span>
+                            <span className="st-desc">{result.where === 'Page' ? 'Settings page' : result.where === pageName ? pageName : `${pageName} · ${result.where}`}</span>
+                          </span>
+                          <ChevronRight aria-hidden="true" />
+                        </button>
+                      );
+                    })}
+                    {foundAccounts.map(item => (
+                      <button key={item.id} type="button" className="st-result" data-settings-account={accountKey(item)}
+                        onClick={() => open({ page: 'accounts', accountId: accountKey(item) })}>
+                        <AccountMark account={item} />
+                        <span className="st-row-text">
+                          <span className="st-title">{item.email}</span>
+                          <span className="st-desc">Account settings</span>
+                        </span>
+                        <ChevronRight aria-hidden="true" />
                       </button>
-                    );
-                  })}
+                    ))}
+                  </SettingsCard>
                 </div>
               )}
             </div>
-          );
-        })}
-
-        <div className="mt-auto pt-3 border-t border-[var(--border)]/40 flex flex-col gap-1.5">
-          <button
-            type="button"
-            onClick={() => store.setSettingsOpen(false)}
-            className="w-full text-center py-2 border border-[var(--border)] rounded-[var(--control-radius)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--strong-border)] hover:bg-[var(--hover-row)] text-[calc(12px*var(--font-scale))] font-medium cursor-pointer transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)] focus-visible:outline-offset-2"
-          >
-            Close settings
-          </button>
+          ) : logs && back ? (
+            <div className="dm-settings-content st-body" data-fill ref={bodyRef} key="logs">
+              <SystemLogViewer onClose={back} />
+            </div>
+          ) : (
+            <div className="dm-settings-content st-body" ref={bodyRef} key="page">
+              <section className="st-page" aria-label={title} data-settings-page={page}>
+                {account ? <AccountSettingsPage key={account.id} account={account} /> : <PageContent key={page} page={page} />}
+              </section>
+            </div>
+          )}
         </div>
-      </nav>
-
-      <div className="dm-settings-content flex min-h-0 flex-1 flex-col overflow-y-auto bg-[var(--panel-bg)] p-6">
-        {selectedAccount
-          ? <AccountSettingsPage key={selectedAccount.id} account={selectedAccount} />
-          : <TabContent tab={selection.kind === 'tab' ? selection.tab : 'accounts'} />}
       </div>
-    </div>
+    </SettingsNavigationContext.Provider>
   );
 }

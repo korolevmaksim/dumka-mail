@@ -1,10 +1,11 @@
-import { Users, Video } from 'lucide-react';
+import { Video } from 'lucide-react';
 import type { CSSProperties } from 'react';
 import type { CalendarEvent, CalendarListEntry } from '../../../shared/types';
-import { calendarParticipantPreview, calendarParticipantsAccessibleLabel } from './calendarParticipants';
-import { EVENT_TINT, EVENT_TINT_SELECTED, calendarEventColor, eventTintCss } from './calendarEventColors';
+import { Avatar } from '../components/ui';
+import { calendarOtherParticipants, calendarParticipantDisplayName, calendarParticipantsAccessibleLabel } from './calendarParticipants';
+import { calendarEventColor, eventColorVars } from './calendarEventColors';
 import { calendarEventTimeLabel, calendarEventWhenLabel, clockLabel } from './calendarDateLabels';
-import { CAL_FOCUS } from './calendarUi';
+import './calendarViews.css';
 
 export const CALENDAR_EVENT_DRAG_TYPE = 'application/x-dumka-calendar-event';
 
@@ -12,12 +13,14 @@ interface CalendarEventChipProps {
   event: CalendarEvent;
   calendar?: CalendarListEntry;
   /**
-   * `block`: a time-grid block that fills its positioned parent (title, then the
-   * time range when `twoLines`). `chip`: one line in month cells and the
-   * all-day row. `row`: a roomier line for the agenda.
+   * `block`: fills its positioned parent in the time grid. `chip`: a tinted bar
+   * in the all-day row and across month cells. `line`: a dot and one line in a
+   * month cell. `row`: a roomier line for the agenda.
    */
-  variant?: 'block' | 'chip' | 'row';
+  variant?: 'block' | 'chip' | 'line' | 'row';
   twoLines?: boolean;
+  /** Height of a block in pixels; decides how much of the event it shows. */
+  height?: number;
   selected?: boolean;
   draggable?: boolean;
   /** Bars spanning several days: square the edge that continues. */
@@ -30,113 +33,105 @@ export function calendarEventIsWritable(calendar?: CalendarListEntry): boolean {
   return calendar?.accessRole === 'writer' || calendar?.accessRole === 'owner';
 }
 
+export function eventColorStyle(color: string): CSSProperties {
+  return eventColorVars(color) as CSSProperties;
+}
+
 export function calendarEventAccessibleLabel(event: CalendarEvent, calendar?: CalendarListEntry): string {
   return [
-    event.summary || '(no title)',
+    event.summary || '(No title)',
     calendarEventWhenLabel(event),
     calendar ? `${calendar.summary} calendar` : null,
     event.location,
     calendarParticipantsAccessibleLabel(event),
-    event.selfResponseStatus === 'declined' ? 'you declined' : event.selfResponseStatus === 'tentative' ? 'you answered maybe' : null,
+    event.selfResponseStatus === 'declined' ? 'you declined'
+      : event.selfResponseStatus === 'tentative' ? 'you answered maybe'
+        : event.selfResponseStatus === 'needsAction' ? 'not answered yet' : null,
     event.status === 'pending' ? 'waiting to sync' : null,
   ].filter(Boolean).join(', ');
 }
+
+const flag = (on: boolean) => (on ? 'true' : undefined);
 
 export function CalendarEventChip({
   event,
   calendar,
   variant = 'chip',
   twoLines = false,
+  height = 0,
   selected = false,
   draggable = true,
   continuesBefore = false,
   continuesAfter = false,
   onSelect,
 }: CalendarEventChipProps) {
-  const color = calendarEventColor(event, calendar);
-  const participantPreview = calendarParticipantPreview(event);
-  const title = event.summary || '(no title)';
-  const declined = event.selfResponseStatus === 'declined';
+  const title = event.summary || '(No title)';
+  const when = calendarEventWhenLabel(event);
   const pending = event.status === 'pending';
-  const style: CSSProperties = {
-    background: eventTintCss(color, selected ? EVENT_TINT_SELECTED : EVENT_TINT),
-    borderLeftColor: continuesBefore ? 'transparent' : color,
-    ...(pending ? { borderTop: `1px dashed ${color}`, borderRight: `1px dashed ${color}`, borderBottom: `1px dashed ${color}` } : null),
-    ...(selected ? { boxShadow: `inset 0 0 0 1px ${color}` } : null),
-    borderTopLeftRadius: continuesBefore ? 0 : undefined,
-    borderBottomLeftRadius: continuesBefore ? 0 : undefined,
-    borderTopRightRadius: continuesAfter ? 0 : undefined,
-    borderBottomRightRadius: continuesAfter ? 0 : undefined,
-  };
-  const shape = variant === 'block'
-    ? 'h-full flex-col items-stretch justify-start overflow-hidden px-2 py-[3px]'
-    : variant === 'row'
-      ? 'min-h-[42px] items-center gap-3 px-3 py-2'
-      : 'h-6 items-center gap-1.5 px-1.5';
-  const timeText = event.isAllDay ? null : variant === 'block' ? calendarEventTimeLabel(event) : clockLabel(event.startAt);
+  const tall = variant === 'block' && height >= 80;
+  const others = variant === 'row' && event.attendees.length > 0 ? calendarOtherParticipants(event) : [];
+  const range = variant === 'row' ? calendarEventTimeLabel(event) : '';
 
   return (
     <button
       type="button"
+      className="dm-calendar-event cal-focus"
       draggable={draggable && calendarEventIsWritable(calendar)}
-      onDragStart={(dragEvent) => {
+      onDragStart={dragEvent => {
         dragEvent.dataTransfer.effectAllowed = 'move';
         dragEvent.dataTransfer.setData(CALENDAR_EVENT_DRAG_TYPE, JSON.stringify({
-          accountId: event.accountId,
-          calendarId: event.calendarId,
-          eventId: event.id,
+          accountId: event.accountId, calendarId: event.calendarId, eventId: event.id,
         }));
       }}
-      onClick={(clickEvent) => {
-        clickEvent.stopPropagation();
-        onSelect(event);
-      }}
-      onDoubleClick={(clickEvent) => clickEvent.stopPropagation()}
-      title={[title, calendarEventWhenLabel(event), calendar?.summary, event.location, pending ? 'Waiting to sync' : null].filter(Boolean).join(' · ')}
+      onClick={clickEvent => { clickEvent.stopPropagation(); onSelect(event); }}
+      onDoubleClick={clickEvent => clickEvent.stopPropagation()}
+      title={[title, when, calendar?.summary, event.location, pending ? 'Waiting to sync' : null].filter(Boolean).join(' · ')}
       aria-label={calendarEventAccessibleLabel(event, calendar)}
       aria-current={selected ? 'true' : undefined}
-      data-declined={declined ? 'true' : undefined}
-      className={`dm-calendar-event flex w-full min-w-0 cursor-pointer rounded-[var(--row-radius)] border-l-[3px] text-left text-[var(--text-primary)] ${CAL_FOCUS} ${shape}`}
-      style={style}
+      data-variant={variant}
+      data-short={flag(variant === 'block' && !twoLines)}
+      data-tall={flag(tall)}
+      data-declined={flag(event.selfResponseStatus === 'declined')}
+      data-invite={flag(event.selfResponseStatus === 'needsAction')}
+      data-pending={flag(pending)}
+      data-past={flag(variant === 'block' && Date.parse(event.endAt) < Date.now())}
+      data-before={flag(continuesBefore)}
+      data-after={flag(continuesAfter)}
+      style={eventColorStyle(calendarEventColor(event, calendar))}
     >
-      {variant === 'block' ? (
+      {variant === 'block' && (
         <>
-          <span className={`block min-w-0 truncate text-[calc(12px*var(--font-scale))] font-semibold leading-[1.25] ${declined ? 'line-through' : ''}`}>
-            {!twoLines && timeText ? <span className="font-normal tabular-nums">{clockLabel(event.startAt)} </span> : null}
-            {title}
-          </span>
-          {twoLines && timeText && (
-            <span className="block min-w-0 truncate text-[calc(12px*var(--font-scale))] leading-[1.25] tabular-nums">{timeText}</span>
-          )}
-          {twoLines && event.location && (
-            <span className="block min-w-0 truncate text-[calc(12px*var(--font-scale))] leading-[1.25]">{event.location}</span>
-          )}
+          <b>{title}</b>
+          <small>{twoLines ? calendarEventTimeLabel(event) : clockLabel(event.startAt)}</small>
+          {twoLines && height >= 60 && event.location && <small>{event.location}</small>}
         </>
-      ) : (
+      )}
+      {variant === 'chip' && (
         <>
-          {timeText && (
-            <span className={`shrink-0 tabular-nums text-[calc(12px*var(--font-scale))] ${variant === 'row' ? 'w-[108px] truncate font-medium' : 'font-normal'}`}>
-              {variant === 'row' ? calendarEventTimeLabel(event) : timeText}
+          {!event.isAllDay && <small>{clockLabel(event.startAt)}</small>}
+          <b>{title}</b>
+        </>
+      )}
+      {variant === 'line' && (
+        <>
+          <i className="cal-dot" aria-hidden="true" />
+          <small>{clockLabel(event.startAt)}</small>
+          <b>{title}</b>
+        </>
+      )}
+      {variant === 'row' && (
+        <>
+          <i className="cal-dot" aria-hidden="true" />
+          <small data-long={flag(range.length > 11)}>{range}</small>
+          <b>{title}</b>
+          {(event.location || calendar?.summary) && <span className="cal-row-meta">{event.location || calendar?.summary}</span>}
+          {event.conferenceUrl && <Video aria-hidden="true" />}
+          {others.length > 0 && (
+            <span className="cal-stack" aria-hidden="true">
+              {others.slice(0, 3).map(person => <Avatar key={person.email} name={calendarParticipantDisplayName(person)} seed={person.email} size={22} />)}
+              {others.length > 3 && <em>+{others.length - 3}</em>}
             </span>
           )}
-          {variant === 'row' && event.isAllDay && (
-            <span className="w-[108px] shrink-0 text-[calc(12px*var(--font-scale))] font-medium">All day</span>
-          )}
-          <span className={`min-w-0 flex-1 truncate font-semibold ${variant === 'row' ? 'text-[calc(13px*var(--font-scale))]' : 'text-[calc(12px*var(--font-scale))] leading-[1.2]'} ${declined ? 'line-through' : ''}`}>
-            {title}
-          </span>
-          {variant === 'row' && calendar?.summary && (
-            <span className="hidden min-w-0 max-w-[140px] truncate text-[calc(12px*var(--font-scale))] sm:inline">
-              {calendar.summary}
-            </span>
-          )}
-          {participantPreview && variant === 'row' && (
-            <span className="dm-calendar-participant-preview ml-auto flex min-w-0 max-w-[40%] shrink items-center gap-1.5 text-[calc(12px*var(--font-scale))]">
-              <Users className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-              <span className="dm-calendar-participant-preview-name truncate">{participantPreview}</span>
-            </span>
-          )}
-          {event.conferenceUrl && variant === 'row' && <Video className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />}
         </>
       )}
     </button>

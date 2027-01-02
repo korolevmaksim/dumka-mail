@@ -16,8 +16,8 @@ describe('i18n helpers', () => {
   });
 
   it('translates English keys and supports pseudo localization', () => {
-    expect(translate('en', 'settings.general.title')).toBe('General Preferences');
-    expect(translate('system', 'settings.general.title')).toBe('General Preferences');
+    expect(translate('en', 'settings.general.title')).toBe('General');
+    expect(translate('system', 'settings.general.title')).toBe('General');
     expect(translate('pseudo', 'settings.general.title')).toContain('Geeneeraal');
     expect(translate('en', 'settings.tabs.privacy')).toBe('Privacy');
     expect(translate('pseudo', 'settings.updates.checking')).toContain('Cheeck');
@@ -25,12 +25,12 @@ describe('i18n helpers', () => {
 
   it('creates a stable translator closure', () => {
     const t = createTranslator('en');
-    expect(t('settings.general.startup.commandPalette')).toBe('Launch Command Palette');
-    expect(t('settings.privacy.clearCacheOnDisconnect.title')).toBe('Purge SQLite Cache on Disconnect');
+    expect(t('settings.general.startup.commandPalette')).toBe('Command palette');
+    expect(t('settings.privacy.clearCacheOnDisconnect.title')).toBe('Remove mail when an account is disconnected');
   });
 
   it('includes attachment download folder copy', () => {
-    expect(translate('en', 'settings.general.attachmentDownloadFolder.title')).toBe('Attachment Download Folder');
-    expect(translate('en', 'settings.general.attachmentDownloadFolder.choose')).toBe('Choose…');
+    expect(translate('en', 'settings.general.attachmentDownloadFolder.title')).toBe('Download folder');
+    expect(translate('en', 'settings.general.attachmentDownloadFolder.choose')).toBe('Change…');
   });
 });

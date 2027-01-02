@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useRef, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { CalendarEvent, CalendarListEntry } from '../../../shared/types';
 import { addCalendarDays, layoutCalendarAllDayLanes, startOfCalendarDay, startOfCalendarWeek } from '../../../shared/calendarWorkspace';
 import { CALENDAR_EVENT_DRAG_TYPE, CalendarEventChip, calendarEventIsWritable } from './CalendarEventChip';
 import { calendarEventKey, isAllDayRowEvent, layoutTimedEventsForDay, minuteAtOffset, timedBlockHasTwoLines } from './calendarTimeLayout';
-import { spokenDayLabel, weekdayShort } from './calendarDateLabels';
-import { CAL_FOCUS } from './calendarUi';
+import { hourLabelsInZone, spokenDayLabel, timeZoneCityName, weekdayShort } from './calendarDateLabels';
+import './calendarUi';
+
+export interface CalendarDraftPreview { startAt: string; endAt: string; title: string }
 
 interface CalendarTimeGridProps {
   anchor: Date;
@@ -17,6 +19,9 @@ interface CalendarTimeGridProps {
   workingHoursStart: string;
   workingHoursEnd: string;
   selectedEventKey: string | null;
+  secondaryTimeZone?: string;
+  /** The event being created, drawn where it would land. */
+  draft?: CalendarDraftPreview | null;
   onSelectDate: (date: Date) => void;
   onOpenDay: (date: Date) => void;
   onCreateRange: (startAt: string, endAt: string) => void;
@@ -27,10 +32,10 @@ interface CalendarTimeGridProps {
 
 const HOUR_HEIGHT = 56;
 const MIN_BLOCK_HEIGHT = 24;
-const LINE_HEIGHT = 14;
-const GUTTER = 62;
+const LINE_HEIGHT = 16;
+const GUTTER = 58;
 const ALL_DAY_LANES = 3;
-const LANE_HEIGHT = 26;
+const LANE_HEIGHT = 22;
 
 function parseClock(value: string, fallback: number): number {
   const match = /^(\d{1,2}):(\d{2})$/.exec(value);
@@ -54,6 +59,8 @@ export function CalendarTimeGrid({
   workingHoursStart,
   workingHoursEnd,
   selectedEventKey,
+  secondaryTimeZone = '',
+  draft = null,
   onSelectDate,
   onOpenDay,
   onCreateRange,
@@ -85,9 +92,15 @@ export function CalendarTimeGrid({
   const allDaySpans = useMemo(() => layoutCalendarAllDayLanes(allDayEvents, days), [allDayEvents, days]);
   const laneCount = Math.min(ALL_DAY_LANES, allDaySpans.reduce((max, span) => Math.max(max, span.lane + 1), 0));
   const hiddenAllDayByColumn = days.map((_, column) => allDaySpans.filter(span => span.lane >= ALL_DAY_LANES && span.startColumn <= column && span.endColumn >= column).length);
-  const allDayRowHeight = Math.max(1, laneCount) * LANE_HEIGHT + 8 + (hiddenAllDayByColumn.some(count => count > 0) ? 26 : 0);
-  const columns = `${GUTTER}px repeat(${days.length}, minmax(0, 1fr))`;
-  const today = new Date();
+  const allDayRowHeight = Math.max(1, laneCount) * LANE_HEIGHT + 6 + (hiddenAllDayByColumn.some(count => count > 0) ? LANE_HEIGHT : 0);
+  const firstDay = days[0];
+  const zoneHours = useMemo(() => (firstDay ? hourLabelsInZone(firstDay, secondaryTimeZone) : null), [firstDay, secondaryTimeZone]);
+  const columns = `${zoneHours ? GUTTER + 8 : GUTTER}px repeat(${days.length}, minmax(0, 1fr))`;
+  const [today, setToday] = useState(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setToday(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const nowMinutes = today.getHours() * 60 + today.getMinutes();
 
   useEffect(() => {
@@ -150,42 +163,42 @@ export function CalendarTimeGrid({
     return new Date(day.getFullYear(), day.getMonth(), day.getDate(), Math.floor(minutes / 60), minutes % 60);
   }
 
+  const draftEvent: CalendarEvent | null = draft
+    ? { id: 'draft', accountId: '', calendarId: '', summary: draft.title, startAt: draft.startAt, endAt: draft.endAt, isAllDay: false, attendees: [], updatedAt: '' }
+    : null;
+
   return (
-    <div ref={scrollRef} className="relative h-full min-h-0 overflow-y-auto overflow-x-hidden bg-[var(--panel-bg)] [scrollbar-gutter:stable]" aria-label={mode === 'day' ? 'Day calendar' : 'Week calendar'}>
+    <div ref={scrollRef} className="cal-grid-scroll" aria-label={mode === 'day' ? 'Day calendar' : 'Week calendar'}>
       {/* Day names and the all-day row scroll with the grid (sticky), so their columns always match. */}
-      <div className="sticky top-0 z-30 bg-[var(--panel-bg)]">
-        <div className="grid border-b border-[var(--border)]" style={{ gridTemplateColumns: columns }}>
-          <div className="border-r border-[var(--border)]" />
+      <div className="cal-grid-top">
+        <div className="cal-grid-row" style={{ gridTemplateColumns: columns }}>
+          <div className="cal-gutter-label" data-zone={zoneHours ? 'true' : undefined} title={zoneHours ? `Second time zone: ${secondaryTimeZone}` : undefined}>
+            {zoneHours ? timeZoneCityName(secondaryTimeZone) : ''}
+          </div>
           {days.map(day => {
             const isToday = sameDay(day, today);
             return (
               <button
                 key={day.toISOString()}
                 type="button"
+                className="cal-grid-day cal-focus"
                 onClick={() => (mode === 'week' ? onOpenDay(day) : onSelectDate(day))}
                 title={mode === 'week' ? `Open ${spokenDayLabel(day)}` : spokenDayLabel(day)}
                 aria-label={`${spokenDayLabel(day)}${isToday ? ', today' : ''}${mode === 'week' ? '. Open day' : ''}`}
                 aria-current={isToday ? 'date' : undefined}
-                className={`flex h-12 min-w-0 cursor-pointer items-center justify-center gap-2 border-r border-[var(--border)] px-1.5 transition-colors last:border-r-0 hover:bg-[var(--hover-row)] ${CAL_FOCUS} focus-visible:-outline-offset-2`}
               >
-                <span className={`truncate text-[calc(12px*var(--font-scale))] font-medium ${isToday ? 'text-[var(--cal-accent-text)] font-semibold' : 'text-[var(--text-secondary)]'}`}>
-                  {weekdayShort(day)}
-                </span>
-                <span className={`inline-flex h-7 min-w-7 items-center justify-center rounded-full px-1.5 text-[calc(14px*var(--font-scale))] font-semibold tabular-nums ${isToday ? 'bg-[var(--accent-fill)] text-[var(--on-accent)]' : 'text-[var(--text-primary)]'}`}>
-                  {day.getDate()}
-                </span>
+                <span>{weekdayShort(day)}</span>
+                <b>{day.getDate()}</b>
               </button>
             );
           })}
         </div>
-        <div className="relative grid border-b border-[var(--strong-border)] bg-[var(--rail-bg)]" style={{ gridTemplateColumns: columns, minHeight: `${allDayRowHeight}px` }}>
-          <div style={{ gridColumn: 1, gridRow: 1 }} className="flex items-start justify-end border-r border-[var(--border)] px-2 pt-1.5 text-[calc(12px*var(--font-scale))] font-medium text-[var(--text-tertiary)]">
-            All day
-          </div>
+        <div className="cal-grid-row" style={{ gridTemplateColumns: columns, minHeight: `${allDayRowHeight}px` }}>
+          <div className="cal-gutter-label" style={{ gridColumn: 1, gridRow: 1 }}>All day</div>
           {days.map((day, column) => (
             <div
               key={day.toISOString()}
-              className="relative border-r border-[var(--border)] last:border-r-0"
+              className="cal-allday-cell"
               style={{ gridColumn: column + 2, gridRow: 1 }}
               onDragOver={event => event.preventDefault()}
               onDrop={dropEvent => {
@@ -199,54 +212,52 @@ export function CalendarTimeGrid({
               }}
             >
               {hiddenAllDayByColumn[column] > 0 && (
-                <button
-                  type="button"
-                  onClick={() => onOpenDay(day)}
-                  className={`absolute bottom-1 right-1 z-10 h-6 cursor-pointer rounded-[var(--row-radius)] px-1.5 text-[calc(12px*var(--font-scale))] font-medium text-[var(--cal-accent-text)] hover:bg-[var(--hover-row)] ${CAL_FOCUS}`}
-                >
+                <button type="button" className="cal-more cal-focus" onClick={() => onOpenDay(day)}>
                   +{hiddenAllDayByColumn[column]} more
                 </button>
               )}
             </div>
           ))}
-          {allDaySpans.filter(span => span.lane < ALL_DAY_LANES).map(span => {
-            const calendar = calendarById.get(`${span.event.accountId}:${span.event.calendarId}`);
-            return (
-              <div
-                key={calendarEventKey(span.event)}
-                className="z-10 px-1"
-                style={{ gridColumn: `${span.startColumn + 2} / ${span.endColumn + 3}`, gridRow: 1, marginTop: `${4 + span.lane * LANE_HEIGHT}px`, alignSelf: 'start' }}
-              >
-                <CalendarEventChip
-                  event={span.event}
-                  calendar={calendar}
-                  selected={calendarEventKey(span.event) === selectedEventKey}
-                  continuesBefore={!calendarEventStartsIn(span.event, days[span.startColumn])}
-                  continuesAfter={!calendarEventEndsIn(span.event, days[span.endColumn])}
-                  onSelect={onSelectEvent}
-                />
-              </div>
-            );
-          })}
+          {allDaySpans.filter(span => span.lane < ALL_DAY_LANES).map(span => (
+            <div
+              key={calendarEventKey(span.event)}
+              className="cal-allday-bar"
+              style={{ gridColumn: `${span.startColumn + 2} / ${span.endColumn + 3}`, gridRow: 1, marginTop: `${4 + span.lane * LANE_HEIGHT}px` }}
+            >
+              <CalendarEventChip
+                event={span.event}
+                calendar={calendarById.get(`${span.event.accountId}:${span.event.calendarId}`)}
+                selected={calendarEventKey(span.event) === selectedEventKey}
+                continuesBefore={!calendarEventStartsIn(span.event, days[span.startColumn])}
+                continuesAfter={!calendarEventEndsIn(span.event, days[span.endColumn])}
+                onSelect={onSelectEvent}
+              />
+            </div>
+          ))}
         </div>
       </div>
 
       <div className="grid" style={{ gridTemplateColumns: columns, height: `${24 * HOUR_HEIGHT}px` }}>
-        <div className="relative border-r border-[var(--border)] bg-[var(--panel-bg)]" aria-hidden="true">
+        <div className="cal-hours" aria-hidden="true">
           {Array.from({ length: 24 }, (_, hour) => hour === 0 ? null : (
-            <div key={hour} className="absolute right-2 -translate-y-1/2 text-[calc(12px*var(--font-scale))] tabular-nums text-[var(--text-tertiary)]" style={{ top: `${hour * HOUR_HEIGHT}px` }}>
+            <span key={hour} style={{ top: `${hour * HOUR_HEIGHT}px` }}>
+              {zoneHours && <em>{zoneHours[hour]}</em>}
               {String(hour).padStart(2, '0')}:00
-            </div>
+            </span>
           ))}
         </div>
         {days.map(day => {
           const positioned = layoutTimedEventsForDay(timedEvents, day, { hourHeight: HOUR_HEIGHT, minHeight: MIN_BLOCK_HEIGHT });
+          const ghost = draftEvent && !isAllDayRowEvent(draftEvent)
+            ? layoutTimedEventsForDay([draftEvent], day, { hourHeight: HOUR_HEIGHT, minHeight: MIN_BLOCK_HEIGHT })[0]
+            : undefined;
           const isToday = sameDay(day, today);
           const isWorkingDay = workingDays.includes(day.getDay());
           return (
             <div
               key={day.toISOString()}
-              className="relative min-w-0 border-r border-[var(--border)] bg-[var(--panel-bg)] last:border-r-0"
+              className="cal-col"
+              data-off={isWorkingDay ? undefined : 'true'}
               aria-label={`${spokenDayLabel(day)}, ${positioned.length} timed ${positioned.length === 1 ? 'event' : 'events'}`}
               role="group"
               onDoubleClick={mouseEvent => {
@@ -265,22 +276,17 @@ export function CalendarTimeGrid({
                 onMoveEvent(calendarEvent, start.toISOString(), new Date(start.getTime() + duration).toISOString());
               }}
             >
-              {/* Hours outside the working day are gently tinted; whole non-working days too. */}
-              {isWorkingDay ? (
+              {/* Hours outside the working day are gently tinted. */}
+              {isWorkingDay && (
                 <>
-                  <div className="pointer-events-none absolute inset-x-0 top-0 bg-[var(--cal-subtle-surface)]" style={{ height: `${(workingRange.start / 60) * HOUR_HEIGHT}px` }} />
-                  <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-[var(--cal-subtle-surface)]" style={{ top: `${(workingRange.end / 60) * HOUR_HEIGHT}px` }} />
+                  <div className="cal-off" style={{ top: 0, height: `${(workingRange.start / 60) * HOUR_HEIGHT}px` }} />
+                  <div className="cal-off" style={{ top: `${(workingRange.end / 60) * HOUR_HEIGHT}px`, bottom: 0 }} />
                 </>
-              ) : <div className="pointer-events-none absolute inset-0 bg-[var(--cal-subtle-surface)]" />}
-              {Array.from({ length: 24 }, (_, hour) => (
-                <div key={hour}>
-                  <div className="pointer-events-none absolute inset-x-0 border-t border-[var(--border)]" style={{ top: `${hour * HOUR_HEIGHT}px` }} />
-                  <div className="pointer-events-none absolute inset-x-0 border-t border-[var(--cal-half-hour-line)]" style={{ top: `${hour * HOUR_HEIGHT + HOUR_HEIGHT / 2}px` }} />
-                </div>
-              ))}
-              {isToday && (
-                <div className="pointer-events-none absolute inset-x-0 z-20 border-t-2 border-[var(--danger-solid)]" style={{ top: `${(nowMinutes / 60) * HOUR_HEIGHT}px` }} aria-hidden="true">
-                  <span className="absolute -left-1 -top-[5px] h-2.5 w-2.5 rounded-full bg-[var(--danger-solid)]" />
+              )}
+              {isToday && <div className="cal-now" style={{ top: `${(nowMinutes / 60) * HOUR_HEIGHT}px` }} aria-hidden="true" />}
+              {ghost && (
+                <div className="cal-ghost" style={{ top: `${ghost.top}px`, height: `${ghost.height - 2}px` }} aria-hidden="true">
+                  {draft?.title || 'New event'}
                 </div>
               )}
               {positioned.map(item => {
@@ -289,12 +295,13 @@ export function CalendarTimeGrid({
                 return (
                   <div
                     key={key}
-                    className="group absolute z-10"
+                    className="cal-slot"
+                    data-selected={key === selectedEventKey ? 'true' : undefined}
                     style={{
                       top: `${item.top}px`,
                       height: `${item.height}px`,
                       left: `calc(${(item.column / item.columns) * 100}% + 2px)`,
-                      width: `calc(${100 / item.columns}% - 4px)`,
+                      width: `calc(${100 / item.columns}% - 5px)`,
                     }}
                   >
                     <CalendarEventChip
@@ -302,9 +309,8 @@ export function CalendarTimeGrid({
                       calendar={calendar}
                       variant="block"
                       twoLines={timedBlockHasTwoLines(item.height, LINE_HEIGHT)}
+                      height={item.height}
                       selected={key === selectedEventKey}
-                      continuesBefore={false}
-                      continuesAfter={false}
                       onSelect={onSelectEvent}
                     />
                     {calendarEventIsWritable(calendar) && !item.continuesAfter && (
@@ -318,9 +324,9 @@ export function CalendarTimeGrid({
                         onPointerUp={pointerEvent => finishResize(pointerEvent, true)}
                         onPointerCancel={pointerEvent => finishResize(pointerEvent, false)}
                         onDoubleClick={clickEvent => clickEvent.stopPropagation()}
-                        className="absolute inset-x-2 bottom-0 z-20 flex h-2 cursor-ns-resize touch-none items-center justify-center rounded-b opacity-0 transition-opacity group-hover:opacity-100 motion-reduce:transition-none"
+                        className="cal-resize"
                       >
-                        <span className="h-[3px] w-7 rounded-full bg-[var(--strong-border)]" />
+                        <span />
                       </div>
                     )}
                   </div>

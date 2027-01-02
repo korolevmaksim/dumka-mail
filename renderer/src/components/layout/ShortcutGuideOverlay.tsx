@@ -1,10 +1,11 @@
 import { useRef } from 'react';
-import { Keyboard, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
-import { shortcutGuideSections } from '../../../../shared/shortcutGuide';
+import { shortcutGuideColumns, shortcutGuideSections, splitShortcutKeys } from '../../../../shared/shortcutGuide';
 import { KEYMAP_GROUP_LABELS, shortcutPresetLabel, type KeymapGroup } from '../../../../shared/appKeymap';
 import type { ShortcutSettings } from '../../../../shared/types';
+import { IconButton, Kbd } from '../ui';
 import './commands/commands.css';
 
 interface ShortcutGuideOverlayProps {
@@ -19,41 +20,49 @@ export function ShortcutGuideOverlay({ isOpen, ...props }: ShortcutGuideOverlayP
 
 function OpenGuide({ settings, onClose }: Omit<ShortcutGuideOverlayProps, 'isOpen'>) {
   const dialogRef = useRef<HTMLDivElement>(null);
-  const closeRef = useRef<HTMLButtonElement>(null);
   useEscapeLayer(true, onClose);
-  useDialogFocus(dialogRef, closeRef, onClose);
+  useDialogFocus(dialogRef, dialogRef, onClose);
 
   return (
-    <div className="palette-shade absolute inset-0 z-[70] flex items-start justify-center bg-black/40 select-none" onClick={onClose}>
+    <div className="ui-scrim" onClick={onClose}>
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="shortcut-guide-title"
-        className="dm-overlay palette shortcut-guide"
+        className="ui-dialog shortcut-guide"
+        tabIndex={-1}
         onClick={event => event.stopPropagation()}
-        onKeyDown={event => event.stopPropagation()}
+        onKeyDown={event => {
+          event.stopPropagation();
+          const delta = event.key === 'ArrowDown' ? 48 : event.key === 'ArrowUp' ? -48 : 0;
+          if (delta && event.target === event.currentTarget) event.currentTarget.querySelector('.shortcut-sections')?.scrollBy({ top: delta });
+        }}
       >
-        <header>
-          <Keyboard aria-hidden="true" />
+        <header className="ui-dialog-head">
           <div>
             <h2 id="shortcut-guide-title">Keyboard shortcuts</h2>
-            <p>{shortcutPresetLabel(settings.mode)}. Only keys that work with your settings are listed.</p>
+            <p className="ui-meta mt-1">{shortcutPresetLabel(settings.mode)}. Only keys that work with your settings are listed.</p>
           </div>
-          <button ref={closeRef} type="button" title="Close" aria-label="Close keyboard shortcuts" onClick={onClose}>
-            <X aria-hidden="true" />
-          </button>
+          <IconButton icon={X} label="Close keyboard shortcuts" title="Close" onClick={onClose} />
         </header>
-        <div className="shortcut-sections" tabIndex={0} role="region" aria-label="Shortcut list">
-          {shortcutGuideSections(settings).map(section => (
-            <section key={section.title}>
-              <h3>{KEYMAP_GROUP_LABELS[section.title as KeymapGroup] ?? section.title}</h3>
-              <dl>
-                {section.items.map(item => (
-                  <div key={item.label}><dt>{item.label}</dt><dd><kbd>{item.keys}</kbd></dd></div>
-                ))}
-              </dl>
-            </section>
+        <div className="ui-dialog-body shortcut-sections" tabIndex={0} role="region" aria-label="Shortcut list">
+          {shortcutGuideColumns(shortcutGuideSections(settings)).map((column, index) => (
+            <div key={index}>
+              {column.map(section => (
+                <section key={section.title}>
+                  <h3 className="ui-label">{KEYMAP_GROUP_LABELS[section.title as KeymapGroup] ?? section.title}</h3>
+                  <dl>
+                    {section.items.map(item => (
+                      <div key={item.label}>
+                        <dt>{item.label}</dt>
+                        <dd>{splitShortcutKeys(item.keys).map(keys => <Kbd key={keys}>{keys}</Kbd>)}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </section>
+              ))}
+            </div>
           ))}
         </div>
       </div>

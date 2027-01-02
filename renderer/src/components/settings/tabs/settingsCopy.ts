@@ -1,5 +1,4 @@
-// Plain-language copy for the App settings pages (Appearance, Shortcuts,
-// Privacy and data, About). Every description says what the person gets in the
+// Plain-language copy for the settings pages. Every description says what the person gets in the
 // state the control is in now. Pure (no React) so it is unit-tested.
 import { deriveShortcuts } from '../../../../../shared/keyboard';
 import { formatDateTime } from '../../../../../shared/dateFormat';
@@ -16,15 +15,37 @@ export interface SettingOption<T extends string | number> {
 // --- Appearance ---------------------------------------------------------------
 
 export const INTERFACE_STYLE_OPTIONS: Array<SettingOption<AppearanceSettings['interfaceStyle']>> = [
-  { value: 'classic', label: 'Classic', summary: 'Thin outlines and square-ish corners' },
+  { value: 'classic', label: 'Classic', summary: 'Thin outlines around panels' },
   { value: 'soft', label: 'Soft', summary: 'Rounder corners and panels without outlines' },
 ];
 
 export const THEME_OPTIONS: Array<SettingOption<AppearanceSettings['theme']>> = [
-  { value: 'system', label: 'Match this Mac', summary: 'Light or dark, the same as this Mac' },
   { value: 'light', label: 'Light', summary: 'Always light' },
   { value: 'dark', label: 'Dark', summary: 'Always dark' },
+  { value: 'system', label: 'Auto', summary: 'Light or dark, the same as this Mac' },
 ];
+
+export const SIDEBAR_STYLE_OPTIONS: Array<SettingOption<NonNullable<AppearanceSettings['sidebarStyle']>>> = [
+  { value: 'tinted', label: 'Tinted', summary: 'A deep sidebar in your accent color' },
+  { value: 'plain', label: 'Plain', summary: 'A neutral sidebar that matches the theme' },
+];
+
+export const INBOX_ORDER_OPTIONS: Array<SettingOption<NonNullable<AppearanceSettings['inboxOrder']>>> = [
+  { value: 'priority', label: 'By priority', summary: 'Grouped, with what needs you first' },
+  { value: 'newest', label: 'Newest first', summary: 'One list in the order mail arrived' },
+];
+
+export const DEFAULT_ACCENT = '#14887A';
+export const ACCENT_PRESETS: ReadonlyArray<{ value: string; label: string }> = [
+  { value: DEFAULT_ACCENT, label: 'Pine' },
+  { value: '#3D5FC4', label: 'Ink' },
+  { value: '#B5562F', label: 'Clay' },
+  { value: '#3A3D42', label: 'Graphite' },
+];
+
+export function isHexColor(value: string): boolean {
+  return /^#[0-9a-f]{6}$/i.test(value);
+}
 
 export const DENSITY_OPTIONS: Array<SettingOption<AppearanceSettings['density']>> = [
   { value: 'compact', label: 'Compact', summary: 'Tighter rows, more conversations on screen' },
@@ -33,19 +54,19 @@ export const DENSITY_OPTIONS: Array<SettingOption<AppearanceSettings['density']>
 ];
 
 export const TEXT_SIZE_OPTIONS: Array<SettingOption<number>> = [
-  { value: 0.85, label: 'Smallest', summary: 'Text is 85% of the usual size' },
-  { value: 0.9, label: 'Small', summary: 'Text is 90% of the usual size' },
-  { value: 1.0, label: 'Usual', summary: 'Text is the usual size' },
-  { value: 1.1, label: 'Large', summary: 'Text is 110% of the usual size' },
-  { value: 1.15, label: 'Larger', summary: 'Text is 115% of the usual size' },
-  { value: 1.2, label: 'Largest', summary: 'Text is 120% of the usual size' },
+  { value: 0.85, label: 'XS', summary: 'Text is 85% of the usual size' },
+  { value: 0.9, label: 'S', summary: 'Text is 90% of the usual size' },
+  { value: 1.0, label: 'M', summary: 'Text is the usual size' },
+  { value: 1.1, label: 'L', summary: 'Text is 110% of the usual size' },
+  { value: 1.15, label: 'XL', summary: 'Text is 115% of the usual size' },
+  { value: 1.2, label: 'XXL', summary: 'Text is 120% of the usual size' },
 ];
 
 export const MESSAGE_WIDTH_OPTIONS: Array<SettingOption<NonNullable<AppearanceSettings['readerMaxWidth']>>> = [
   { value: 'narrow', label: 'Narrow', summary: 'Short lines, easiest to read' },
   { value: 'standard', label: 'Standard', summary: 'A comfortable line length on most screens' },
   { value: 'wide', label: 'Wide', summary: 'Longer lines, for large screens' },
-  { value: 'full', label: 'Full width', summary: 'Messages fill the whole reading area' },
+  { value: 'full', label: 'Full', summary: 'Messages fill the whole reading area' },
 ];
 
 export function optionFor<T extends string | number>(options: Array<SettingOption<T>>, value: T | undefined, fallback: T): SettingOption<T> {
@@ -62,17 +83,12 @@ export function textSizeOption(scale: number | undefined): SettingOption<number>
   ));
 }
 
-export function appearanceToggleCopy(key: 'showAvatars' | 'useTranslucentPanels' | 'enablePreviewPane', on: boolean): { title: string; description: string } {
+export function appearanceToggleCopy(key: 'showAvatars' | 'enablePreviewPane', on: boolean): { title: string; description: string } {
   switch (key) {
     case 'showAvatars':
       return {
-        title: 'Pictures next to names',
-        description: on ? 'Photos, or initials when there is no photo, next to senders and accounts' : 'Names only, no photos or initials',
-      };
-    case 'useTranslucentPanels':
-      return {
-        title: 'See-through panels',
-        description: on ? 'The desktop shows faintly through the panels. Fully applied after the app restarts' : 'Panels are solid',
+        title: 'Show avatars',
+        description: on ? 'Photos or initials next to senders and accounts' : 'Names only, no photos or initials',
       };
     case 'enablePreviewPane':
       return {
@@ -106,25 +122,25 @@ export function privacyCopy(key: keyof PrivacySettings, on: boolean): { title: s
   switch (key) {
     case 'loadRemoteImages':
       return {
-        title: 'Load pictures in messages',
+        title: 'Load remote images',
         description: on
-          ? 'Pictures load from the web. The sender can tell that you opened the message'
-          : 'Pictures stored on the web are not loaded, so senders cannot tell you opened the message',
+          ? 'Images load from the web. Senders can see when you open their mail'
+          : 'Images stored on the web are blocked, so senders cannot track opens',
       };
     case 'includeBodiesInSearchIndex':
       return {
-        title: 'Search the text of messages',
+        title: 'Search inside message text',
         description: on ? 'Search finds words anywhere in a message' : 'Search finds subjects and senders only',
       };
     case 'redactLogs':
       return {
         title: 'Hide personal details in logs',
-        description: on ? 'Addresses and sign-in details are left out of troubleshooting logs' : 'Troubleshooting logs may include addresses and sign-in details',
+        description: on ? 'Email addresses and your user name are hidden in logs. Keys are always removed' : 'Logs may include email addresses and your user name. Keys are still removed',
       };
     case 'useKeychainForSecrets':
       return {
-        title: 'Keep sign-ins and keys in the Mac keychain',
-        description: on ? 'Google sign-ins and model keys are locked away by macOS' : 'Google sign-ins and model keys are kept in the app’s own files',
+        title: 'Keep AI keys in the Mac keychain',
+        description: on ? 'AI keys you save are locked away by macOS' : 'AI keys are kept in the app’s own files. Keys saved in the keychain before may need to be entered again',
       };
     case 'clearCacheOnDisconnect':
       return {
@@ -161,7 +177,7 @@ export function shortcutSwitches(settings: ShortcutSettings): ShortcutSwitchCopy
       key: 'singleKeyShortcuts',
       title: 'Single-key shortcuts',
       description: sc.singleKey
-        ? 'Letters act on mail: E archives, R replies, Z undoes'
+        ? 'E to archive, R to reply, J and K to move'
         : onlyCommandKeys ? 'Not available with Only ⌘ shortcuts' : 'Letters do nothing; shortcuts with ⌘ still work',
       checked: sc.singleKey,
       disabled: onlyCommandKeys,
@@ -182,27 +198,18 @@ export function shortcutSwitches(settings: ShortcutSettings): ShortcutSwitchCopy
     },
     {
       key: 'reminderShortcutEnabled',
-      title: 'H for Later',
+      title: 'H to snooze',
       description: sc.reminderKey ? 'H or ⌘⇧H chooses when the conversation comes back' : sc.singleKey ? 'Only ⌘⇧H chooses when the conversation comes back' : needsSingleKeys,
       checked: sc.reminderKey,
       disabled: !sc.singleKey,
-    },
-    {
-      // J / K follow single-key shortcuts in every preset (`deriveShortcuts`),
-      // so this switch reflects that instead of a flag that changes nothing.
-      key: 'vimNavigation',
-      title: 'J and K to move',
-      description: sc.vim ? 'J moves to the next conversation, K to the previous one. Comes with single-key shortcuts' : needsSingleKeys,
-      checked: sc.vim,
-      disabled: true,
     },
   ];
 }
 
 export function shortcutPresetSummary(settings: ShortcutSettings): string {
   return settings.mode === 'appleMail'
-    ? 'Letters type nothing; every shortcut uses ⌘'
-    : 'Single letters act on mail, as listed below';
+    ? 'Every shortcut uses ⌘'
+    : 'Single letters can act on mail';
 }
 
 // --- About: app updates --------------------------------------------------------
@@ -221,9 +228,11 @@ export function appUpdateStatusText(status: AutoUpdateStatus | null, now: Date =
     case 'notAvailable': return `Dumka Mail is up to date${checked}`;
     case 'error': return 'Could not check for updates. Try again later';
     case 'unavailable': return 'Updates will be checked after setup finishes';
-    case 'idle':
-    default:
-      return 'Dumka Mail checks for new versions on its own';
+    case 'idle': return 'Dumka Mail checks for new versions on its own';
+    default: {
+      const never: never = status.state;
+      return never;
+    }
   }
 }
 

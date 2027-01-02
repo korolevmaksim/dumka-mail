@@ -1,50 +1,60 @@
 @import "tailwindcss";
+@import "./ui.css";
 
 :root {
   /* ===== Color tokens — Light ===== */
-  --app-bg: #F6F9F8;
-  --rail-bg: #F1F6F5;
+  --app-bg: #F6F6F3;
+  --rail-bg: #EEEDE9;
   --panel-bg: #FFFFFF;
-  --raised-surface: #FBFDFC;
-  --selected-row: #E3F1EE;
-  --hover-row: #F2F7F6;
+  --raised-surface: #FFFFFF;
+  --selected-row: color-mix(in srgb, var(--accent) 11%, #FFFFFF);
+  --hover-row: rgba(30, 30, 20, 0.05);
   --focus-row: color-mix(in srgb, var(--accent) 16%, transparent);
-  --border: #DBE6E4;
-  --strong-border: #B5CBC7;
+  --border: #E8E7E2;
+  --strong-border: #D6D5CE;
   /* Outline of a field, select, checkbox or an off switch: at least 3:1 against every surface (WCAG 1.4.11). */
   --control-border: rgba(0, 0, 0, 0.44);
-  --text-primary: #152E30;
-  --text-secondary: #3D565B;
+  --text-primary: #1C1D1B;
+  --text-secondary: #52544D;
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%23000000' stroke-opacity='0.6' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E");
-  --text-tertiary: #50696E;
-  --ai-accent: #10897B;
-  --info: #087D98;
-  --success: #33A16E;
-  --warning: #EB8C3D;
-  --danger: #DF4A4A;
+  --text-tertiary: #6B6D65;
+  --ai-accent: #6A4FC4;
+  --info: #2C62B8;
+  --success: #2E8B5A;
+  --warning: #D9822B;
+  --danger: #D2453A;
   --failed: rgba(239, 68, 68, 0.72);
-  --control-bg: var(--app-bg);
-  --inset-surface: var(--app-bg);
+  --control-bg: #EFEEEA;
+  --inset-surface: #F6F6F3;
   --accent-surface: color-mix(in srgb, var(--accent) 12%, transparent);
   /* `*-solid`: the colour as text or an icon on this theme's surfaces (AA, 4.5:1).
      On a light surface the raw hues are too pale for text, so they are deepened. */
-  --accent-solid: color-mix(in srgb, var(--accent) 68%, #111827);
-  --ai-solid: color-mix(in srgb, var(--ai-accent) 72%, #111827);
-  --success-solid: color-mix(in srgb, var(--success) 75%, #111827);
-  --warning-solid: color-mix(in srgb, var(--warning) 62%, #111827);
-  --danger-solid: color-mix(in srgb, var(--danger) 85%, #111827);
+  --accent-solid: color-mix(in srgb, var(--accent) 70%, #14161A);
+  --ai-solid: #5F45B8;
+  --info-solid: #2A5CAD;
+  --success-solid: #1F7045;
+  --warning-solid: #96520A;
+  --danger-solid: #B9362A;
   /* `*-fill`: a background that carries `--on-accent` (white) text at AA.
      Filled buttons use these, never the raw hue (white on raw accent is 3.1:1). */
   --on-accent: #FFFFFF;
-  --accent-fill: color-mix(in srgb, var(--accent) 70%, #111827);
-  --ai-fill: color-mix(in srgb, var(--ai-accent) 75%, #111827);
+  --accent-fill: color-mix(in srgb, var(--accent) 78%, #14161A);
+  --ai-fill: #6A4FC4;
   --success-fill: color-mix(in srgb, var(--success) 75%, #111827);
   --warning-fill: color-mix(in srgb, var(--warning) 62%, #111827);
   --danger-fill: color-mix(in srgb, var(--danger) 82%, #111827);
   --panel-radius: 12px;
-  --row-radius: 6px;
-  --control-radius: 7px;
-  --overlay-shadow: 0 12px 42px #082a3024, 0 2px 6px #082a300c;
+  --row-radius: 8px;
+  --control-radius: 8px;
+  --overlay-shadow: 0 1px 2px rgba(20, 20, 10, 0.06), 0 10px 32px rgba(20, 20, 10, 0.14);
+  --control-shadow: 0 1px 2px rgba(20, 20, 10, 0.07);
+  --scrim: rgba(20, 20, 15, 0.32);
+  --toast-bg: #232422;
+  --toast-text: #F4F4F1;
+  --toast-control: rgba(255, 255, 255, 0.13);
+  --font-display: "Iowan Old Style", "Charter", "Palatino Linotype", Palatino, Georgia, serif;
+  --frame-bg: color-mix(in srgb, var(--accent) 26%, #0B1413);
+  color-scheme: light;
 
   /* Accent is a SINGLE hex shared by both themes (overridden at runtime from
      settings.appearance.accentColorHex). Do not diverge per-theme. */
@@ -97,36 +107,45 @@
 
 [data-theme="dark"] {
   /* ===== Color tokens — Dark ===== */
-  --app-bg: #10191C;
-  --rail-bg: #122022;
-  --panel-bg: #152326;
-  --raised-surface: #1C2C30;
-  --selected-row: #1E4140;
-  --hover-row: rgba(255, 255, 255, 0.075);
+  --app-bg: #202121;
+  --rail-bg: #121313;
+  --panel-bg: #1A1B1B;
+  --raised-surface: #242525;
+  --selected-row: color-mix(in srgb, var(--accent) 20%, #1A1B1B);
+  --hover-row: rgba(255, 255, 255, 0.06);
   --focus-row: color-mix(in srgb, var(--accent) 28%, transparent);
-  --border: rgba(255, 255, 255, 0.105);
-  --strong-border: rgba(255, 255, 255, 0.18);
-  --control-border: #859997;
-  --text-primary: rgba(255, 255, 255, 0.90);
-  --text-secondary: rgba(255, 255, 255, 0.65);
+  --border: #2D2E2E;
+  --strong-border: #3D3E3E;
+  --control-border: #7C7E78;
+  --text-primary: #ECECEA;
+  --text-secondary: #B6B7B2;
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%23ffffff' stroke-opacity='0.7' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E");
-  --text-tertiary: #A8BFBE;
-  --ai-accent: #84D9C9;
-  --info: #63CBE0;
-  --success: #54C78F;
-  --warning: #FFAD5C;
-  --danger: #EB5B5B;
+  --text-tertiary: #9A9C96;
+  --ai-accent: #AE9CF2;
+  --info: #86ADEE;
+  --success: #6CC492;
+  --warning: #E8A650;
+  --danger: #EF7D70;
   --failed: rgba(239, 68, 68, 0.72);
-  --control-bg: var(--app-bg);
-  --inset-surface: var(--app-bg);
+  --control-bg: #2A2B2B;
+  --inset-surface: #212222;
+  --overlay-shadow: 0 12px 36px rgba(0, 0, 0, 0.5);
+  --control-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --scrim: rgba(0, 0, 0, 0.55);
+  --toast-bg: #ECECEA;
+  --toast-text: #1A1A1A;
+  --toast-control: rgba(0, 0, 0, 0.09);
+  --frame-bg: color-mix(in srgb, var(--accent) 12%, #0C0D0D);
+  color-scheme: dark;
   /* On dark surfaces the raw hues already read as text; fills still need deepening for white text. */
   --accent-ink: var(--accent-solid);
   --accent-solid: color-mix(in srgb, var(--accent) 50%, #fff);
   --ai-solid: var(--ai-accent);
+  --info-solid: var(--info);
   --success-solid: var(--success);
   --warning-solid: var(--warning);
   --danger-solid: var(--danger);
-  --ai-fill: color-mix(in srgb, var(--ai-accent) 60%, #111827);
+  --ai-fill: #6F58C9;
   --success-fill: color-mix(in srgb, var(--success) 60%, #111827);
   --warning-fill: color-mix(in srgb, var(--warning) 55%, #111827);
   --danger-fill: color-mix(in srgb, var(--danger) 80%, #111827);
@@ -153,7 +172,8 @@
   --focus-row: color-mix(in srgb, var(--accent) 18%, transparent);
   --accent-surface: color-mix(in srgb, var(--accent) 13%, #FFFFFF);
   --accent-solid: color-mix(in srgb, var(--accent) 72%, #111827);
-  --ai-solid: #12675F;
+  --ai-solid: #5F45B8;
+  --info-solid: #096F88;
   --success-solid: #13733E;
   --warning-solid: #8F5A05;
   --danger-solid: #A9343A;
@@ -163,7 +183,7 @@
   --text-primary: #161D2D;
   --text-secondary: #536178;
   --text-tertiary: #607086;
-  --ai-accent: #137468;
+  --ai-accent: #6A4FC4;
   --info: #096F88;
   --success: #13733E;
   --warning: #8F5A05;
@@ -187,6 +207,7 @@
   --accent-surface: color-mix(in srgb, var(--accent) 25%, #222428);
   --accent-solid: color-mix(in srgb, var(--accent) 50%, #fff);
   --ai-solid: var(--ai-accent);
+  --info-solid: var(--info);
   --success-solid: var(--success);
   --warning-solid: var(--warning);
   --danger-solid: var(--danger);
@@ -196,7 +217,7 @@
   --text-primary: #F4F6FA;
   --text-secondary: #C2C4C8;
   --text-tertiary: #A8AAAE;
-  --ai-accent: #89DCBE;
+  --ai-accent: #AE9CF2;
   --info: #69D8EE;
   --success: #79D99D;
   --warning: #F6C66D;
@@ -209,7 +230,8 @@
 body {
   background-color: var(--app-bg);
   color: var(--text-primary);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
   margin: 0;
   padding: 0;
   overflow: hidden;
@@ -648,18 +670,20 @@ select:not([multiple]):not([size]) {
 
 /* Scrollbar customization */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 10px;
+  height: 10px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: 3px;
+  background: var(--strong-border);
+  border: 3px solid transparent;
+  background-clip: padding-box;
+  border-radius: 10px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--strong-border);
+  background-color: var(--text-tertiary);
 }
 
 /* Hairline borders (Surface.swift HairlineBorder → inset box-shadows) */
@@ -815,7 +839,7 @@ select:not([multiple]):not([size]) {
 }
 
 .ai-markdown a {
-  color: var(--accent) !important;
+  color: var(--accent-solid) !important;
 }
 
 .scale-in {
@@ -872,7 +896,7 @@ select:not([multiple]):not([size]) {
 }
 
 .rich-compose-editor a {
-  color: var(--accent);
+  color: var(--accent-solid);
   text-decoration: underline;
 }
 

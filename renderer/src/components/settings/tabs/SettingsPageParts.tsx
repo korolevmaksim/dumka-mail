@@ -1,151 +1,197 @@
-// The look of the account page (`AccountSettingsPage.tsx`), shared by the App
-// settings pages: the same column, header, card, row and title / description
-// typography. A row is a title, one line that says what the setting does in
+// The building blocks of every settings page: groups, cards, rows, fields and
+// disclosures. A row is a title, one line that says what the setting does in
 // its current state, and the control on the right.
-//
-// Harbor type scale (all × var(--font-scale)): 22px page titles, 13px row
-// titles and body, 12px descriptions and metadata. Radii and colors come from
-// the theme variables (--panel-radius, --row-radius, --control-radius,
-// --accent-solid, --border, --text-*) so the Harbor palette applies uniformly.
-import { useId, type ReactNode } from 'react';
-import { Toggle } from '../SettingsControls';
+import { useId, type HTMLAttributes, type ReactNode } from 'react';
+import { ChevronRight } from 'lucide-react';
+import { Kbd, Segmented } from '../../ui';
+import { Select, Toggle, type SelectOption } from '../SettingsControls';
+import { useRevealable } from '../settingsContext';
 
-export const SETTING_TITLE_CLASS = 'text-[calc(13px*var(--font-scale))] font-semibold text-[var(--text-primary)]';
-export const SETTING_DESC_CLASS = 'text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]';
-export const SETTING_GROUP_TITLE_CLASS = 'px-1 text-[calc(12px*var(--font-scale))] font-semibold text-[var(--text-secondary)]';
-export const KEY_CAP_CLASS = 'inline-flex min-w-[22px] shrink-0 items-center justify-center rounded-[5px] border border-[var(--border)] bg-[var(--panel-bg)] px-1.5 py-0.5 font-mono text-[calc(12px*var(--font-scale))] leading-none text-[var(--text-primary)]';
+type DataAttributes = { [key: `data-${string}`]: string | boolean | undefined };
 
-/** The page column: same width and spacing as the account page. */
-export function SettingsPage({ title, description, actions, children, pageKey }: {
-  title: string;
-  description: ReactNode;
-  actions?: ReactNode;
-  children: ReactNode;
-  pageKey: string;
-}) {
-  const headingId = useId();
+/** Several groups that one older settings tab used to hold. */
+export function SettingsAnchor({ anchor, children, ...rest }: { anchor: string; children: ReactNode } & DataAttributes) {
+  return <div className="st-stack" data-settings-anchor={anchor} {...rest}>{children}</div>;
+}
+
+export function SettingsCard({ children, label, ...rest }: { children: ReactNode; label?: string } & DataAttributes) {
+  return <div role={label ? 'group' : undefined} aria-label={label} className="ui-card st-card" {...rest}>{children}</div>;
+}
+
+export function SettingsGroup({ title, note, actions, anchor, children, ...rest }: {
+  title?: string; note?: ReactNode; actions?: ReactNode; anchor?: string; children: ReactNode;
+} & DataAttributes) {
+  const titleId = useId();
   return (
-    <section
-      data-settings-page={pageKey}
-      aria-labelledby={headingId}
-      className="flex w-full max-w-[760px] flex-col gap-5 select-text"
-    >
-      <header className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-[var(--border)]">
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <h2 id={headingId} className="min-w-0 text-[calc(22px*var(--font-scale))] font-bold leading-tight tracking-[-0.02em] text-[var(--text-primary)]">
-            {title}
-          </h2>
-          <p className={`${SETTING_DESC_CLASS} max-w-[560px] leading-relaxed`}>{description}</p>
+    <section className="st-group" aria-labelledby={title ? titleId : undefined} data-settings-anchor={anchor} {...rest}>
+      {(title || actions) && (
+        <div className="st-group-head">
+          {title && <h3 id={titleId} className="st-group-title">{title}</h3>}
+          {actions && <div className="st-group-actions">{actions}</div>}
         </div>
-        {actions && <div className="flex items-center gap-2">{actions}</div>}
-      </header>
+      )}
+      {note && <p className="st-group-note">{note}</p>}
       {children}
     </section>
   );
 }
 
-export function SettingsCard({ children, label }: { children: ReactNode; label?: string }) {
-  return (
-    <div
-      role={label ? 'group' : undefined}
-      aria-label={label}
-      className="flex flex-col divide-y divide-[var(--border)] rounded-[var(--panel-radius)] border border-[var(--border)] bg-[var(--rail-bg)] overflow-hidden"
-    >
-      {children}
-    </div>
-  );
+/** Free-form content inside a card. */
+export function SettingsBlock({ children, inset = false, ...rest }: { children: ReactNode; inset?: boolean } & HTMLAttributes<HTMLDivElement> & DataAttributes) {
+  return <div className="st-block" data-inset={inset || undefined} {...rest}>{children}</div>;
 }
 
-/** A small heading above a card, for pages with several groups. */
-export function SettingsGroup({ title, children }: { title: string; children: ReactNode }) {
-  const titleId = useId();
-  return (
-    <div role="group" aria-labelledby={titleId} className="flex flex-col gap-1.5">
-      <h3 id={titleId} className={SETTING_GROUP_TITLE_CLASS}>{title}</h3>
-      {children}
-    </div>
-  );
+export function SettingsEmpty({ children }: { children: ReactNode }) {
+  return <p className="st-empty">{children}</p>;
 }
+
+export interface RowIds { titleId: string; descriptionId: string; controlId: string }
 
 export interface SettingRowProps {
   rowKey: string;
   title: string;
-  description: ReactNode;
+  description?: ReactNode;
   /** Renders the control; receives ids so it can be labelled and described. */
-  control?: (ids: { titleId: string; descriptionId: string; controlId: string }) => ReactNode;
+  control?: (ids: RowIds) => ReactNode;
   /** Title becomes a `<label>` for the control (selects, inputs). */
   labelForControl?: boolean;
+  /** Shown before the text (an avatar or icon). */
+  leading?: ReactNode;
+  /** Shown after the title (a tag). */
+  badge?: ReactNode;
+  disabled?: boolean;
+  compact?: boolean;
+  clamp?: boolean;
   children?: ReactNode;
+  attrs?: DataAttributes & Pick<HTMLAttributes<HTMLDivElement>, 'id' | 'style' | 'draggable' | 'onDragStart' | 'onDragOver' | 'onDragEnter' | 'onDragEnd' | 'onDrop'>;
 }
 
-export function SettingRow({ rowKey, title, description, control, labelForControl = false, children }: SettingRowProps) {
+export function SettingRow({ rowKey, title, description, control, labelForControl = false, leading, badge, disabled, compact, clamp, children, attrs }: SettingRowProps) {
   const titleId = useId();
   const descriptionId = useId();
   const controlId = useId();
+  const heading = labelForControl
+    ? <label id={titleId} htmlFor={controlId} className="st-title">{title}</label>
+    : <span id={titleId} className="st-title">{title}</span>;
+  const text = (
+    <div className="st-row-text">
+      {badge ? <div className="st-title-line">{heading}{badge}</div> : heading}
+      {description && <span id={descriptionId} className="st-desc" data-clamp={clamp || undefined}>{description}</span>}
+    </div>
+  );
   return (
     <div
+      {...attrs}
+      className="st-row"
       data-setting-row={rowKey}
+      data-disabled={disabled || undefined}
+      data-compact={compact || undefined}
       role="group"
       aria-labelledby={titleId}
-      className="flex flex-col gap-3 px-4 py-[max(var(--settings-row-py),10px)]"
     >
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <div className="flex min-w-0 flex-1 basis-[240px] flex-col gap-0.5">
-          {labelForControl ? (
-            <label id={titleId} htmlFor={controlId} className={SETTING_TITLE_CLASS}>{title}</label>
-          ) : (
-            <span id={titleId} className={SETTING_TITLE_CLASS}>{title}</span>
-          )}
-          <span id={descriptionId} className={`${SETTING_DESC_CLASS} leading-relaxed`}>{description}</span>
-        </div>
-        {control && (
-          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-            {control({ titleId, descriptionId, controlId })}
-          </div>
-        )}
+      <div className="st-row-main">
+        {leading ? <div className="st-row-lead">{leading}{text}</div> : text}
+        {control && <div className="st-ctl">{control({ titleId, descriptionId, controlId })}</div>}
       </div>
       {children}
     </div>
   );
 }
 
-/** A row whose control is a switch; `description` must describe the state the switch is in. */
-export function SettingToggleRow({ rowKey, title, description, checked, onChange, disabled = false }: {
-  rowKey: string;
-  title: string;
-  description: string;
-  checked: boolean;
-  onChange: (value: boolean) => void;
-  disabled?: boolean;
+type RowBase = Omit<SettingRowProps, 'control' | 'labelForControl'>;
+
+/** A row whose control is a switch; `description` describes the state the switch is in. */
+export function SettingToggleRow({ checked, onChange, before, ...row }: RowBase & {
+  checked: boolean; onChange: (value: boolean) => void; before?: ReactNode;
 }) {
   return (
     <SettingRow
-      rowKey={rowKey}
-      title={title}
-      description={description}
+      {...row}
       control={({ titleId, descriptionId, controlId }) => (
-        <Toggle
-          id={controlId}
-          checked={checked}
-          onChange={onChange}
-          disabled={disabled}
-          ariaLabelledBy={titleId}
-          ariaDescribedBy={descriptionId}
-        />
+        <>
+          {before}
+          <Toggle id={controlId} checked={checked} onChange={onChange} disabled={row.disabled}
+            ariaLabelledBy={titleId} ariaDescribedBy={row.description ? descriptionId : undefined} />
+        </>
       )}
     />
   );
 }
 
+export function SettingSelectRow<T extends string | number>({ value, options, onChange, before, ...row }: RowBase & {
+  value: T; options: ReadonlyArray<SelectOption<T>>; onChange: (value: T) => void; before?: ReactNode;
+}) {
+  return (
+    <SettingRow
+      {...row}
+      labelForControl
+      control={({ descriptionId, controlId }) => (
+        <>
+          {before}
+          <Select id={controlId} value={value} options={options} onChange={onChange} disabled={row.disabled}
+            aria-describedby={row.description ? descriptionId : undefined} />
+        </>
+      )}
+    />
+  );
+}
+
+export function SettingSegmentedRow<T extends string>({ value, options, onChange, ...row }: RowBase & {
+  value: T; options: ReadonlyArray<{ value: T; label: ReactNode; title?: string }>; onChange: (value: T) => void;
+}) {
+  return <SettingRow {...row} control={() => <Segmented label={row.title} value={value} options={options} onChange={onChange} />} />;
+}
+
+/** A labelled form field. With `htmlFor` the label points at that control; without it the label wraps it. */
+export function Field({ label, hint, htmlFor, hintId, group = false, children }: {
+  label: string; hint?: ReactNode; htmlFor?: string; hintId?: string; group?: boolean; children: ReactNode;
+}) {
+  const hintNode = hint ? <span id={hintId} className="st-desc">{hint}</span> : null;
+  if (htmlFor || group) {
+    return (
+      <div className="st-field" role={group ? 'group' : undefined} aria-label={group ? label : undefined}>
+        {htmlFor ? <label htmlFor={htmlFor} className="st-field-label">{label}</label> : <span className="st-field-label">{label}</span>}
+        {children}
+        {hintNode}
+      </div>
+    );
+  }
+  const wrapped = (
+    <label className="st-field">
+      <span className="st-field-label">{label}</span>
+      {children}
+    </label>
+  );
+  return hintNode ? <div className="st-field">{wrapped}{hintNode}</div> : wrapped;
+}
+
+/** Collapsed content. `holds` lists what inside it can be asked for, which opens it. */
+export function SettingsDisclosure({ anchor, title = 'Advanced', summary, holds = [], children }: {
+  anchor: string; title?: string; summary?: string; holds?: readonly string[]; children: ReactNode;
+}) {
+  const [open, setOpen] = useRevealable([anchor, ...holds]);
+  const bodyId = useId();
+  return (
+    <section className="st-disclosure" data-settings-anchor={anchor} data-settings-disclosure={anchor}>
+      <button type="button" className="st-disclosure-toggle" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen(!open)}>
+        <ChevronRight aria-hidden="true" />
+        <span>{title}{summary && <> <small>{summary}</small></>}</span>
+      </button>
+      <div id={bodyId} className="st-disclosure-body" hidden={!open}>
+        {open && children}
+      </div>
+    </section>
+  );
+}
+
 /** Key caps for a binding such as `⌘⇧E / E` (alternatives) or `G/⇧G`. */
 export function KeyCaps({ keys }: { keys: string }) {
-  const alternatives = keys.split(' / ');
   return (
-    <span className="flex shrink-0 flex-wrap items-center justify-end gap-1">
-      {alternatives.map((alternative, index) => (
-        <span key={`${alternative}-${index}`} className="flex items-center gap-1">
-          {index > 0 && <span className="text-[calc(12px*var(--font-scale))] text-[var(--text-tertiary)]">or</span>}
-          <kbd className={KEY_CAP_CLASS}>{alternative}</kbd>
+    <span className="st-keys">
+      {keys.split(' / ').map((alternative, index) => (
+        <span key={`${alternative}-${index}`} className="st-keys">
+          {index > 0 && <span className="st-desc">or</span>}
+          <Kbd>{alternative}</Kbd>
         </span>
       ))}
     </span>

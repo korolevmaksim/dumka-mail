@@ -1,62 +1,39 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import {
-  answerKey, answerProgress, buildAnswerReply, clearAnswers, EMPTY_ANSWERS, getAnswers, greeting, protectLastAnswer, setAnswer, updateAnswers,
-  type AnswerState,
-} from '../renderer/src/components/reader/reply/answers';
-import type { MessageRequest } from '../renderer/src/components/reader/reply/requests';
+import { describe, expect, it } from 'vitest';
+import { firstName, greeting, quickReplies } from '../renderer/src/components/reader/reply/answers';
+import { messageRequests } from '../renderer/src/components/reader/reply/requests';
 
-const requests: MessageRequest[] = ['Can you join?', 'Who will call them?'].map((quote, index) => ({ id: String(index), messageId: 'm1', quote, choices: [] }));
-const state = (answers: AnswerState['answers'], patch: Partial<AnswerState> = {}): AnswerState => ({ ...EMPTY_ANSWERS, answers, ...patch });
-const yes = { kind: 'choice', id: 'yes', text: 'Yes.' } as const;
-const skip = { kind: 'skip' } as const;
+// Monday.
+const SENT = new Date(2027, 0, 11, 10);
+const replies = (bodyPlain: string) => quickReplies('Jo Park', messageRequests({ id: 'm1', receivedAt: SENT.toISOString(), bodyPlain, snippet: '' }), SENT);
 
-describe('answer steps', () => {
-  it('needs an answer or an explicit skip for every question before the review', () => {
-    expect(answerProgress(requests, state({}))).toMatchObject({ step: 'choose', nextId: '0' });
-    expect(answerProgress(requests, state({ 0: yes }))).toMatchObject({ step: 'next', nextId: '1' });
-    expect(answerProgress(requests, state({ 0: yes, 1: { kind: 'custom', text: '  ' } }))).toMatchObject({ step: 'next', nextId: '1' });
-    expect(answerProgress(requests, state({ 0: yes, 1: skip }))).toMatchObject({ step: 'review', answered: 1, skipped: 1 });
-    expect(answerProgress(requests, state({ 0: yes, 1: skip }, { reviewing: true })).step).toBe('edit');
-    expect(answerProgress(requests, state({ 0: skip, 1: skip })).step).toBe('write');
-    expect(answerProgress(requests, state({ 0: yes, 1: yes }, { handedOff: true })).step).toBe('none');
-    expect(answerProgress([], EMPTY_ANSWERS).step).toBe('none');
-  });
-});
-
-describe('answers in memory', () => {
-  const key = answerKey('a@example.test', 't1', 'm1');
-  beforeEach(() => clearAnswers(key));
-
-  it('belong to one account, conversation and message', () => {
-    setAnswer(key, '0', yes);
-    expect(getAnswers(key).answers).toEqual({ 0: yes });
-    expect(getAnswers(answerKey('b@example.test', 't1', 'm1'))).toBe(EMPTY_ANSWERS);
-    expect(getAnswers(answerKey('a@example.test', 't1', 'm2'))).toBe(EMPTY_ANSWERS);
+describe('quick replies', () => {
+  it('answer the one question directly', () => {
+    const found = replies('Can you join us for lunch?');
+    expect(found.map(reply => reply.id)).toEqual(['yes', 'no', 'needTime']);
+    expect(found[0].body).toBe('Hi Jo,\n\nYes, that works for me.');
   });
 
-  it('leave the review when one changes', () => {
-    setAnswer(key, '0', yes);
-    updateAnswers(key, current => ({ ...current, reviewing: true }));
-    setAnswer(key, '0', null);
-    expect(getAnswers(key)).toMatchObject({ answers: {}, reviewing: false });
-  });
-});
-
-describe('the reply text', () => {
-  it('puts every answer under its question and never mentions skipped ones', () => {
-    expect(buildAnswerReply('Jo Park', requests, { 0: yes, 1: skip })).toBe('Hi Jo,\n\n> Can you join?\nYes.');
-    expect(buildAnswerReply('Jo Park', requests.slice(0, 1), { 0: yes })).toBe('Hi Jo,\n\nYes.');
-    expect(buildAnswerReply('Jo Park', requests, { 0: skip, 1: skip })).toBe('');
+  it('put the answer under its question when several are asked', () => {
+    const found = replies('What changed?\n\nCan you join us for lunch?');
+    expect(found[0].body).toBe('Hi Jo,\n\n> Can you join us for lunch?\nYes, that works for me.');
+    expect(found.at(-1)?.body).not.toContain('>');
   });
 
-  it('greets by name only when it is clearly a person', () => {
+  it('name the deadline of a request', () => {
+    expect(replies('Please send the numbers by Wednesday.')[0]).toMatchObject({ label: 'Will do by Wed, Jan 13' });
+  });
+
+  it('leave proposed times to their own buttons', () => {
+    expect(replies('Are you free Wednesday at 2pm or Thursday at 3pm?').map(reply => reply.label)).toEqual(['Neither works']);
+  });
+
+  it('offer nothing when nothing is asked', () => {
+    expect(replies('The launch is done.')).toEqual([]);
+  });
+
+  it('greet by name only when it is clearly a person', () => {
     expect(greeting('Jo Park')).toBe('Hi Jo,');
+    expect(firstName('Jo Park')).toBe('Jo');
     for (const name of ['', 'jo@example.test', 'Acme Support', 'J. Park']) expect(greeting(name)).toBe('Hello,');
-  });
-
-  it('keeps an answer that the signature builder would take for a sign-off', () => {
-    const dropsName = (text: string) => text.replace(/\nAlex$/, '');
-    expect(protectLastAnswer('Hi Jo,\n\nAlex', dropsName)).toBe('Hi Jo,\n\nAlex\n\nThanks,');
-    expect(protectLastAnswer('Hi Jo,\n\nYes.', dropsName)).toBe('Hi Jo,\n\nYes.');
   });
 });

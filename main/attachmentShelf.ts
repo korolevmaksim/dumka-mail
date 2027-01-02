@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3';
 import {
-  byRecentFile, matchesShelfSource, rasterMime, SHELF_FILE_LIMIT, SHELF_THREAD_BATCH,
+  byRecentFile, matchesShelfSource, rasterMime, shelfLimit, shelfPartPlacement, SHELF_THREAD_BATCH,
   SHELF_THUMBNAIL_CHARS, type ShelfCursor, type ShelfFile, type ShelfFileKey, type ShelfPage, type ShelfRequest,
 } from '../shared/attachmentShelf';
 import { parseSearchQuery } from '../shared/search';
@@ -8,6 +8,27 @@ import type { AttachmentMetadata } from '../shared/types';
 
 const MESSAGE_BUDGET = 128;
 const JSON_CHAR_BUDGET = 2 * 1024 * 1024;
+const BODY_CHAR_LIMIT = 512 * 1024;
+
+/** Whether a body embeds this picture. Read only for larger pictures marked inline. */
+const EMBEDS_SQL = `SELECT length(body_html) AS size,
+  (instr(lower(substr(body_html, 1, ${BODY_CHAR_LIMIT})), ?) > 0 OR instr(lower(substr(body_html, 1, ${BODY_CHAR_LIMIT})), ?) > 0) AS embeds
+  FROM messages WHERE rowid = ?`;
+
+const THUMBNAIL_CHAR_BUDGET = 3 * 1024 * 1024;
+
+function cidReference(contentId: string): string {
+  return contentId.trim().replace(/^<|>$/g, '').toLowerCase();
+}
+
+function encodedCid(cid: string): string {
+  try {
+    return encodeURIComponent(cid).toLowerCase();
+  } catch (error) {
+    if (error instanceof URIError) return cid;
+    throw error;
+  }
+}
 
 interface ShelfRow {
   rowId: number;
@@ -58,13 +79,16 @@ export function listShelfFiles(db: Database.Database, request: ShelfRequest): Sh
   }
   const parsed = parseSearchQuery(query);
   const hits = new Set(request.messageIds);
+  const limit = shelfLimit(request.limit);
   const rows = db.prepare<[string, string, string, number, number], ShelfRow>(SHELF_ROWS_SQL);
+  let embeds: Database.Statement<[string, string, number], { size: number | null; embeds: number | null }> | undefined;
   const files: ShelfFile[] = [];
   const page = (next?: ShelfCursor): ShelfPage => ({
-    files: files.sort(byRecentFile).slice(0, SHELF_FILE_LIMIT + 1), cursor: next,
+    files: files.sort(byRecentFile).slice(0, limit + 1), cursor: next,
   });
   let remaining = MESSAGE_BUDGET;
   let chars = JSON_CHAR_BUDGET;
+  let thumbnailChars = THUMBNAIL_CHAR_BUDGET;
   for (let i = cursor?.threadIndex ?? 0; i < threadIds.length; ++i) {
     const threadId = threadIds[i];
     const start = cursor?.threadIndex === i ? cursor : undefined;
@@ -80,15 +104,26 @@ export function listShelfFiles(db: Database.Database, request: ShelfRequest): Sh
         let added = 0;
         for (const [index, part] of parts.entries()) {
           if (!isAttachment(part)) continue;
-          if ((part.isInline || part.contentId) && part.mimeType.toLowerCase().startsWith('image/')) continue;
+          const placement = shelfPartPlacement(part);
+          if (placement === 'hide') continue;
+          if (placement === 'unlessEmbedded') {
+            embeds ??= db.prepare(EMBEDS_SQL);
+            const cid = cidReference(String(part.contentId));
+            const body = embeds.get(`cid:${cid}`, `cid:${encodedCid(cid)}`, row.rowId);
+            const size = body?.size ?? 0;
+            chars -= Math.min(size, BODY_CHAR_LIMIT);
+            // A body too long to check keeps the picture in its conversation only.
+            if (body?.embeds || size > BODY_CHAR_LIMIT) continue;
+          }
           const { id, filename, mimeType, sizeBytes, base64Data } = part;
-          const thumbnail = base64Data && base64Data.length <= SHELF_THUMBNAIL_CHARS && rasterMime(mimeType)
+          const thumbnail = base64Data && base64Data.length <= SHELF_THUMBNAIL_CHARS && thumbnailChars > 0 && rasterMime(mimeType)
             ? base64Data : undefined;
+          thumbnailChars -= thumbnail?.length ?? 0;
           files.push({
             accountId, threadId, messageId: row.id, index, id, filename, mimeType, sizeBytes,
             senderName: row.senderName, senderEmail: row.senderEmail, receivedAt: row.receivedAt, thumbnail,
           });
-          if (++added > SHELF_FILE_LIMIT) break;
+          if (++added > limit) break;
         }
       }
       if (!remaining || chars <= 0) return page({ threadIndex: i, receivedAt: row.receivedAt, rowId: row.rowId });

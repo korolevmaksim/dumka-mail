@@ -13,6 +13,8 @@ export interface WaitingMailboxOptions {
   radarThreadKeys?: ReadonlySet<string>;
   /** A sent conversation older than this is no longer considered waiting (default 30). */
   maxAgeDays?: number;
+  /** Only what the radar reports and sent mail with a reminder ahead. */
+  trackedOnly?: boolean;
 }
 
 export const DEFAULT_WAITING_MAX_AGE_DAYS = 30;
@@ -40,8 +42,12 @@ export function isWaitingThread(
 ): boolean {
   if (isTrashOrSpam(thread) || isMutedThread(thread, options)) return false;
   const waiting = options.waiting || {};
-  if (thread.id && waiting.radarThreadKeys?.has(waitingThreadKey(thread.accountId, thread.id))) return true;
+  if (thread.id && waiting.radarThreadKeys?.has(waitingThreadKey(thread.accountId, thread.id))) {
+    // A reply that arrived after the radar was read ends the wait at once.
+    return !(waiting.trackedOnly && thread.signals && !thread.signals.fromUser);
+  }
   if (!thread.signals?.fromUser || !threadHasLabel(thread, 'SENT')) return false;
+  if (waiting.trackedOnly) return hasFutureReminder(thread, now);
   const lastAt = thread.lastMessageAt ? Date.parse(thread.lastMessageAt) : NaN;
   if (!Number.isFinite(lastAt)) return false;
   const maxAgeDays = waiting.maxAgeDays && waiting.maxAgeDays > 0 ? waiting.maxAgeDays : DEFAULT_WAITING_MAX_AGE_DAYS;

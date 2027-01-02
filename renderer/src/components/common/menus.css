@@ -1,0 +1,57 @@
+/* Snooze, label and select menus: the shared popover look on surfaces their hosts place. */
+@layer components {
+  .ui-pop.menu-surface { display: flex; flex-direction: column; overflow: hidden; max-height: min(520px, calc(100vh - 16px)); }
+  .ui-pop.menu-anchored { position: absolute; z-index: 60; top: calc(100% + 6px); width: 340px; }
+  .ui-pop.menu-anchored[data-align="right"] { right: 0; }
+  .ui-pop.menu-anchored[data-align="left"] { left: 0; }
+  .ui-pop.menu-hosted { position: static; z-index: 30; width: 300px; max-height: 380px; }
+  .ui-pop.menu-floating { position: relative; z-index: auto; width: min(360px, 100%); margin-top: 14vh; }
+  .ui-scrim.menu-scrim { place-items: start center; }
+
+  .menu-head { display: flex; align-items: center; gap: 8px; padding: 6px 4px 6px 9px; }
+  .menu-head > div { flex: 1; min-width: 0; }
+  .menu-head strong { display: block; font-weight: 600; }
+  .menu-head span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .menu-input { flex: none; margin: 2px 2px 6px; }
+  .menu-input input::-webkit-search-cancel-button { display: none; }
+  .menu-list { min-height: 0; overflow-y: auto; }
+  .menu-note { padding: 8px 9px; color: var(--text-tertiary); font-size: var(--meta); }
+  .menu-status { padding: 0 9px 6px; color: var(--text-secondary); font-size: var(--meta); }
+  .menu-status[data-error] { color: var(--danger-solid); }
+  .menu-surface .ui-menu-sep { flex: none; }
+  .menu-surface .ui-menu-item .ui-meta { font-variant-numeric: tabular-nums; }
+  .menu-surface .ui-menu-item[data-active="true"] { background: var(--selected-row); }
+  .menu-surface .ui-menu-item[data-active="true"] .ui-meta { color: var(--text-secondary); }
+  .menu-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .snooze-custom { display: flex; flex-direction: column; gap: 8px; padding: 4px 6px 6px; }
+  .snooze-custom-fields { display: grid; grid-template-columns: minmax(0, 1fr) 84px; gap: 8px; }
+  .snooze-custom-fields input { font-variant-numeric: tabular-nums; }
+  .snooze-custom-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .snooze-custom-foot [data-error] { color: var(--danger-solid); }
+
+  .label-row { display: flex; align-items: center; border-radius: 7px; }
+  .label-row:hover { background: var(--hover-row); }
+  .label-row[data-active="true"] { background: var(--selected-row); }
+  .label-row > .ui-menu-item { flex: 1; min-width: 0; }
+  .label-row > .ui-menu-item:hover, .label-row > .ui-menu-item:focus { background: transparent; }
+  .label-row > .ui-icon-btn { margin-right: 4px; opacity: 0; }
+  .label-row:is(:hover, :focus-within, [data-active="true"]) > .ui-icon-btn { opacity: 1; }
+  .label-dot { flex: none; width: 10px; height: 10px; margin: 0 2px; border-radius: 3px; }
+  .label-parent { display: flex; align-items: center; gap: 10px; min-height: 28px; padding: 4px 9px; color: var(--text-tertiary); font-size: var(--meta); font-weight: 600; }
+  .label-parent svg { width: 15px; height: 15px; flex: none; }
+  .ui-menu-item > svg.label-check { color: var(--accent-solid); }
+
+  .select-root { position: relative; }
+  .ui-input.select-trigger { display: flex; align-items: center; gap: 6px; text-align: left; cursor: pointer; }
+  .select-trigger span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .select-trigger span[data-empty] { color: var(--text-tertiary); }
+  .select-trigger svg { width: 14px; height: 14px; flex: none; color: var(--text-tertiary); }
+  .ui-pop.select-pop { position: absolute; z-index: 60; top: calc(100% + 4px); right: 0; width: max(100%, 260px); }
+  .ui-pop.select-pop[data-up] { top: auto; bottom: calc(100% + 4px); }
+  .select-pop .menu-list { max-height: 240px; }
+}
+
+/* The field around the input already shows the focus. */
+.ui-pop .ui-search input:focus-visible { outline: none; }

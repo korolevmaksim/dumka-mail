@@ -4,7 +4,7 @@ import type { MailboxView, ShortcutSettings } from './types';
 export interface MailboxEmptyCopy {
   title: string;
   body: string;
-  action: 'none' | 'clearSearch' | 'retryLoad';
+  action: 'none' | 'clearSearch' | 'retryLoad' | 'clearFilter';
   /** True while the first sync of an account in scope is still running. */
   busy?: boolean;
 }
@@ -23,42 +23,48 @@ export const MAILBOX_LOAD_FAILED_COPY: MailboxEmptyCopy = {
   action: 'retryLoad',
 };
 
+export const FILTERED_EMPTY_COPY: MailboxEmptyCopy = {
+  title: 'Nothing matches this filter',
+  body: 'Other conversations are hidden by the filter you chose.',
+  action: 'clearFilter',
+};
+
 const MAILBOX_EMPTY: Record<MailboxView, { title: string; body: string }> = {
   inbox: {
     title: 'Inbox is clear',
     body: 'New conversations appear here as they arrive.',
   },
   later: {
-    title: 'Nothing in Later',
-    body: 'Conversations you remind yourself about wait here until their time.',
+    title: 'Nothing snoozed',
+    body: 'Snoozed conversations wait here and come back to your inbox on time.',
   },
   waiting: {
-    title: 'Nothing waiting',
-    body: 'Conversations you answered and are waiting to hear back on appear here.',
+    title: 'Nobody owes you a reply',
+    body: 'Mail where you asked for something or set a reminder shows up here.',
   },
   drafts: {
-    title: 'No saved drafts',
-    body: 'Unsent compose drafts appear here when draft restore is enabled.',
+    title: 'No drafts',
+    body: 'Messages you start writing are kept here.',
   },
   sent: {
     title: 'No sent conversations',
     body: 'Recent sent mail appears here after sync.',
   },
   allMail: {
-    title: 'No cached mail',
+    title: 'No mail yet',
     body: 'Every conversation outside Trash and Spam appears here after sync.',
   },
   trash: {
     title: 'Trash is empty',
-    body: 'Deleted conversations appear here while they are cached locally.',
+    body: 'Conversations you move to Trash appear here.',
   },
   spam: {
-    title: 'Spam is empty',
-    body: 'Reported spam appears here while it is cached locally.',
+    title: 'No spam',
+    body: 'Mail reported as spam appears here.',
   },
   muted: {
     title: 'No muted conversations',
-    body: 'Ignored threads appear here when they carry the Dumka muted label.',
+    body: 'Mute a noisy conversation to stop hearing about it.',
   },
 };
 
@@ -66,17 +72,19 @@ export function mailboxEmptyCopy(
   mailboxId: MailboxView,
   searchQuery: string,
   settings?: ShortcutSettings,
-  options: { fetchingInbox?: boolean; loadFailed?: boolean } = {},
+  options: { fetchingInbox?: boolean; loadFailed?: boolean; filtered?: boolean; label?: string } = {},
 ): MailboxEmptyCopy {
   if (options.loadFailed) return { ...MAILBOX_LOAD_FAILED_COPY };
   // Never claim an empty ("Inbox is clear") mailbox before the first sync.
   if (options.fetchingInbox && !searchQuery.trim()) {
     return { ...FETCHING_INBOX_EMPTY_COPY };
   }
+  if (options.filtered) return { ...FILTERED_EMPTY_COPY };
+  if (options.label) return { title: 'No conversations with this label', body: `Conversations labelled “${options.label}” appear here.`, action: 'none' };
   if (searchQuery.trim()) {
     return {
-      title: 'No matching conversations',
-      body: `Nothing in this mailbox matches “${searchQuery.trim()}”.`,
+      title: 'No matches',
+      body: `Nothing matches “${searchQuery.trim()}”.`,
       action: 'clearSearch',
     };
   }

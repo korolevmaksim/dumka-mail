@@ -2,6 +2,7 @@
 // the React renderer. Keep this file free of Electron, Node, React, and DOM
 // imports.
 
+import type { ParsedSearchQuery } from './search';
 import type { MailLabelDefinition, MailThread } from './types';
 
 /** Default pill color, mirrors `Palette.accent` (`--accent` in renderer/src/index.css). */
@@ -277,6 +278,12 @@ export function flattenLabelTree(nodes: LabelTreeNode[]): LabelTreeNode[] {
   return result;
 }
 
+/** A tree from nodes that may be a tree or an already flattened list whose parents still carry their children. */
+export function normalizeLabelTree(nodes: LabelTreeNode[]): LabelTreeNode[] {
+  const nested = new Set(nodes.flatMap(node => flattenLabelTree(node.children).map(child => child.fullName)));
+  return nested.size === 0 ? nodes : nodes.filter(node => !nested.has(node.fullName));
+}
+
 export function labelTreeNodeMatchesQuery(node: LabelTreeNode, query: string): boolean {
   const normalizedQuery = normalizedLabelSearchValue(query);
   if (!normalizedQuery) return true;
@@ -298,4 +305,44 @@ export function filterLabelTree(nodes: LabelTreeNode[], query: string): LabelTre
 
 export function selectableLabeledNodes(nodes: LabelTreeNode[]): LabelTreeNode[] {
   return flattenLabelTree(nodes).filter((node): node is LabelTreeNode & { label: MailLabelDefinition } => Boolean(node.label));
+}
+
+const LABEL_DOT_COLORS = ['#D9822B', '#3F9B6B', '#4A7FD4', '#B45AA0', '#8A6FD1', '#C9A227', '#2F9AA0', '#D0533F'];
+
+/** The label's Gmail colour, else a stable one derived from its name. */
+export function labelDotColor(label: Pick<MailLabelDefinition, 'name' | 'colorHex'>): string {
+  if (label.colorHex && /^#[0-9a-f]{6}$/i.test(label.colorHex)) return label.colorHex;
+  let hash = 7;
+  for (const char of label.name.toLowerCase()) hash = (hash * 31 + (char.codePointAt(0) || 0)) >>> 0;
+  return LABEL_DOT_COLORS[hash % LABEL_DOT_COLORS.length];
+}
+
+/** Search that lists the conversations carrying this label. */
+export function labelSearchQuery(label: Pick<MailLabelDefinition, 'name'>): string {
+  return `label:"${label.name.replace(/"/g, '""')}"`;
+}
+
+/** Labels the person made, as shown in navigation. */
+export function browsableLabels(labels: readonly MailLabelDefinition[], hiddenName = ''): MailLabelDefinition[] {
+  return labels.filter(label => label.type === 'user' && label.labelListVisibility !== 'labelHide'
+    && label.name.trim().toLowerCase() !== hiddenName.toLowerCase());
+}
+
+/** The person's own labels on a conversation, with their real names. */
+export function userLabelsOfThread(thread: Pick<MailThread, 'accountId' | 'labelIds'>, labels: readonly MailLabelDefinition[], hiddenName = ''): MailLabelDefinition[] {
+  if (labels.length === 0) return [];
+  const account = thread.accountId.trim().toLowerCase();
+  return browsableLabels(labels, hiddenName).filter(label => label.accountId.trim().toLowerCase() === account && thread.labelIds.includes(label.id));
+}
+
+/** The label a query browses when the query is nothing but `label:"…"`. */
+export function browsedLabel(parsed: ParsedSearchQuery, labels: readonly MailLabelDefinition[]): MailLabelDefinition | null {
+  if (!parsed.label) return null;
+  for (const [key, value] of Object.entries(parsed)) {
+    if (key === 'label' || value === undefined || value === null || value === '') continue;
+    if (Array.isArray(value) && value.length === 0) continue;
+    return null;
+  }
+  const wanted = normalizedLabelSearchValue(parsed.label);
+  return browsableLabels(labels).find(label => normalizedLabelSearchValue(label.name) === wanted) || null;
 }

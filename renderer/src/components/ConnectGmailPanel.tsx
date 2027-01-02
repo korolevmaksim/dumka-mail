@@ -1,72 +1,67 @@
-import { AlertTriangle, LoaderCircle } from 'lucide-react';
-import { Wave } from './layout/HarborArt';
+import { AlertTriangle, HardDrive, Layers, LoaderCircle, Mail, ShieldCheck, Undo2 } from 'lucide-react';
 import { useAppStore } from '../stores/AppStore';
 import { googleSignInErrorCopy } from '../../../shared/googleSignInErrors';
+import { Button } from './ui';
+import './common/status.css';
+
+const POINTS = [
+  { icon: Layers, text: 'What needs you comes first. Newsletters and promotions wait in Low priority.' },
+  { icon: Undo2, text: 'Archiving and moving can be undone with one key.' },
+  { icon: ShieldCheck, text: 'Nothing is sent, deleted or unsubscribed without you.' },
+  { icon: HardDrive, text: 'Sorting works on this device without AI. You choose which accounts AI can read.' },
+];
 
 export function ConnectGmailPanel() {
   const store = useAppStore();
   const error = store.signInError;
   const copy = error ? googleSignInErrorCopy(error) : null;
   const connect = () => void store.onboardAccount('');
+  const busy = store.signInBusy;
+  // The sidebar is hidden until an account is connected.
+  const settings = <Button variant="ghost" onClick={() => store.setSettingsOpen(true)}>Settings</Button>;
+  const action = (label: string) => (
+    <Button variant="primary" icon={busy ? LoaderCircle : undefined} className={busy ? 'app-spin' : undefined} onClick={connect}>{label}</Button>
+  );
 
   if (error && copy) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-5 overflow-auto bg-[var(--panel-bg)] p-8 text-center">
-        <AlertTriangle aria-hidden="true" className="h-12 w-12 text-[var(--warning-solid)] opacity-80" />
-        <div role="alert" className="max-w-md">
-          <h1 className="text-[calc(25px*var(--font-scale))] tracking-tight font-semibold text-[var(--text-primary)]">
-            {copy.title}
-          </h1>
-          <p className="mt-2 text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">
-            {copy.body}
-          </p>
-          {error.expectedPath && (
-            <div className="mt-3 text-left">
-              <p className="text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">
-                {error.code === 'GOOGLE_OAUTH_CLIENT_MISSING' ? 'Expected file:' : 'File:'}
-              </p>
-              <code className="mt-1 block select-text break-all rounded-md border border-[var(--border)] bg-[var(--app-bg)] px-2 py-1.5 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)]">
-                {error.expectedPath}
-              </code>
-            </div>
-          )}
+      <main className="status-screen">
+        <div className="status-col">
+          <span className="status-mark" data-tone="warning"><AlertTriangle aria-hidden="true" /></span>
+          <div role="alert" className="w-full">
+            <h1 className="ui-heading">{copy.title}</h1>
+            <p className="status-lead">{copy.body}</p>
+            {error.expectedPath && (
+              <div className="status-path mt-4">
+                <p className="ui-label">{error.code === 'GOOGLE_OAUTH_CLIENT_MISSING' ? 'Expected file' : 'File'}</p>
+                <code className="ui-inset">{error.expectedPath}</code>
+              </div>
+            )}
+          </div>
+          <div className="status-actions">{action('Try again')}{settings}</div>
         </div>
-        <button
-          type="button"
-          onClick={connect}
-          className="inline-flex items-center gap-2 rounded-lg bg-[var(--accent-fill)] px-4 py-2 text-[calc(13px*var(--font-scale))] font-semibold text-[var(--on-accent)] hover:opacity-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-        >
-          {store.signInBusy && <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin motion-reduce:animate-none" />}
-          Retry
-        </button>
-      </div>
+      </main>
     );
   }
 
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-5 overflow-auto bg-[var(--panel-bg)] p-8 text-center">
-      <div className="text-[var(--accent-solid)] [&>svg]:w-12"><Wave /></div>
-      <div className="max-w-md">
-        <h1 className="text-[calc(25px*var(--font-scale))] tracking-tight font-semibold text-[var(--text-primary)]">
-          Connect Gmail to start
-        </h1>
-        <p className="mt-2 text-[calc(13px*var(--font-scale))] leading-relaxed text-[var(--text-secondary)]">
-          Dumka syncs mail to this device. Your inbox puts replies, invitations and messages to read in separate sections.
-        </p>
-        <ul className="mx-auto mt-3 flex max-w-sm flex-col gap-3 text-left text-[calc(13px*var(--font-scale))] leading-snug text-[var(--text-secondary)]" data-first-run-points>
-          <li className="flex gap-2"><span aria-hidden="true" className="mt-[6px] h-1 w-1 shrink-0 rounded-full bg-[var(--text-tertiary)]" />Archiving and moving can be undone with one key.</li>
-          <li className="flex gap-2"><span aria-hidden="true" className="mt-[6px] h-1 w-1 shrink-0 rounded-full bg-[var(--text-tertiary)]" />Nothing is sent, deleted or unsubscribed without you.</li>
-          <li className="flex gap-2"><span aria-hidden="true" className="mt-[6px] h-1 w-1 shrink-0 rounded-full bg-[var(--text-tertiary)]" />Local rules work without AI. You choose which accounts a model can read.</li>
+    <main className="status-screen">
+      <div className="status-col">
+        <span className="status-mark"><Mail aria-hidden="true" /></span>
+        <div>
+          <h1 className="ui-heading">Welcome to Dumka Mail</h1>
+          <p className="status-lead">Connect your Gmail account to get started. Dumka keeps a copy of your mail on this device, so it stays fast.</p>
+        </div>
+        <ul className="ui-inset status-points" data-first-run-points>
+          {POINTS.map(({ icon: Icon, text }) => <li key={text}><Icon aria-hidden="true" /><span>{text}</span></li>)}
         </ul>
+        <div>
+          <div className="status-actions">{action(busy ? 'Waiting for Google…' : 'Connect Gmail')}{settings}</div>
+          <p className="ui-meta mt-3" role="status">
+            {busy ? 'Finish signing in with your browser, or click again to start over.' : 'Google sign-in opens in your browser.'}
+          </p>
+        </div>
       </div>
-      <button
-        type="button"
-        onClick={connect}
-        className="inline-flex items-center gap-2 rounded-lg bg-[var(--accent-fill)] px-4 py-2 text-[calc(13px*var(--font-scale))] font-semibold text-[var(--on-accent)] hover:opacity-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-      >
-        {store.signInBusy && <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin motion-reduce:animate-none" />}
-        {store.signInBusy ? 'Waiting for Google… (click to restart)' : 'Connect Gmail'}
-      </button>
-    </div>
+    </main>
   );
 }

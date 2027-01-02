@@ -1,7 +1,6 @@
-import { useMemo } from 'react';
-import { ArrowUpRight, Mail } from 'lucide-react';
+import { useId, useMemo } from 'react';
 import type { CalendarEvent, MailThread } from '../../../shared/types';
-import { CAL_FOCUS } from './calendarUi';
+import { Avatar } from '../components/ui';
 
 interface CalendarRelatedMailProps {
   event: CalendarEvent;
@@ -26,9 +25,12 @@ function threadSenderLabel(thread: MailThread): string {
 }
 
 export function CalendarRelatedMail({ event, threads, onOpen }: CalendarRelatedMailProps) {
+  const id = useId();
   const sourceThread = threads.find(thread => thread.accountId === event.accountId && thread.id === event.sourceThreadId) || null;
   const suggestions = useMemo(() => {
     const attendeeEmails = new Set(event.attendees.map(attendee => attendee.email.toLowerCase()));
+    // The person's own address is on every conversation and relates nothing.
+    attendeeEmails.delete(event.accountId.toLowerCase());
     const eventTokens = subjectTokens(event.summary);
     return threads
       .filter(thread => thread.accountId === event.accountId && thread.id !== sourceThread?.id)
@@ -47,65 +49,30 @@ export function CalendarRelatedMail({ event, threads, onOpen }: CalendarRelatedM
 
   if (!sourceThread && suggestions.length === 0) return null;
 
-  const sourceSender = sourceThread ? threadSenderLabel(sourceThread) : '';
+  const row = (thread: MailThread, linked: boolean) => {
+    const sender = threadSenderLabel(thread);
+    return (
+      <button key={`${thread.accountId}:${thread.id}`} type="button" className="cal-mail" data-linked={linked || undefined}
+        onClick={() => onOpen(thread)} title={thread.subject}>
+        <Avatar name={thread.senderNames.find(Boolean) || thread.senderEmail} seed={thread.senderEmail} size={26} />
+        <span>
+          <b>{thread.subject || '(No subject)'}</b>
+          {(linked || sender) && <small>{linked ? ['Linked conversation', sender].filter(Boolean).join(' · ') : sender}</small>}
+        </span>
+      </button>
+    );
+  };
 
   return (
-    <section aria-labelledby={`calendar-related-${event.id}`} className="border-t border-[var(--border)] pt-3">
-      <h3 id={`calendar-related-${event.id}`} className="mb-2 flex items-center gap-2 text-[calc(13px*var(--font-scale))] font-semibold text-[var(--text-primary)]">
-        <Mail className="h-4 w-4 text-[var(--text-secondary)]" strokeWidth={1.75} aria-hidden="true" />
-        Related mail
-      </h3>
-      <div className="flex flex-col gap-1">
-        {sourceThread && (
-          <button
-            type="button"
-            onClick={() => onOpen(sourceThread)}
-            title={sourceThread.subject}
-            className={`flex w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-[var(--row-radius)] border border-[var(--cal-accent-ring)] bg-[var(--cal-accent-tint)] px-2.5 py-2 text-left transition-opacity hover:opacity-90 ${CAL_FOCUS}`}
-          >
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-[calc(13px*var(--font-scale))] font-semibold text-[var(--cal-accent-text)]">
-                {sourceThread.subject || '(no subject)'}
-              </span>
-              {sourceSender && (
-                <span className="block truncate text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">
-                  Linked thread · {sourceSender}
-                </span>
-              )}
-            </span>
-            <ArrowUpRight aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--cal-accent-text)]" strokeWidth={1.75} />
-          </button>
-        )}
-        {suggestions.length > 0 && (
-          <>
-            <p className="mt-1 px-1 text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">Maybe related (same people or subject)</p>
-            {suggestions.map(thread => {
-              const sender = threadSenderLabel(thread);
-              return (
-                <button
-                  key={`${thread.accountId}:${thread.id}`}
-                  type="button"
-                  onClick={() => onOpen(thread)}
-                  title={thread.subject}
-                  className={`flex w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-[var(--row-radius)] px-2 py-1.5 text-left transition-colors hover:bg-[var(--hover-row)] ${CAL_FOCUS}`}
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[calc(13px*var(--font-scale))] font-medium text-[var(--text-primary)]">
-                      {thread.subject || '(no subject)'}
-                    </span>
-                    {sender && (
-                      <span className="block truncate text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">
-                        {sender}
-                      </span>
-                    )}
-                  </span>
-                  <ArrowUpRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-[var(--text-tertiary)]" strokeWidth={1.75} />
-                </button>
-              );
-            })}
-          </>
-        )}
-      </div>
+    <section className="cal-section" aria-labelledby={id}>
+      <div className="cal-section-head"><h3 id={id} className="ui-label">Related mail</h3></div>
+      {sourceThread && row(sourceThread, true)}
+      {suggestions.length > 0 && (
+        <>
+          <p className="ui-meta mb-1.5">Maybe related (same people or subject)</p>
+          {suggestions.map(thread => row(thread, false))}
+        </>
+      )}
     </section>
   );
 }

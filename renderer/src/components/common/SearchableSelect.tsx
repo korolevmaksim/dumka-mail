@@ -1,6 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, ChevronDown, Search } from 'lucide-react';
 import { filterSearchableOptions } from '../../../../shared/searchableOptions';
+import { useEscapeLayer } from '../../hooks/useEscapeLayer';
+import { cx } from '../ui';
+import './menus.css';
 
 interface SearchableSelectProps {
   value: string;
@@ -11,18 +14,25 @@ interface SearchableSelectProps {
   className?: string;
 }
 
+const POPOVER_HEIGHT = 300;
+
 export function SearchableSelect({
   value,
   options,
   onChange,
-  placeholder = 'Search...',
+  placeholder = 'Search…',
   emptyLabel = 'No matches',
   className = '',
 }: SearchableSelectProps) {
   const [open, setOpen] = useState(false);
+  const [up, setUp] = useState(false);
   const [query, setQuery] = useState('');
+  const [active, setActive] = useState(0);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const listId = useId();
 
   const selectableOptions = useMemo(() => {
     if (!value || options.includes(value)) return options;
@@ -34,85 +44,85 @@ export function SearchableSelect({
     [selectableOptions, query]
   );
 
-  useEffect(() => {
-    if (!open) return;
-    setQuery('');
-    requestAnimationFrame(() => inputRef.current?.focus());
-  }, [open]);
+  const close = () => {
+    setOpen(false);
+    triggerRef.current?.focus({ preventScroll: true });
+  };
+  useEscapeLayer(open, close);
 
   useEffect(() => {
     if (!open) return;
+    inputRef.current?.focus({ preventScroll: true });
     const handlePointerDown = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) {
-        setOpen(false);
-      }
+      if (!(event.target instanceof Node) || !rootRef.current?.contains(event.target)) setOpen(false);
     };
     window.addEventListener('pointerdown', handlePointerDown);
     return () => window.removeEventListener('pointerdown', handlePointerDown);
   }, [open]);
 
+  useEffect(() => {
+    if (open) listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: 'nearest' });
+  }, [open, active, query]);
+
+  const toggle = () => {
+    if (open) { setOpen(false); return; }
+    const rect = triggerRef.current?.getBoundingClientRect();
+    setUp(Boolean(rect && window.innerHeight - rect.bottom < POPOVER_HEIGHT && rect.top > window.innerHeight - rect.bottom));
+    setQuery('');
+    setActive(Math.max(0, selectableOptions.indexOf(value)));
+    setOpen(true);
+  };
+
   const pick = (nextValue: string) => {
     onChange(nextValue);
-    setOpen(false);
+    close();
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    } else if (event.key === 'Tab') {
+      setOpen(false);
+    } else if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && filteredOptions.length) {
+      event.preventDefault();
+      setActive(current => (current + (event.key === 'ArrowDown' ? 1 : -1) + filteredOptions.length) % filteredOptions.length);
+    } else if (event.key === 'Enter' && filteredOptions[active] !== undefined) {
+      event.preventDefault();
+      pick(filteredOptions[active]);
+    }
   };
 
   return (
-    <div ref={rootRef} className={`relative ${className}`}>
-      <button
-        type="button"
-        onClick={() => setOpen(prev => !prev)}
-        className="dm-control w-full min-w-0 bg-[var(--panel-bg)] border border-[var(--border)] rounded px-1.5 py-0.5 text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none cursor-pointer focus:outline focus:outline-2 focus:outline-[var(--accent)] flex items-center gap-1"
-        aria-haspopup="listbox"
-        aria-expanded={open}
-      >
-        <span className="flex-1 truncate text-left">{value || placeholder}</span>
-        <ChevronDown className="w-3 h-3 text-[var(--text-secondary)] shrink-0" />
+    <div ref={rootRef} className={cx('select-root', className)}>
+      <button ref={triggerRef} type="button" onClick={toggle} className="ui-input select-trigger"
+        aria-haspopup="listbox" aria-expanded={open} title={value || undefined}>
+        <span data-empty={value ? undefined : true}>{value || placeholder}</span>
+        <ChevronDown aria-hidden="true" />
       </button>
 
       {open && (
-        <div className="dm-overlay absolute right-0 top-full z-50 mt-1 w-[260px] rounded-md border border-[var(--strong-border)] bg-[var(--panel-bg)] shadow-xl overflow-hidden">
-          <div className="flex items-center gap-1.5 px-2 py-1.5 border-b border-[var(--border)] bg-[var(--rail-bg)]">
-            <Search className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" />
-            <input
-              ref={inputRef}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Escape') {
-                  event.preventDefault();
-                  setOpen(false);
-                }
-                if (event.key === 'Enter' && filteredOptions[0]) {
-                  event.preventDefault();
-                  pick(filteredOptions[0]);
-                }
-              }}
-              placeholder={placeholder}
-              className="min-w-0 flex-1 bg-transparent border-0 outline-none text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] placeholder-[var(--text-tertiary)]"
-            />
+        <div className="ui-pop menu-surface select-pop" data-up={up || undefined}>
+          <div className="ui-search menu-input">
+            <Search aria-hidden="true" />
+            <input ref={inputRef} value={query} role="combobox" aria-expanded aria-controls={listId} aria-label={placeholder}
+              aria-activedescendant={filteredOptions[active] !== undefined ? `${listId}-${active}` : undefined}
+              onChange={event => { setQuery(event.target.value); setActive(0); }}
+              onKeyDown={onKeyDown} placeholder={placeholder} autoComplete="off" spellCheck={false} />
           </div>
-          <div role="listbox" className="max-h-[220px] overflow-y-auto py-1">
-            {filteredOptions.length === 0 ? (
-              <div className="px-2 py-2 text-[calc(11px*var(--font-scale))] text-[var(--text-secondary)]">
-                {emptyLabel}
-              </div>
-            ) : (
-              filteredOptions.map(option => (
-                <button
-                  key={option}
-                  type="button"
-                  role="option"
-                  aria-selected={option === value}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => pick(option)}
-                  className="w-full min-w-0 flex items-center gap-1.5 px-2 py-1.5 text-left text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] hover:bg-[var(--hover-row)] cursor-pointer"
-                >
-                  <Check className={`w-3 h-3 shrink-0 ${option === value ? 'opacity-100 text-[var(--accent-ink)]' : 'opacity-0'}`} />
-                  <span className="truncate">{option}</span>
-                </button>
-              ))
-            )}
+          <div ref={listRef} id={listId} role="listbox" aria-label={placeholder} className="menu-list">
+            {filteredOptions.map((option, index) => (
+              <button key={option} id={`${listId}-${index}`} type="button" role="option" tabIndex={-1}
+                aria-selected={option === value} data-active={index === active || undefined} className="ui-menu-item" title={option}
+                onMouseDown={event => event.preventDefault()} onMouseMove={() => setActive(index)} onClick={() => pick(option)}>
+                <span className="menu-text">{option}</span>
+                {option === value && <Check className="label-check" aria-hidden="true" />}
+              </button>
+            ))}
           </div>
+          {filteredOptions.length === 0 && <p className="menu-note" role="status">{emptyLabel}</p>}
         </div>
       )}
     </div>

@@ -18,16 +18,11 @@ const RESPONSES: Array<{ id: Answer; label: string; title: string }> = [
 /** "Going?  Yes | Maybe | No": the answer you gave is pressed. */
 export function CalendarRsvpActions({ currentStatus, disabled = false, onRespond }: CalendarRsvpActionsProps) {
   return (
-    <div className="flex flex-wrap items-center gap-2.5">
-      <span id="calendar-rsvp-label" className="text-[calc(13px*var(--font-scale))] font-semibold text-[var(--text-primary)]">Going?</span>
-      <CalendarSegmented
-        label="Going?"
-        options={RESPONSES}
-        value={currentStatus === 'needsAction' ? null : currentStatus}
-        disabled={disabled}
-        onChange={onRespond}
-      />
-      {currentStatus === 'needsAction' && <span className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">Not answered yet</span>}
+    <div className="ui-inset cal-rsvp">
+      <span>Going?</span>
+      <CalendarSegmented label="Going?" options={RESPONSES} value={currentStatus === 'needsAction' ? null : currentStatus}
+        disabled={disabled} onChange={onRespond} />
+      {currentStatus === 'needsAction' && <span className="ui-meta">Not answered yet</span>}
     </div>
   );
 }

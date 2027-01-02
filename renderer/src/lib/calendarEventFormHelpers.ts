@@ -33,6 +33,7 @@ function recurrenceLabel(recurrence: CalendarEventRecurrence): string | null {
 
 export function conflictTimeLabel(conflict: CalendarConflict, now: Date = new Date()): string {
   const anchor = new Date(conflict.occurrenceStartAt || conflict.overlapStartAt);
+  if (conflict.event.isAllDay) return `${formatWeekdayDay(anchor, now)} · All day`;
   return `${formatWeekdayDay(anchor, now)} · ${formatTimeRange(conflict.overlapStartAt, conflict.overlapEndAt, now)}`;
 }
 
@@ -132,4 +133,15 @@ export function sameBusyInterval(startA: string, endA: string, startB: string, e
   const toleranceMs = 60_000;
   return Math.abs(new Date(startA).getTime() - new Date(startB).getTime()) <= toleranceMs
     && Math.abs(new Date(endA).getTime() - new Date(endB).getTime()) <= toleranceMs;
+}
+
+export const REMINDER_OPTIONS: ReadonlyArray<readonly [number, string]> = [
+  [-1, 'Calendar default'], [0, 'At start time'], [5, '5 min before'], [10, '10 min before'],
+  [15, '15 min before'], [30, '30 min before'], [60, '1 h before'], [1440, '1 day before'],
+];
+
+/** The usual reminders, plus the event's own when it is not one of them. */
+export function reminderOptions(current: number): ReadonlyArray<readonly [number, string]> {
+  if (REMINDER_OPTIONS.some(([minutes]) => minutes === current)) return REMINDER_OPTIONS;
+  return [...REMINDER_OPTIONS, [current, `${formatDuration(current)} before`] as const].sort((a, b) => a[0] - b[0]);
 }

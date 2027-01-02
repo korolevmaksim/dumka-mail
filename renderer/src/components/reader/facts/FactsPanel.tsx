@@ -1,44 +1,51 @@
 // Dates, times and amounts of the conversation, each with the sentence it is in.
-import { useMemo } from 'react';
-import { ArrowRight } from 'lucide-react';
+import { useId, useState } from 'react';
+import { ChevronDown, ScanText } from 'lucide-react';
 import { formatDateTime } from '../../../../../shared/dateFormat';
-import type { MailMessage } from '../../../../../shared/types';
-import { threadFacts } from './mentions';
+import { previewProps, type SourceHandlers } from '../source/SourceLink';
+import type { ThreadFacts } from './mentions';
 
-interface FactsPanelProps {
-  id: string;
-  messages: readonly MailMessage[];
-  onSource: (messageId: string, quote: string) => void;
-}
+const PREVIEW = 3;
 
-export function FactsPanel({ id, messages, onSource }: FactsPanelProps) {
-  const { facts, hidden, unread, severalDays } = useMemo(() => threadFacts(messages), [messages]);
+export function FactsPanel({ found, onSource, onPreview }: SourceHandlers & { found: ThreadFacts }) {
+  const { facts, hidden, unread, severalDays } = found;
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  if (facts.length === 0) return null;
+  const values = [...new Set(facts.flatMap(fact => fact.values))];
   return (
-    <section id={id} className="reader-facts" aria-label="Facts in this conversation" data-reader-facts>
-      {facts.length === 0 && <p className="reader-note">No dates, times or amounts were found in {messages.length === 1 ? 'this message' : 'these messages'}.</p>}
-      {severalDays && <p className="reader-uncertain">More than one date is mentioned. Check which one applies.</p>}
-      {facts.length > 0 && (
-        <ul>
-          {facts.map(fact => (
-            <li key={fact.id}>
-              <button type="button" onClick={() => onSource(fact.messageId, fact.quote)} title="Show where this is written">
-                <span>
-                  <strong>{fact.values.join(' · ')}</strong>
+    <section className="reader-fact-group" aria-label="Dates and amounts in this conversation">
+      <button type="button" className="reader-fact reader-facts-toggle" aria-expanded={open} aria-controls={open ? id : undefined}
+        onClick={() => setOpen(value => !value)} data-reader-facts-toggle
+        title="Found by matching text on this computer. AI is not used, so some may be missed.">
+        <ScanText aria-hidden="true" />
+        <span className="reader-fact-main">
+          <span className="reader-facts-title">Mentioned</span>
+          {!open && <span className="ui-meta truncate">{values.slice(0, PREVIEW).join(' · ')}{values.length > PREVIEW && ' …'}</span>}
+        </span>
+        <ChevronDown aria-hidden="true" />
+      </button>
+      {open && (
+        <div id={id} className="reader-facts" data-reader-facts>
+          {severalDays && <p className="reader-uncertain">More than one date is mentioned. Check which one applies.</p>}
+          <ul>
+            {facts.map(fact => (
+              <li key={fact.id}>
+                <button type="button" onClick={() => onSource(fact.messageId, fact.quote)} title="Show where this is written"
+                  {...previewProps(fact.messageId, fact.quote, onPreview)}>
+                  <span className="reader-fact-values"><strong>{fact.values.join(' · ')}</strong><span className="ui-meta">{fact.sender} · {formatDateTime(fact.sentAt)}</span></span>
                   <q>{fact.quote}</q>
-                  <small>{fact.sender} · {formatDateTime(fact.sentAt)}</small>
-                  {fact.notes.length > 0 && <small className="reader-uncertain">Not certain: {fact.notes.join('. ')}.</small>}
-                </span>
-                <ArrowRight aria-hidden="true" />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {(hidden > 0 || unread > 0) && (
-        <p className="reader-note">
-          {hidden > 0 && `${hidden} more ${hidden === 1 ? 'sentence is' : 'sentences are'} not listed. `}
-          {unread > 0 && `${unread} older ${unread === 1 ? 'message was' : 'messages were'} not checked.`}
-        </p>
+                  {fact.notes.length > 0 && <span className="reader-uncertain">Not certain: {fact.notes.join('. ')}.</span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p className="ui-meta">
+            {hidden > 0 && `${hidden} more ${hidden === 1 ? 'sentence is' : 'sentences are'} not listed. `}
+            {unread > 0 && `${unread} older ${unread === 1 ? 'message was' : 'messages were'} not checked. `}
+            Found by matching text on this computer, without AI.
+          </p>
+        </div>
       )}
     </section>
   );

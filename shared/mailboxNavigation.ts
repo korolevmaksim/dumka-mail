@@ -5,7 +5,7 @@ export const MAILBOX_VIEW_ORDER: MailboxView[] = ['inbox', 'later', 'waiting', '
 
 export const MAILBOX_VIEW_LABELS: Record<MailboxView, string> = {
   inbox: 'Inbox',
-  later: 'Later',
+  later: 'Snoozed',
   waiting: 'Waiting',
   drafts: 'Drafts',
   sent: 'Sent',

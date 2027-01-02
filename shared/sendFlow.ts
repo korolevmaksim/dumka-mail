@@ -43,6 +43,17 @@ export interface OpenedThreadRef {
   id: string;
 }
 
+/** True when an inline reply has no reader to appear in: another conversation, or none, is open. */
+export function inlineDraftIsOrphaned(input: {
+  layout: 'inline' | 'floating' | undefined;
+  draft: { accountId: string; threadId?: string | null } | null | undefined;
+  opened: OpenedThreadRef | null | undefined;
+}): boolean {
+  if (input.layout !== 'inline' || !input.draft) return false;
+  const { draft, opened } = input;
+  return !opened || !draft.threadId || opened.id !== draft.threadId || opened.accountId !== draft.accountId;
+}
+
 /**
  * When the undo window ends, the reader closes only if it still shows the very
  * thread that was sent (compared against the *current* opened thread, never a
@@ -61,6 +72,18 @@ export function shouldCloseReaderAfterSend(input: {
 
 export function sendButtonLabel(afterSend: ComposeAfterSend, isReply: boolean): string {
   return isReply && afterSend === 'archive' ? 'Send and archive' : 'Send';
+}
+
+/**
+ * Labels of the two ways to send a reply. A conversation outside the inbox has
+ * nothing to archive, so there is one plain Send.
+ */
+export function replySendLabels(setting: unknown, threadLabelIds: readonly string[] | null | undefined): { primary: string; alternate: string | null; alternateArchives: boolean } {
+  const archives = (intent: SendIntent) => shouldArchiveOnSend({ afterSend: resolveAfterSend(setting, intent), threadId: 'reply', threadLabelIds });
+  if (!archives('default') && !archives('alternate')) return { primary: 'Send', alternate: null, alternateArchives: false };
+  return archives('default')
+    ? { primary: sendButtonLabel('archive', true), alternate: 'Send only', alternateArchives: false }
+    : { primary: 'Send', alternate: sendButtonLabel('archive', true), alternateArchives: true };
 }
 
 /** "Send and archive" whose archive step failed: the thread stays in the inbox. */

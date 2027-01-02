@@ -121,3 +121,71 @@ export function contrastRatio(a: Rgb, b: Rgb): number {
   const lb = relativeLuminance(b);
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }
+
+// --- Drawn colours: tinted ink and a solid selection, both at WCAG AA ------------
+
+export interface EventPalette {
+  /** Background of a block. */
+  tint: string;
+  /** Text on `tint`. */
+  ink: string;
+  /** Background of the selected block. */
+  fill: string;
+  /** Text on `fill`. */
+  onFill: string;
+}
+
+export const EVENT_INK_TINT = 0.18;
+const AA = 4.8;
+const WHITE: Rgb = { r: 255, g: 255, b: 255 };
+const BLACK: Rgb = { r: 17, g: 18, b: 17 };
+const LIGHT_SURFACE: Rgb = { r: 255, g: 255, b: 255 };
+const DARK_SURFACE: Rgb = { r: 26, g: 27, b: 27 };
+const paletteCache = new Map<string, EventPalette>();
+
+function toHex({ r, g, b }: Rgb): string {
+  return `#${[r, g, b].map(value => Math.round(value).toString(16).padStart(2, '0')).join('')}`;
+}
+
+/** Rounds to what is drawn, so the checked contrast is the real one. */
+function drawn(color: Rgb): Rgb {
+  return { r: Math.round(color.r), g: Math.round(color.g), b: Math.round(color.b) };
+}
+
+/** `color` moved towards `toward` just far enough to read on `background`. */
+function readable(color: Rgb, toward: Rgb, background: Rgb, from: number): Rgb {
+  for (let weight = from; weight < 1; weight += 0.05) {
+    const candidate = drawn(mixRgb(toward, color, weight));
+    if (contrastRatio(candidate, background) >= AA) return candidate;
+  }
+  return toward;
+}
+
+export function eventPalette(color: string, theme: 'light' | 'dark'): EventPalette {
+  const key = `${theme}:${color}`;
+  const cached = paletteCache.get(key);
+  if (cached) return cached;
+  const base = parseHexColor(color) || { r: 122, g: 135, b: 148 };
+  const dark = theme === 'dark';
+  const tint = drawn(mixRgb(base, dark ? DARK_SURFACE : LIGHT_SURFACE, dark ? EVENT_INK_TINT + 0.04 : EVENT_INK_TINT));
+  const ink = readable(base, dark ? WHITE : BLACK, tint, dark ? 0.4 : 0.45);
+  // Very light colours keep their brightness and take dark text.
+  const lightFill = relativeLuminance(base) > 0.5;
+  const fill = lightFill ? readable(base, WHITE, BLACK, 0) : readable(base, BLACK, WHITE, 0);
+  const palette = { tint: toHex(tint), ink: toHex(ink), fill: toHex(fill), onFill: toHex(lightFill ? BLACK : WHITE) };
+  if (paletteCache.size > 500) paletteCache.clear();
+  paletteCache.set(key, palette);
+  return palette;
+}
+
+/** Custom properties read by `.dm-calendar-event`; the stylesheet picks the theme's set. */
+export function eventColorVars(color: string): Record<string, string> {
+  const light = eventPalette(color, 'light');
+  const dark = eventPalette(color, 'dark');
+  return {
+    '--ev': color,
+    '--ev-tint-l': light.tint, '--ev-ink-l': light.ink,
+    '--ev-tint-d': dark.tint, '--ev-ink-d': dark.ink,
+    '--ev-fill': light.fill, '--ev-on-fill': light.onFill,
+  };
+}

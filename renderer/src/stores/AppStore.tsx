@@ -4,7 +4,7 @@ import { DEFAULT_ACCOUNT_DEFAULTS, normalizeAccountDefaults, normalizeAccountOve
 import type { GoogleSignInError } from '../../../shared/googleSignInErrors';
 import type { UnsubscribeTarget } from '../../../shared/unsubscribeConfirm';
 import type { ThreadDecisionMap } from '../../../shared/inboxSections';
-import type { AIRequestFailure } from './useAIState';
+import type { AIRequestFailure, AskScopeState } from './useAIState';
 import { useProductivityState, type ProductivityState } from './useProductivityState';
 import { useInboxSections, type InboxSectionsState } from './useInboxSections';
 import { useSenderRules, type SenderRulesState } from './useSenderRules';
@@ -302,7 +302,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
     useTranslucentPanels: false,
     enablePreviewPane: true,
     fontScale: 1.0,
-    readerMaxWidth: 'standard'
+    readerMaxWidth: 'standard',
+    sidebarStyle: 'tinted',
+    inboxOrder: 'priority'
   },
   data: {
     autoBackupEnabled: false,
@@ -373,6 +375,8 @@ export function mergeSettings(parsed: any): AppSettings {
   if (!['classic', 'soft'].includes(merged.appearance.interfaceStyle)) {
     merged.appearance.interfaceStyle = 'classic';
   }
+  if (merged.appearance.sidebarStyle !== 'plain') merged.appearance.sidebarStyle = 'tinted';
+  if (merged.appearance.inboxOrder !== 'newest') merged.appearance.inboxOrder = 'priority';
   // Adopt Harbor only for the previous out-of-box swatch. Future selections of blue stay blue.
   if (parsedSchemaVersion < 23 && merged.appearance.accentColorHex === '#668FEA') {
     merged.appearance.accentColorHex = DEFAULT_SETTINGS.appearance.accentColorHex;
@@ -419,7 +423,7 @@ interface CalendarFocusRequest {
   eventId: string;
 }
 
-interface AppStoreContextType extends ProductivityState, InboxSectionsState, SenderRulesState, SenderSectionsState {
+interface AppStoreContextType extends AskScopeState, ProductivityState, InboxSectionsState, SenderRulesState, SenderSectionsState {
   settingsLoaded: boolean;
   theme: 'light' | 'dark' | 'system';
   setTheme: (t: 'light' | 'dark' | 'system') => void;
@@ -490,6 +494,8 @@ interface AppStoreContextType extends ProductivityState, InboxSectionsState, Sen
   calendarDraftSeed: CalendarDraftSeed | null;
   clearCalendarDraftSeed: () => void;
   startCalendarEventFromThread: (thread?: MailThread | null) => void;
+  /** Opens the calendar's new-event form with these guests; nothing is created until it is saved. */
+  startCalendarEventWithGuests: (seed: Pick<CalendarDraftSeed, 'summary' | 'attendees'>) => void;
   calendarFocusRequest: CalendarFocusRequest | null;
   clearCalendarFocusRequest: () => void;
   openCalendarEvent: (event: CalendarEvent) => void;
@@ -641,7 +647,7 @@ interface AppStoreContextType extends ProductivityState, InboxSectionsState, Sen
   toggleThreadSelection: (threadId: string) => void;
   selectAllThreads: () => void;
   clearThreadSelection: () => void;
-  executeBatchMailAction: (kind: 'markRead' | 'markUnread' | 'markDone' | 'moveToTrash' | 'restoreFromTrash' | 'reportSpam' | 'restoreFromSpam', threadIds: string[]) => Promise<void>;
+  executeBatchMailAction: (kind: 'markRead' | 'markUnread' | 'markDone' | 'moveToTrash' | 'restoreFromTrash' | 'reportSpam' | 'restoreFromSpam', threadIds: string[], scoped?: readonly Pick<MailThread, 'accountId' | 'id'>[]) => Promise<void>;
   selectedAgentPlanItemIds: Set<string>;
   toggleAgentPlanItemSelection: (itemId: string) => void;
 
@@ -753,9 +759,14 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     labelDefinitions,
     lastSuccessfulSync: mailState.lastSuccessfulSync,
     openThread: mailState.openThread,
-    startReplyWithBody: draftsState.startReplyWithBody,
+    replyDrafts: {
+      drafts: draftsState.draftsList, active: draftsState.getActiveDraft,
+      open: message => draftsState.startReply(message), create: (message, body) => draftsState.startReplyWithBody(message, body),
+    },
     executeMailAction: mailState.executeMailAction,
-    setSpeedProof: mailState.setSpeedProof
+    setSpeedProof: mailState.setSpeedProof,
+    workspaceView: settingsState.workspaceView,
+    openedThreadMessagesStatus: mailState.openedThreadMessagesStatus,
   });
 
   const sortingAllowedAccounts = useMemo(() => mailState.accounts.filter(account =>
@@ -769,6 +780,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   });
 
   const inboxSectionsState = useInboxSections({
+    inboxOrder: settingsState.settings.appearance.inboxOrder,
     senderSectionsFor: senderSectionsState.senderSectionsFor,
     senderSectionsRevision: senderSectionsState.senderSectionsRevision,
     alwaysSortSender: senderSectionsState.alwaysSortSender,
@@ -814,7 +826,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const replyPipelineState = useReplyPipelineState({
     accounts: mailState.accounts,
     activeAccount: mailState.activeAccount,
-    dailyBriefing: aiState.dailyBriefing,
+    dailyBriefing: settingsState.settings.ai.dailyBriefing.enabled ? aiState.dailyBriefing : null,
     followUpRadar: mailState.followUpRadar,
   });
 
@@ -1147,6 +1159,12 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     calendarDraftSeed,
     clearCalendarDraftSeed: () => setCalendarDraftSeed(null),
     startCalendarEventFromThread,
+    startCalendarEventWithGuests: (seed) => {
+      setCalendarDraftSeed({ summary: seed.summary, attendees: seed.attendees });
+      settingsState.setWorkspaceView('calendar');
+      settingsState.setSettingsOpen(false);
+      settingsState.setCleanupOpen(false);
+    },
     calendarFocusRequest,
     clearCalendarFocusRequest: () => setCalendarFocusRequest(null),
     openCalendarEvent,

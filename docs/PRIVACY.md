@@ -6,7 +6,7 @@ Dumka Mail is designed as a local-first desktop app.
 
 The app stores mailbox metadata, cached messages, message headers, drafts, reminders, cached calendar lists and events, calendar sync ranges, durable pending calendar mutations, calendar-notification deduplication state, action history, settings, sync state, AI conversation history, Reply Pipeline lifecycle state, optional agent draft previews, security analysis snapshots, and optional semantic-search vectors in a local SQLite database under the user's application support directory.
 
-The [Harbor reader](HARBOR.md) keeps uncommitted answer choices in memory. It stores links to the last 50 reply holds in renderer local storage so they can be managed after a restart. The links include account, conversation, calendar and event identifiers, event version and times. The title of a hold created in Calendar includes the conversation subject.
+The [reader](HARBOR.md) stores links to the last 50 reply holds in renderer local storage so they can be managed after a restart. The links include account, conversation, calendar and event identifiers, event version and times. The title of a hold created in Calendar includes the conversation subject.
 
 ## Credentials
 

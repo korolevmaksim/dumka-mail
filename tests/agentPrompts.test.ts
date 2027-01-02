@@ -275,6 +275,14 @@ describe('draft prompt', () => {
     for (const message of payload.messages) expect(message.text.length).toBeLessThanOrEqual(DRAFT_EXCERPT_MAX);
   });
 
+  it('asks for a follow-up when the latest message is the user\'s own', () => {
+    const base = { senderName: 'A', receivedAt: '2027-01-01T10:00:00Z', snippet: 'Can you confirm?', bodyPlain: 'Can you confirm?', bodyHtml: null };
+    const build = (senderEmail: string, labelIds: string[] = []) => buildDraftPrompt({ thread: { subject: 'Pilot' }, messages: [{ ...base, senderEmail, labelIds }], accountName: 'Alex', accountEmail: 'alex@x.example', tone: 'warm' }).system;
+    expect(build('alex@x.example')).toContain('follow-up');
+    expect(build('alias@x.example', ['SENT'])).toContain('follow-up');
+    expect(build('priya@y.example')).not.toContain('follow-up');
+  });
+
   it('cleans wrappers from the answer', () => {
     expect(cleanDraftBody('```\nSubject: Re: pilot\nHi Priya,\n\nThe 24th works [confirm date].\n```')).toBe('Hi Priya,\n\nThe 24th works [confirm date].');
   });

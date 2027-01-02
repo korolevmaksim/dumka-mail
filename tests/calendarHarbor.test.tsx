@@ -17,10 +17,15 @@ import { calendarCompactHeaderTitle, calendarHeaderTitle } from '../renderer/src
 import { CalendarHeader } from '../renderer/src/calendar/CalendarHeader';
 import { CalendarSidebar } from '../renderer/src/calendar/CalendarSidebar';
 import { CalendarRelatedMail } from '../renderer/src/calendar/CalendarRelatedMail';
-import { CalendarEventDetails, CalendarImportPreview } from '../renderer/src/calendar/CalendarWorkspaceInspector';
+import { CalendarDeleteDialog, CalendarEventDetails, CalendarImportPreview } from '../renderer/src/calendar/CalendarWorkspaceInspector';
 import { CalendarDateField, CalendarTimeField } from '../renderer/src/calendar/CalendarDateField';
 import { CalendarGuestAvailability } from '../renderer/src/components/CalendarGuestAvailability';
 import { CalendarEventForm } from '../renderer/src/components/CalendarEventForm';
+import { CalendarEventEditor } from '../renderer/src/calendar/CalendarEventEditor';
+import { forgetCalendarReads, noteCalendarRead } from '../renderer/src/lib/calendarReads';
+import { CalendarTimeGrid } from '../renderer/src/calendar/CalendarTimeGrid';
+import { CalendarSyncIssuesDialog } from '../renderer/src/calendar/CalendarSyncIssues';
+import { CalendarConnectState } from '../renderer/src/calendar/CalendarNotices';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const noop = () => undefined;
@@ -127,7 +132,7 @@ function makeThread(overrides: Partial<MailThread> = {}): MailThread {
   };
 }
 
-describe('Harbor calendar header & responsive layout', () => {
+describe('calendar header & responsive layout', () => {
   it('formats compact titles cleanly across all six views without 12-hour or numeric dates', () => {
     expect(calendarCompactHeaderTitle(new Date(2027, 0, 1, 12), 'month', 1)).toBe('Jan 2027');
     expect(calendarCompactHeaderTitle(new Date(2027, 8, 15, 12), 'month', 1)).toBe('Sep 2027');
@@ -139,47 +144,46 @@ describe('Harbor calendar header & responsive layout', () => {
     expect(calendarHeaderTitle(new Date(2027, 0, 1, 12), 'month', 1)).toBe('January 2027');
   });
 
-  it('switches the six-view bar to a compact select below 1300px so 1120px at 1.2x scale keeps the full title visible', () => {
-    const html = renderToStaticMarkup(
-      <CalendarHeader
-        anchor={ANCHOR}
-        view="month"
-        weekStartsOn={1}
-        sidebarOpen
-        secondaryTime="08:00 New York"
-        secondaryTimeZone="America/New_York"
-        query="Atlas"
-        searchInputRef={{ current: null }}
-        searchResults={[makeEvent()]}
-        isSyncing={false}
-        onToggleSidebar={noop}
-        onPrevious={noop}
-        onToday={noop}
-        onNext={noop}
-        onChangeView={noop}
-        onChangeQuery={noop}
-        onSelectSearchResult={noop}
-        onRefresh={noop}
-        onImport={noop}
-        onCreate={noop}
-      />,
-    );
+  const header = (overrides: Partial<Parameters<typeof CalendarHeader>[0]> = {}) => renderToStaticMarkup(
+    <CalendarHeader
+      anchor={ANCHOR} view="month" weekStartsOn={1} secondaryTime="08:00 New York" secondaryTimeZone="America/New_York"
+      query="Atlas" searchInputRef={{ current: null }} searchResults={[makeEvent()]} isSyncing={false}
+      onPrevious={noop} onToday={noop} onNext={noop} onChangeView={noop} onChangeQuery={noop}
+      onSelectSearchResult={noop} onRefresh={noop} onImport={noop} {...overrides}
+    />,
+  );
 
-    expect(html).toContain('January 2027');
-    expect(html).toContain('Jan 2027');
-    expect(html).toContain('@min-[1300px]:flex');
-    expect(html).toContain('@min-[1300px]:hidden');
-    expect(html).toContain('dm-cal-select-inline');
-    expect(html).toContain('dm-cal-search-input');
+  it('shows a serif title, four views and an overflow menu for the rest', () => {
+    const html = header();
+    expect(html).toContain('class="ui-title dm-calendar-title" title="January 2027"');
+    expect(html).toContain('January <span>2027</span>');
     expect(html).toContain('08:00 New York');
     expect(html).toContain('Atlas launch review');
-    for (const label of ['Day', 'Week', 'Month', 'Agenda', 'Quarter', 'Year']) {
-      expect(html).toContain(`>${label}<`);
-    }
+    for (const label of ['Day', 'Week', 'Month', 'Agenda']) expect(html).toContain(`>${label}<`);
+    expect(html).not.toContain('>Quarter<');
+    expect(html).toContain('aria-label="More views"');
+    expect(html).toContain('aria-label="More calendar actions"');
+    expect(header({ view: 'year' })).toContain('aria-label="Year, more views"');
+  });
+
+  it('offers navigation and New event in the toolbar only when the shell cannot hold them', () => {
+    expect(header()).not.toContain('New event');
+    expect(header()).not.toContain('Calendars and dates');
+    const html = header({ onCreate: noop, navigation: () => null });
+    expect(html).toContain('New event');
+    expect(html).toContain('aria-label="Calendars and dates"');
+  });
+
+  it('tightens with the workspace width and the text scale', () => {
+    expect(header({ width: 800, query: '' })).toContain('Jan <span>2027</span>');
+    expect(header({ width: 800, query: '' })).toContain('data-calendar-search-toggle');
+    expect(header({ width: 560, query: '' })).toContain('aria-label="Calendar view: Month"');
+    expect(header({ width: 950, query: '' })).not.toContain('data-calendar-search-toggle');
+    expect(header({ width: 950, fontScale: 1.2, query: '' })).toContain('data-calendar-search-toggle');
   });
 });
 
-describe('Harbor calendar sidebar, related mail & inspector surfaces', () => {
+describe('calendar sidebar, related mail & inspector surfaces', () => {
   it('renders multi-account switcher, calendar sets, linked mail follow-ups, deduplicated world clock, and conflict actions', () => {
     const tasks: CalendarLocalTask[] = [{
       kind: 'task',
@@ -212,6 +216,7 @@ describe('Harbor calendar sidebar, related mail & inspector surfaces', () => {
         selectedDate={ANCHOR}
         selectedEventKey="alex@folio.example:primary:evt-1"
         events={[makeEvent()]}
+        invitations={[{ kind: 'event', key: 'k', title: 'Atlas launch review', from: 'John Mercer', event: makeEvent() }]}
         calendars={CALENDARS}
         mutationAccount="alex@folio.example"
         settings={SETTINGS}
@@ -236,7 +241,7 @@ describe('Harbor calendar sidebar, related mail & inspector surfaces', () => {
       />,
     );
 
-    expect(html).toContain('All accounts');
+    expect(html).toContain('aria-label="Accounts and calendar sets"');
     expect(html).toContain('Work only');
     expect(html).toContain('Mail to follow up');
     expect(html).toContain('Atlas launch plan, final revision');
@@ -246,6 +251,65 @@ describe('Harbor calendar sidebar, related mail & inspector surfaces', () => {
     expect(html).toContain('>Tokyo<');
     expect(html).toContain('Keep Google&#x27;s');
     expect(html).toContain('Keep mine');
+
+    const order = ['aria-label="Month"', '>Calendars<', '>Invitations<', '>Mail to follow up<', '>Up next<'].map(mark => html.indexOf(mark));
+    expect(order.every(index => index >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(html).toContain('from John Mercer');
+    expect(html).toMatch(/aria-expanded="false"[^>]*>(?:(?!<\/button>).)*Up next/);
+
+    const dialog = renderToStaticMarkup(<CalendarSyncIssuesDialog issues={syncIssues} onResolve={noop} onClose={noop} />);
+    expect(dialog).toContain('aria-modal="true"');
+    expect(dialog).toContain('Keep mine');
+  });
+
+  it('lists no participants for a solo event and confirms deletion in a dialog', () => {
+    const solo = makeEvent({ attendees: [{ email: 'alex@folio.example', responseStatus: 'accepted' }], organizerEmail: 'alex@folio.example' });
+    const html = renderToStaticMarkup(
+      <CalendarEventDetails event={solo} calendar={CALENDARS[0]} writable isResponding={false} isDeleting={false} travelTimeMinutes={0}
+        threads={[]} onClose={noop} onEdit={noop} onDuplicate={noop} onDelete={noop} onRespond={noop} onDraftFollowUp={noop}
+        onAddTravel={noop} onOpenThread={noop} />,
+    );
+    expect(html).not.toMatch(/participant/i);
+    expect(html).not.toContain('Email all');
+
+    const plain = renderToStaticMarkup(<CalendarDeleteDialog event={solo} isDeleting={false} onCancel={noop} onDelete={noop} />);
+    expect(plain).toContain('aria-modal="true"');
+    expect(plain).toContain('Confirm delete');
+    expect(plain).not.toContain('Guests will be told');
+    const series = renderToStaticMarkup(<CalendarDeleteDialog event={makeEvent({ recurringEventId: 'r1' })} isDeleting={false} onCancel={noop} onDelete={noop} />);
+    expect(series).toContain('Guests will be told');
+    expect(series).toContain('Delete this event only');
+    expect(series.match(/type="radio"/g)?.length).toBe(3);
+  });
+
+  it('draws the new event and the second time zone on the grid', () => {
+    const html = renderToStaticMarkup(
+      <CalendarTimeGrid anchor={ANCHOR} mode="day" events={[]} calendars={CALENDARS} weekStartsOn={1} showWeekends
+        workingDays={[1, 2, 3, 4, 5]} workingHoursStart="09:00" workingHoursEnd="17:00" selectedEventKey={null}
+        secondaryTimeZone="Asia/Tokyo" draft={{ startAt: new Date(2027, 0, 1, 10).toISOString(), endAt: new Date(2027, 0, 1, 11).toISOString(), title: 'Lunch' }}
+        onSelectDate={noop} onOpenDay={noop} onCreateRange={noop} onSelectEvent={noop} onMoveEvent={noop} onResizeEvent={noop} />,
+    );
+    expect(html).toMatch(/class="cal-ghost"[^>]*>Lunch</);
+    expect(html).toContain('>Tokyo<');
+  });
+
+  it('reports overlaps and free time in the editor, and offers to connect a calendar', () => {
+    const editor = (hour: number) => renderToStaticMarkup(
+      <CalendarEventEditor mode="create" selectedDate={ANCHOR} defaultDurationMinutes={30} defaultConferenceProvider="none"
+        calendarSettings={SETTINGS} calendarEvents={[makeEvent()]} calendars={CALENDARS} defaultAccountId="alex@folio.example"
+        initialStartAt={new Date(2027, 0, 1, hour, 30).toISOString()} initialEndAt={new Date(2027, 0, 1, hour + 1).toISOString()}
+        isSaving={false} onCancel={noop} onClose={noop} onSubmit={async () => undefined} />,
+    );
+    expect(editor(14)).toContain('Overlaps another event');
+    expect(editor(9)).toContain('Ends 10:00');
+    expect(editor(9)).not.toContain('Free ·');
+    noteCalendarRead('alex@folio.example', { startAt: new Date(2027, 0, 1).toISOString(), endAt: new Date(2027, 0, 2).toISOString() });
+    expect(editor(9)).toContain('Free · Ends 10:00');
+    forgetCalendarReads();
+    expect(editor(9)).toContain('role="switch"');
+    expect(renderToStaticMarkup(<CalendarConnectState account="alex@folio.example" onConnect={noop} />)).toContain('Connect calendar');
+    expect(renderToStaticMarkup(<CalendarConnectState account="" onConnect={noop} />)).toContain('No account connected');
   });
 
   it('scopes related mail strictly by account and displays senderNames cleanly', () => {
@@ -270,7 +334,7 @@ describe('Harbor calendar sidebar, related mail & inspector surfaces', () => {
       />,
     );
 
-    expect(html).toContain('Linked thread · John Mercer');
+    expect(html).toContain('Linked conversation · John Mercer');
     expect(html).toContain('Atlas launch timeline check');
     expect(html).toContain('John Mercer, Maya Chen');
     expect(html).not.toContain('Private copy in other account');
@@ -299,9 +363,9 @@ describe('Harbor calendar sidebar, related mail & inspector surfaces', () => {
     expect(readOnlyHtml).toContain('View only');
     expect(readOnlyHtml).toContain('Join video call');
     expect(readOnlyHtml).toContain('Saved here; waiting to reach Google Calendar.');
-    expect(readOnlyHtml).toContain('>Duplicate<');
-    expect(readOnlyHtml).not.toContain('>Edit<');
-    expect(readOnlyHtml).not.toContain('>Delete<');
+    expect(readOnlyHtml).toContain('aria-label="Duplicate"');
+    expect(readOnlyHtml).not.toContain('aria-label="Edit"');
+    expect(readOnlyHtml).not.toContain('aria-label="Delete"');
 
     const invite: CalendarInvite = {
       uid: 'ics-1',
@@ -331,14 +395,14 @@ describe('Harbor calendar sidebar, related mail & inspector surfaces', () => {
     expect(importHtml).not.toContain('>Team holidays<');
   });
 
-  it('renders date/time fields, guest availability, and shared CalendarEventForm with Harbor classes', () => {
+  it('renders date/time fields, guest availability, and shared CalendarEventForm with the shared controls', () => {
     const dateFieldHtml = renderToStaticMarkup(
       <CalendarDateField label="Last day" value="2027-01-03" align="right" weekStartsOn={1} onChange={noop} />,
     );
     const timeFieldHtml = renderToStaticMarkup(
       <CalendarTimeField label="Start" value="14:30" onChange={noop} />,
     );
-    expect(dateFieldHtml).toContain('dm-cal-input');
+    expect(dateFieldHtml).toContain('ui-input');
     expect(timeFieldHtml).toContain('value="14:30"');
 
     const emptyAvail = renderToStaticMarkup(
@@ -361,8 +425,8 @@ describe('Harbor calendar sidebar, related mail & inspector surfaces', () => {
         isFindingTimes={false}
         availabilityError={null}
         suggestedSlots={[{
-          startAt: '2027-01-02T10:00:00.000Z',
-          endAt: '2027-01-02T10:30:00.000Z',
+          startAt: new Date(2027, 0, 2, 10, 0).toISOString(),
+          endAt: new Date(2027, 0, 2, 10, 30).toISOString(),
           dayLabel: 'Sat, Jan 2',
           timeLabel: '10:00–10:30',
           label: 'Sat, Jan 2, 10:00–10:30',
@@ -392,18 +456,20 @@ describe('Harbor calendar sidebar, related mail & inspector surfaces', () => {
       />,
     );
     expect(formHtml).toContain('dm-calendar-form');
-    expect(formHtml).toContain('dm-cal-input');
+    expect(formHtml).toContain('ui-input');
+    expect(formHtml).not.toMatch(/type="(date|time)"/);
     expect(formHtml).toContain('Design review');
   });
 
-  it('layers scoped Harbor calendar CSS cleanly under @layer components and supports dark theme tokens', () => {
-    const css = readFileSync(join(repoRoot, 'renderer/src/calendar/calendarHarbor.css'), 'utf8');
-    expect(css).toContain('@layer components');
-    expect(css).toContain('.dm-cal-search-input');
-    expect(css).toContain('.dm-cal-select-inline');
-    expect(css).toContain('[data-theme="dark"] .dm-calendar-workspace');
-    expect(css).toContain('[data-interface-style="soft"]');
-    // No raw Harbor hex backgrounds baked into the stylesheet; uses index.css variables.
-    expect(css).not.toMatch(/background(?:-color)?:\s*#[0-9a-f]{3,8}/i);
+  it('keeps calendar CSS in the components layer and on theme tokens', () => {
+    const read = (name: string) => readFileSync(join(repoRoot, 'renderer/src/calendar', name), 'utf8');
+    const css = read('calendarHarbor.css');
+    expect(css).toContain('[data-theme="dark"]');
+    expect(read('calendarViews.css')).toContain('[data-interface-style="soft"]');
+    for (const sheet of [css, read('calendarViews.css'), read('calendarPanels.css')]) {
+      expect(sheet).toContain('@layer components');
+      expect(sheet).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+      expect(sheet).not.toMatch(/font-size:\s*\d/);
+    }
   });
 });

@@ -18,14 +18,14 @@ function sourceFiles(dir: string): string[] {
 }
 
 /** A dimmed layer over the whole window or workspace. */
-const BACKDROP = /className="[^"]*\binset-0\b[^"]*\bbg-black\/\d+[^"]*"|className="[^"]*\bbg-black\/\d+[^"]*\binset-0\b[^"]*"/;
+const BACKDROP = /className="[^"]*\binset-0\b[^"]*\bbg-black\/\d+[^"]*"|className="[^"]*\bbg-black\/\d+[^"]*\binset-0\b[^"]*"|className="[^"]*\bui-scrim\b[^"]*"/;
 
 describe('overlays over the mailbox', () => {
   const backdrops = sourceFiles(ROOT).filter(file => BACKDROP.test(fs.readFileSync(file, 'utf8')));
 
   it('finds the known backdrops (the scan itself works)', () => {
     const names = backdrops.map(file => path.basename(file));
-    expect(names).toEqual(expect.arrayContaining(['CommandPalette.tsx', 'ShortcutGuideOverlay.tsx', 'MessageCard.tsx', 'MoveToSectionPopover.tsx']));
+    expect(names).toEqual(expect.arrayContaining(['CommandPalette.tsx', 'ShortcutGuideOverlay.tsx', 'RawMessageModal.tsx', 'MoveToSectionPopover.tsx']));
   });
 
   it('declares every backdrop as a modal dialog or an Escape layer', () => {

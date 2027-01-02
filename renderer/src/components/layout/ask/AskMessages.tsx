@@ -1,13 +1,16 @@
 import { useEffect } from 'react';
-import { ArrowRight, ArrowUpRight, Mail } from 'lucide-react';
-import { compileMarkdownToHtmlFragment } from '../../../../../shared/markdown';
+import { Clock, Mail, Reply, RotateCw, TriangleAlert } from 'lucide-react';
+import { hasAutomatedLocalPart } from '../../../../../shared/decision';
+import { listTimestampCompact } from '../../../../../shared/dateFormat';
 import { findReusableThreadDraft } from '../../../../../shared/draftLifecycle';
+import { compileMarkdownToHtmlFragment } from '../../../../../shared/markdown';
 import type { AIChatMessage, MailboxSearchSource } from '../../../../../shared/types';
 import { answerNote, messagesOfThread } from '../../../lib/askDumka';
 import { requestMessageJump } from '../../../lib/messageJump';
 import { useAppStore } from '../../../stores/AppStore';
 import { useChatStream } from '../../../stores/chatStreamStore';
-import { Wave } from '../HarborArt';
+import { uncoverWorkspace } from '../../panel/panelNavigation';
+import { Avatar, Banner, Button } from '../../ui';
 
 function MessageText({ role, text }: { role: string; text: string }) {
   return role === 'assistant'
@@ -32,11 +35,14 @@ export function StreamingAnswer({ messageId, committedIds, loading, onGrow }: {
     if (visible) onGrow();
   }, [visible, stream.text, onGrow]);
   if (!visible) {
-    return loading ? <p role="status" className="ask-thinking"><Wave />Reading…</p> : null;
+    return loading ? (
+      <div role="status" className="ask-thinking">
+        <span className="sr-only">Reading…</span><i /><i /><i />
+      </div>
+    ) : null;
   }
   return (
-    <article aria-busy="true" data-author="assistant">
-      <span>Dumka</span>
+    <article aria-busy="true" aria-label="Dumka" data-author="assistant">
       <MessageText role="assistant" text={stream.text} />
     </article>
   );
@@ -48,32 +54,25 @@ const MATCH_LABELS: Record<MailboxSearchSource['sourceKind'], string> = {
   hybrid: 'Same words and meaning',
 };
 
-function sourceDate(value?: string | null): string {
-  const date = value ? new Date(value) : null;
-  return date && !Number.isNaN(date.getTime())
-    ? new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(date) : '';
-}
-
 function Sources({ sources, onOpen }: { sources: MailboxSearchSource[]; onOpen: (source: MailboxSearchSource) => void }) {
   const several = new Set(sources.map(source => source.accountId)).size > 1;
   return (
-    <div className="ask-sources" role="group" aria-label="Messages the model was shown">
-      <h4>Messages the model was shown</h4>
-      {sources.map(source => (
-        <button
-          key={`${source.accountId}:${source.threadId}:${source.messageId || ''}`}
-          type="button"
-          onClick={() => onOpen(source)}
-          title={source.whyMatched || MATCH_LABELS[source.sourceKind]}
-        >
-          <span>
-            <b>{source.subject || '(no subject)'}</b>
-            <small>{[source.sender, sourceDate(source.receivedAt || source.lastMessageAt), several ? source.accountId : null].filter(Boolean).join(' · ')}</small>
-            {source.snippet && <q>{source.snippet}</q>}
-          </span>
-          <ArrowUpRight aria-hidden="true" />
-        </button>
-      ))}
+    <div className="ask-sources" role="group" aria-label="Messages AI was shown">
+      <h4 className="ui-label">Messages AI was shown</h4>
+      {sources.map(source => {
+        const sender = source.sender || source.senderEmail || '';
+        return (
+          <button key={`${source.accountId}:${source.threadId}:${source.messageId || ''}`} type="button" className="sp-item"
+            onClick={() => onOpen(source)} title={source.whyMatched || MATCH_LABELS[source.sourceKind]}>
+            <Avatar name={sender} seed={source.senderEmail || sender} size={24} automated={hasAutomatedLocalPart(source.senderEmail || '')} />
+            <span className="sp-item-text">
+              <b>{source.subject || '(no subject)'}</b>
+              <small>{[sender, listTimestampCompact(source.receivedAt || source.lastMessageAt || ''), several ? source.accountId : null].filter(Boolean).join(' · ')}</small>
+              {source.snippet && <q>{source.snippet}</q>}
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -81,7 +80,7 @@ function Sources({ sources, onOpen }: { sources: MailboxSearchSource[]; onOpen: 
 /** From an answer about the open conversation to the editor, or back to the message it came from. */
 function ThreadHandoff({ message }: { message: AIChatMessage }) {
   const store = useAppStore();
-  const thread = store.openedThread;
+  const thread = store.askThread;
   const latest = messagesOfThread(thread, store.openedThreadMessages).at(-1);
   const note = answerNote(message);
   if (!thread || !latest || !note?.lastMessageId) return null;
@@ -91,23 +90,23 @@ function ThreadHandoff({ message }: { message: AIChatMessage }) {
     const existing = (active?.accountId === thread.accountId && active.threadId === thread.id)
       || Boolean(findReusableThreadDraft(store.draftsList, thread.accountId, thread.id));
     return (
-      <button type="button" className="ask-link" onClick={() => {
-        store.setAiPanelOpen(false);
+      <Button size="sm" variant="primary" icon={Reply} className="self-start" onClick={() => {
+        uncoverWorkspace(store);
         // A reply the person already has is opened as it is, never replaced.
         if (existing) store.startReply(latest);
         else store.startReplyWithBody(latest, message.text);
       }}>
-        {existing ? 'Open your saved reply' : 'Edit this reply'}<ArrowRight aria-hidden="true" />
-      </button>
+        {existing ? 'Open your saved reply' : 'Edit this reply'}
+      </Button>
     );
   }
   return (
-    <button type="button" className="ask-link" onClick={() => {
+    <Button size="sm" variant="ghost" icon={Mail} className="ask-handoff" onClick={() => {
       requestMessageJump({ accountId: thread.accountId, threadId: thread.id, messageId: note.lastMessageId ?? latest.id });
-      store.setAiPanelOpen(false);
+      uncoverWorkspace(store);
     }}>
-      <Mail aria-hidden="true" />Return to the message
-    </button>
+      Go to the message
+    </Button>
   );
 }
 
@@ -116,23 +115,34 @@ export function AskMessages({ onOpenSource }: { onOpenSource: (source: MailboxSe
   const messages = store.activeAIMessages;
   const lastAnswer = messages.findLast(message => message.role === 'assistant');
   const basis = answerNote(lastAnswer)?.lastMessageId;
-  const latest = messagesOfThread(store.openedThread, store.openedThreadMessages).at(-1);
+  const latest = messagesOfThread(store.askThread, store.openedThreadMessages).at(-1);
   return <>
-    {messages.map(message => (
-      <article key={message.id} data-author={message.role}>
-        <span>{message.role === 'user' ? 'You' : message.role === 'system' ? 'Not answered' : 'Dumka'}</span>
-        <MessageText role={message.role} text={message.text} />
-        {message.role === 'system' && store.aiRequestFailure?.messageId === message.id && (
-          <button type="button" className="ask-retry" onClick={() => store.retryLastAIRequest()} disabled={store.aiPanelLoading}>Retry</button>
-        )}
-        {message.role === 'assistant' && message.sources && message.sources.length > 0 && (
-          <Sources sources={message.sources} onOpen={onOpenSource} />
-        )}
-        {message === lastAnswer && <ThreadHandoff message={message} />}
-      </article>
-    ))}
+    {messages.map(message => {
+      if (message.role === 'system') {
+        return (
+          <article key={message.id} data-author="system" aria-label="Not answered">
+            <Banner tone="warning" icon={TriangleAlert} actions={store.aiRequestFailure?.messageId === message.id && (
+              <Button size="sm" icon={RotateCw} onClick={() => store.retryLastAIRequest()} disabled={store.aiPanelLoading}>Retry</Button>
+            )}>
+              <MessageText role="system" text={message.text} />
+            </Banner>
+          </article>
+        );
+      }
+      const isReply = message.role === 'assistant' && answerNote(message)?.isReply;
+      return (
+        <article key={message.id} data-author={message.role} data-reply={isReply || undefined}
+          aria-label={message.role === 'user' ? 'You' : 'Dumka'}>
+          <MessageText role={message.role} text={message.text} />
+          {message.role === 'assistant' && message.sources && message.sources.length > 0 && (
+            <Sources sources={message.sources} onOpen={onOpenSource} />
+          )}
+          {message === lastAnswer && <ThreadHandoff message={message} />}
+        </article>
+      );
+    })}
     {basis && latest && latest.id !== basis && (
-      <p role="status" className="ask-outdated">A newer message arrived after this answer. Ask again to include it.</p>
+      <Banner tone="warning" icon={Clock} role="status">A newer message arrived after this answer. Ask again to include it.</Banner>
     )}
   </>;
 }

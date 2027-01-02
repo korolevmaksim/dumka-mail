@@ -82,14 +82,14 @@ describe('resolveMailActionFeedback', () => {
     })).toEqual({
       silent: false,
       tone: 'info',
-      message: 'Moved to Trash. Queued — will sync when Gmail is reachable.',
+      message: 'Moved to Trash. Will sync when Gmail is reachable.',
       action: 'undo',
     });
 
     expect(resolveMailActionFeedback({
       result: { accepted: true, offline: true },
       kind: 'send',
-    }).message).toBe('Message queued — will send when Gmail is reachable.');
+    }).message).toBe('Message queued. It will be sent when Gmail is reachable.');
   });
 
   it('surfaces the remote error and offers retry', () => {
@@ -115,6 +115,18 @@ describe('resolveMailActionFeedback', () => {
       message: 'Moved to Inbox.',
       action: null,
     });
+  });
+
+  it('speaks of snoozing, muting and conversations', () => {
+    const done = { accepted: true, offline: false };
+    const say = (kind: Parameters<typeof resolveMailActionFeedback>[0]['kind']) => resolveMailActionFeedback({ result: done, kind }).message;
+    expect(say('setReminder')).toBe('Snoozed.');
+    expect(say('muteThread')).toBe('Muted.');
+    expect(say('unmuteThread')).toBe('Unmuted.');
+    expect(say('forwardThread')).toBe('Conversation forwarded.');
+    expect(resolveMailActionFeedback({ result: done, kind: 'setReminder', count: 3, succeeded: 3, failed: 0 }).message).toBe('Snoozed · 3 conversations.');
+    expect(resolveMailActionFeedback({ result: { accepted: false, offline: false }, kind: 'markDone', count: 3, succeeded: 0, failed: 3 }).message)
+      .toBe('Could not update 3 conversations.');
   });
 
   it('summarizes batch success, partial failure, and total failure', () => {

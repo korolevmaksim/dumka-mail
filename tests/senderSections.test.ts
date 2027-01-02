@@ -349,9 +349,9 @@ describe('sender sections in settings', () => {
   });
 
   it('words the choice plainly', () => {
-    expect(senderSectionCreatedMessage('CodeForge', 'read')).toBe('Mail from CodeForge will always go to Read.');
-    expect(senderSectionCreatedMessage('CodeForge', 'automated')).toBe('Mail from CodeForge will always go to Automated.');
-    expect(senderSectionCreatedMessage('Sam', 'people')).toBe('Mail from Sam is now treated as mail from a person.');
+    expect(senderSectionCreatedMessage('CodeForge', 'read')).toBe('Mail from CodeForge will always go to Updates.');
+    expect(senderSectionCreatedMessage('CodeForge', 'automated')).toBe('Mail from CodeForge will always go to Updates.');
+    expect(senderSectionCreatedMessage('Sam', 'people')).toBe('Mail from Sam will go to People, or to Needs you when it asks for something.');
     expect(senderSectionPopoverHint(null)).toBe('Remembered for this conversation only.');
     expect(senderSectionPopoverHint('CodeForge')).toContain('Hold ⇧ to always sort mail from CodeForge this way');
     expect(senderSectionsSummary(0)).toContain('press V');

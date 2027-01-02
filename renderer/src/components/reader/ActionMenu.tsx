@@ -2,9 +2,11 @@
 // the first item, ↑ on the last; ↑ ↓ Home End move; Enter / Space run the
 // item; Esc and Tab close it and focus returns to the trigger. Keys pressed
 // inside the menu never reach the app's single-key shortcuts.
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import type { LucideIcon } from 'lucide-react';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
+import { MenuSeparator, placePopover, type PopoverPlacement } from '../ui';
 
 export interface ActionMenuItem {
   id: string;
@@ -14,7 +16,9 @@ export interface ActionMenuItem {
   icon?: LucideIcon;
   onSelect: () => void;
   disabled?: boolean;
-  tone?: 'danger';
+  tone?: 'danger' | 'ai';
+  /** Second line under the label. */
+  detail?: string;
   /** Draws a divider above this item. */
   separatorBefore?: boolean;
 }
@@ -35,6 +39,7 @@ interface ActionMenuProps {
 export function ActionMenu({ label, items, children, triggerClassName, triggerTitle, testId, align = 'right' }: ActionMenuProps) {
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [place, setPlace] = useState<PopoverPlacement | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -45,7 +50,7 @@ export function ActionMenu({ label, items, children, triggerClassName, triggerTi
 
   const close = useCallback((restoreFocus: boolean) => {
     setOpen(false);
-    if (restoreFocus) triggerRef.current?.focus();
+    if (restoreFocus) triggerRef.current?.focus({ preventScroll: true });
   }, []);
 
   // Esc closes the menu and nothing behind it (the reader stays open).
@@ -57,9 +62,27 @@ export function ActionMenu({ label, items, children, triggerClassName, triggerTi
     setOpen(true);
   };
 
+  useLayoutEffect(() => {
+    if (!open) {
+      setPlace(null);
+      return;
+    }
+    const update = () => {
+      const trigger = triggerRef.current;
+      const menu = menuRef.current;
+      if (!trigger || !menu) return;
+      setPlace(placePopover(trigger.getBoundingClientRect(), { width: menu.offsetWidth, height: menu.offsetHeight },
+        { width: window.innerWidth, height: window.innerHeight }, align === 'right' ? 'end' : 'start'));
+    };
+    update();
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, [align, open, items.length]);
+
   useEffect(() => {
     if (!open) return;
-    itemRefs.current[activeIndex]?.focus();
+    itemRefs.current[activeIndex]?.focus({ preventScroll: true });
+    itemRefs.current[activeIndex]?.scrollIntoView?.({ block: 'nearest' });
   }, [activeIndex, open]);
 
   useEffect(() => {
@@ -69,8 +92,13 @@ export function ActionMenu({ label, items, children, triggerClassName, triggerTi
       if (target && (menuRef.current?.contains(target) || triggerRef.current?.contains(target))) return;
       close(false);
     };
-    document.addEventListener('mousedown', onPointerDown);
-    return () => document.removeEventListener('mousedown', onPointerDown);
+    const onBlur = () => { if (document.activeElement instanceof HTMLIFrameElement) close(false); };
+    document.addEventListener('mousedown', onPointerDown, true);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown, true);
+      window.removeEventListener('blur', onBlur);
+    };
   }, [close, open]);
 
   const move = (direction: 1 | -1) => {
@@ -111,7 +139,8 @@ export function ActionMenu({ label, items, children, triggerClassName, triggerTi
         close(true);
         break;
       case 'Tab':
-        close(false);
+        event.preventDefault();
+        close(true);
         break;
       case 'Enter':
       case ' ': {
@@ -126,7 +155,7 @@ export function ActionMenu({ label, items, children, triggerClassName, triggerTi
   };
 
   return (
-    <div className="relative">
+    <div className="relative flex flex-none">
       <button
         ref={triggerRef}
         id={triggerId}
@@ -135,7 +164,7 @@ export function ActionMenu({ label, items, children, triggerClassName, triggerTi
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         aria-label={label}
-        title={triggerTitle}
+        title={triggerTitle ?? label}
         data-reader-action={testId}
         onClick={(event) => {
           event.stopPropagation();
@@ -161,7 +190,7 @@ export function ActionMenu({ label, items, children, triggerClassName, triggerTi
       >
         {children}
       </button>
-      {open && (
+      {open && createPortal(
         <div
           ref={menuRef}
           id={menuId}
@@ -170,13 +199,14 @@ export function ActionMenu({ label, items, children, triggerClassName, triggerTi
           data-reader-menu={testId}
           onKeyDown={onMenuKeyDown}
           onClick={(event) => event.stopPropagation()}
-          className={`dm-overlay absolute top-full z-40 mt-1 max-h-[min(70vh,520px)] w-[264px] max-w-[calc(100vw-32px)] overflow-y-auto rounded-[var(--control-radius)] border border-[var(--strong-border)] bg-[var(--panel-bg)] py-1 shadow-xl ${align === 'right' ? 'right-0' : 'left-0'}`}
+          className="ui-pop reader-menu"
+          style={{ left: place?.left ?? 0, top: place?.top ?? 0, opacity: place ? undefined : 0 }}
         >
           {items.map((item, index) => {
             const Icon = item.icon;
             return (
-              <div key={item.id} role="none">
-                {item.separatorBefore && index > 0 && <div role="separator" className="mx-2 my-1 h-px bg-[var(--border)]" />}
+              <Fragment key={item.id}>
+                {item.separatorBefore && index > 0 && <MenuSeparator />}
                 <button
                   ref={element => { itemRefs.current[index] = element; }}
                   type="button"
@@ -185,26 +215,23 @@ export function ActionMenu({ label, items, children, triggerClassName, triggerTi
                   aria-disabled={item.disabled || undefined}
                   aria-keyshortcuts={item.shortcut && item.shortcut.length === 1 ? item.shortcut : undefined}
                   data-menu-item={item.id}
+                  data-tone={item.tone}
                   onMouseEnter={() => { if (!item.disabled) setActiveIndex(index); }}
                   onClick={() => runItem(item)}
-                  className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-[calc(13px*var(--font-scale))] outline-none focus-visible:bg-[var(--hover-row)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--accent)] ${
-                    item.disabled
-                      ? 'cursor-default text-[var(--text-tertiary)]'
-                      : item.tone === 'danger'
-                        ? 'text-[var(--danger-solid)] hover:bg-[var(--hover-row)]'
-                        : 'text-[var(--text-primary)] hover:bg-[var(--hover-row)]'
-                  }`}
+                  className="ui-menu-item"
                 >
-                  {Icon ? <Icon aria-hidden="true" className="h-4 w-4 shrink-0 opacity-80" /> : <span aria-hidden="true" className="h-4 w-4 shrink-0" />}
-                  <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                  {item.shortcut && (
-                    <kbd aria-hidden="true" className="shrink-0 font-mono text-[calc(11px*var(--font-scale))] text-[var(--text-tertiary)]">{item.shortcut}</kbd>
-                  )}
+                  {Icon && <Icon aria-hidden="true" />}
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate">{item.label}</span>
+                    {item.detail && <span className="ui-meta block truncate">{item.detail}</span>}
+                  </span>
+                  {item.shortcut && <kbd aria-hidden="true">{item.shortcut}</kbd>}
                 </button>
-              </div>
+              </Fragment>
             );
           })}
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

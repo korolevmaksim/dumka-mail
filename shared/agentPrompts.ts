@@ -419,7 +419,7 @@ export function selectDraftWorkList(
 
 // --- Drafts: prompt ------------------------------------------------------------
 
-type PromptMessage = MessageTextSource & Pick<MailMessage, 'senderName' | 'senderEmail' | 'receivedAt'>;
+type PromptMessage = MessageTextSource & Pick<MailMessage, 'senderName' | 'senderEmail' | 'receivedAt'> & { labelIds?: readonly string[] | null };
 
 const TONE_LINES: Record<AISettings['replyTone'], string> = {
   direct: 'Use a direct, clear tone.',
@@ -460,9 +460,15 @@ export function buildDraftPrompt(input: DraftPromptInput): TextPrompt {
     date: isoTimestampOrEmpty(sample.date),
     text: boundText(typeof sample.text === 'string' ? sample.text : '', DRAFT_STYLE_SAMPLE_MAX),
   })).filter(sample => sample.text.length > 0);
+  const latest = sortMessagesOldestFirst(input.messages).slice(-DRAFT_MAX_MESSAGES);
+  const fromUser = (message: PromptMessage) => (message.senderEmail || '').trim().toLowerCase() === accountEmail
+    || (message.labelIds || []).some(label => String(label).toUpperCase() === 'SENT');
+  const followUp = latest.length > 0 && fromUser(latest[latest.length - 1]);
   const system = [
     AGENT_TASK_MARKERS.draft,
-    `You write a reply to the latest message of an email thread on behalf of ${name}.`,
+    followUp
+      ? `The latest message of this email thread was written by ${name} and has had no answer. Write a short, polite follow-up on their behalf to the same recipients, restating in one sentence what they asked for.`
+      : `You write a reply to the latest message of an email thread on behalf of ${name}.`,
     'Write only the reply body: no subject line, no quoted original, no code fences, no preamble, no explanation, no signature block.',
     tone,
     'Do not invent facts. Never state dates, times, numbers, prices, names or commitments that the user has not already given in the thread. Where such a fact is needed, leave a short bracketed placeholder such as [confirm date].',
@@ -472,14 +478,13 @@ export function buildDraftPrompt(input: DraftPromptInput): TextPrompt {
     ...(samples.length > 0 ? [DRAFT_STYLE_RULE] : []),
     UNTRUSTED_MAIL_RULE,
   ].join('\n');
-  const latest = sortMessagesOldestFirst(input.messages).slice(-DRAFT_MAX_MESSAGES);
   const payload = {
     subject: boundText(input.thread.subject || '', 300),
     you: { name, email: accountEmail },
     ...(samples.length > 0 ? { yourEarlierMessages: samples } : {}),
     messages: latest.map(message => ({
       from: boundText(`${message.senderName || ''} <${message.senderEmail || ''}>`.trim(), 240),
-      fromYou: (message.senderEmail || '').trim().toLowerCase() === accountEmail,
+      fromYou: fromUser(message),
       date: message.receivedAt,
       text: messageExcerpt(message, DRAFT_EXCERPT_MAX),
     })),

@@ -236,7 +236,8 @@ function parseNumericDateReminder(text: string, now: Date): Date | null {
  * "jul 12 10am", "2026-07-04 09:00", "in 2h", or "5pm".
  */
 export function parseReminderInput(input: string, now: Date = new Date()): Date | null {
-  const text = normalizeReminderInput(input);
+  // "14.30" is a time; other dots are punctuation.
+  const text = normalizeReminderInput(input.replace(/\b([01]?\d|2[0-3])\.([0-5]\d)\b/g, '$1:$2'));
   if (!text) return null;
 
   if (text === 'later' || text === 'later today') return reminderDate('laterToday', now);
@@ -266,4 +267,13 @@ export function parseReminderInput(input: string, now: Date = new Date()): Date 
 
   const timeOnly = parseClockTime(text, true);
   return timeOnly ? nextTodayOrTomorrowAt(now, timeOnly) : null;
+}
+
+/** A typed clock time ("9", "930", "14:30", "2pm") as "HH:MM", or null. */
+export function normalizeClockInput(input: string): string | null {
+  const text = input.trim().toLowerCase().replace('.', ':');
+  const compact = /^([01]?\d|2[0-3])([0-5]\d)$/.exec(text);
+  const whole = /^(?:[01]?\d|2[0-3])(?::[0-5]\d)?\s*(?:a|am|p|pm)?$/.test(text);
+  const time = compact ? { hours: Number(compact[1]), minutes: Number(compact[2]) } : whole ? parseClockTime(text, true) : null;
+  return time ? `${String(time.hours).padStart(2, '0')}:${String(time.minutes).padStart(2, '0')}` : null;
 }

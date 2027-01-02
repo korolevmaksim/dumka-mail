@@ -47,3 +47,24 @@ export const DENSITY: Record<WorkspaceDensity, DensityMetrics> = {
 export function densityMetrics(d: WorkspaceDensity): DensityMetrics {
   return DENSITY[d] ?? DENSITY.compact;
 }
+
+/** Geometry of the mailbox list's rows at font scale 1. */
+export interface ListRowMetrics {
+  /** Height of one of the row's three text lines. */
+  line: number;
+  /** Space above and below the lines. */
+  padding: number;
+  header: number;
+  more: number;
+  avatar: number;
+}
+
+const LIST_ROWS: Record<WorkspaceDensity, ListRowMetrics> = {
+  compact: { line: 18, padding: 5, header: 32, more: 30, avatar: 28 },
+  comfortable: { line: 18, padding: 7, header: 34, more: 32, avatar: 28 },
+  spacious: { line: 20, padding: 11, header: 38, more: 36, avatar: 32 },
+};
+
+export function listRowMetrics(density: WorkspaceDensity): ListRowMetrics {
+  return LIST_ROWS[density] ?? LIST_ROWS.compact;
+}

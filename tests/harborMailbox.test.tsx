@@ -2,28 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Inbox } from 'lucide-react';
 import { decisionAttribution } from '../renderer/src/components/mailbox/decisionAttribution';
-import {
-  SectionHeaderRow,
-  SectionThreadRow,
-} from '../renderer/src/components/mailbox/SectionRows';
-import {
-  HandledForYouRow,
-  SenderRuleOfferRow,
-} from '../renderer/src/components/mailbox/SenderRuleRows';
+import { SectionHeaderRow, ShowMoreRow } from '../renderer/src/components/mailbox/SectionRows';
+import { HandledForYouRow, SenderRuleConsentDialog, SenderRuleOfferRow } from '../renderer/src/components/mailbox/SenderRuleRows';
 import { DraftRow } from '../renderer/src/components/mailbox/DraftRow';
-import { navigateMailboxFromSwitcher } from '../renderer/src/components/mailbox/MailboxListHeader';
-import { preparedStatusPrefix } from '../renderer/src/components/mailbox/ReadingAreaPanes';
 import { ThreadRow } from '../renderer/src/components/ThreadRow';
 import { MailboxEmptyState } from '../renderer/src/components/MailboxEmptyState';
-import {
-  buildSectionListItems,
-  harborListItemHeight,
-  harborRowLayout,
-  listItemMetrics,
-} from '../renderer/src/lib/inboxListItems';
-import { densityMetrics } from '../renderer/src/lib/density';
-import { PREPARED_UNTOUCHED_SENTENCE } from '../shared/inboxSections';
-import type { Draft, MailThread, SenderRuleHandledItem, ThreadDecision } from '../shared/types';
+import { UnsubscribeConfirmSheet } from '../renderer/src/components/UnsubscribeConfirmSheet';
+import type { UnsubscribeTarget } from '../shared/unsubscribeConfirm';
+import type { Draft, MailThread, ThreadDecision } from '../shared/types';
 
 const noop = () => undefined;
 
@@ -31,14 +17,19 @@ const sampleThread: MailThread = {
   id: 't-atlas',
   accountId: 'alex@northline.example',
   subject: 'Atlas launch plan, final revision',
-  snippet: 'Can you confirm Friday, January 15 by 3 pm today?',
+  snippet: 'Can you confirm Friday?',
   lastMessageAt: '2027-01-01T10:42:00.000Z',
   senderNames: ['John Mercer'],
   senderEmail: 'john@northline.example',
-  labelIds: ['INBOX', 'UNREAD'],
+  labelIds: ['INBOX', 'UNREAD', 'IMPORTANT', 'CATEGORY_PERSONAL'],
   hasAttachments: true,
   isUnread: true,
 };
+const base = {
+  thread: sampleThread, context: { view: 'inbox' as const }, height: 64, isFocused: false, isOpened: false,
+  showAvatars: true, isSelected: false, isSelectionModeActive: false, onClick: noop, onToggleSelect: noop, onContextMenu: noop,
+};
+const reply: ThreadDecision = { decision: 'reply', reason: 'Confirm the launch by 3 pm', source: 'model', protected: true, laterAt: null };
 
 describe('decisionAttribution', () => {
   it('distinguishes AI, Rule, and You with truthful reasons and fallbacks', () => {
@@ -99,305 +90,111 @@ describe('decisionAttribution', () => {
   });
 });
 
-describe('Harbor stacked row layout and virtualized heights', () => {
-  it('gives action, people, and review sections stacked 3-line heights that scale with density and fontScale', () => {
-    const compact = listItemMetrics(densityMetrics('compact').threadRowHeight, 1, 72);
-    const comfortable = listItemMetrics(densityMetrics('comfortable').threadRowHeight, 1, 72);
-    const spacious = listItemMetrics(densityMetrics('spacious').threadRowHeight, 1, 72);
-    const scaled = listItemMetrics(densityMetrics('compact').threadRowHeight, 1.2, 72);
-
-    expect(compact.threeLine).toBeGreaterThan(compact.twoLine);
-    expect(comfortable.threeLine).toBeGreaterThan(compact.threeLine);
-    expect(spacious.threeLine).toBeGreaterThan(comfortable.threeLine);
-    expect(scaled.threeLine).toBeGreaterThan(compact.threeLine);
-
-    const items = buildSectionListItems([
-      {
-        decision: 'reply',
-        entries: [{ thread: sampleThread, decision: { decision: 'reply', reason: 'Needs date', source: 'model', protected: true, laterAt: null } }],
-      },
-      {
-        decision: 'people',
-        entries: [{ thread: { ...sampleThread, id: 't-people' }, decision: { decision: 'people', reason: '', source: 'rule', protected: true, laterAt: null } }],
-      },
-      {
-        decision: 'read',
-        entries: [{ thread: { ...sampleThread, id: 't-read' }, decision: { decision: 'read', reason: 'Security notice', source: 'rule', protected: true, laterAt: null } }],
-      },
-      {
-        decision: 'event',
-        entries: [{ thread: { ...sampleThread, id: 't-event' }, decision: { decision: 'event', reason: 'Invitation awaiting your answer', source: 'rule', protected: true, laterAt: null } }],
-      },
-      {
-        decision: 'later',
-        entries: [{ thread: { ...sampleThread, id: 't-later' }, decision: { decision: 'later', reason: 'Follow up tomorrow', source: 'model', protected: false, laterAt: null } }],
-      },
-      {
-        decision: 'automated',
-        entries: [{ thread: { ...sampleThread, id: 't-auto' }, decision: { decision: 'automated', reason: '', source: 'rule', protected: false, laterAt: null } }],
-      },
-    ]);
-
-    const rows = items.filter((item): item is Extract<typeof item, { kind: 'thread' }> => item.kind === 'thread');
-    for (const id of ['t-atlas', 't-people', 't-read', 't-event', 't-later']) {
-      const row = rows.find(candidate => candidate.thread.id === id)!;
-      expect(harborRowLayout(row)).toBe('stacked');
-      expect(harborListItemHeight(row, compact)).toBe(compact.threeLine);
-    }
-    const automatedRow = rows.find(candidate => candidate.thread.id === 't-auto')!;
-    expect(harborRowLayout(automatedRow)).toBe('oneLine');
-    expect(harborListItemHeight(automatedRow, compact)).toBe(compact.oneLine);
-  });
-});
-
-describe('SectionThreadRow and SectionHeaderRow', () => {
-  it('renders stacked rows with distinct sender, subject, and attribution lines', () => {
-    const decision: ThreadDecision = {
-      decision: 'reply',
-      reason: 'Confirm the launch by 3 pm',
-      source: 'model',
-      protected: true,
-      laterAt: null,
-    };
-    const html = renderToStaticMarkup(
-      <SectionThreadRow
-        thread={sampleThread}
-        section="reply"
-        decision={decision}
-        layout="stacked"
-        height={75}
-        isFocused={false}
-        isOpened
-        isSelected={false}
-        isSelectionModeActive={false}
-        positionInSet={1}
-        setSize={4}
-        onOpen={noop}
-        onToggleSelect={noop}
-        onContextMenu={noop}
-      />,
-    );
-    expect(html).toContain('height:75px');
+describe('ThreadRow', () => {
+  it('renders the same three lines with an exact height and an accessible name', () => {
+    const html = renderToStaticMarkup(<ThreadRow {...base} isOpened context={{ view: 'inbox', decision: reply }} />);
+    expect(html).toContain('height:64px');
     expect(html).toContain('aria-current="true"');
-    expect(html).toContain('John Mercer');
-    expect(html).toContain('Atlas launch plan, final revision');
+    expect(html).toMatch(/aria-label="[^"]*John Mercer[^"]*Atlas launch plan/);
     expect(html).toContain('data-decision-source="model"');
-    expect(html).toContain('>AI<');
     expect(html).toContain('Confirm the launch by 3 pm');
+    expect(html).not.toContain('Can you confirm Friday?');
+    expect(html).toContain('ui-avatar');
   });
 
-  it('keeps protected rows out of expanded Clear group checkboxes and labels them Protected', () => {
-    const decision: ThreadDecision = {
-      decision: 'clear',
-      reason: '',
-      source: 'user',
-      protected: true,
-      laterAt: null,
-    };
-    const html = renderToStaticMarkup(
-      <SectionThreadRow
-        thread={sampleThread}
-        section="clear"
-        decision={decision}
-        layout="oneLine"
-        height={33}
-        isFocused={false}
-        isOpened={false}
-        isSelected={false}
-        isSelectionModeActive={false}
-        positionInSet={1}
-        setSize={1}
-        group={{ inBatch: false, checked: false }}
-        onOpen={noop}
-        onToggleSelect={noop}
-        onContextMenu={noop}
-      />,
-    );
-    expect(html).not.toContain('type="checkbox"');
+  it('shows the snippet for rule decisions and no system labels', () => {
+    const html = renderToStaticMarkup(<ThreadRow {...base} showAvatars={false} context={{ view: 'inbox', decision: { ...reply, source: 'rule', decision: 'people', reason: '' } }} />);
+    expect(html).toContain('Can you confirm Friday?');
+    expect(html).not.toMatch(/ui-avatar|data-row-tag|important|personal/i);
+  });
+
+  it('keeps protected rows out of review checkboxes', () => {
+    const html = renderToStaticMarkup(<ThreadRow {...base} review={{ inBatch: false, checked: false }} context={{ view: 'inbox', keptOut: true }} />);
+    expect(html).not.toContain('role="checkbox"');
+    expect(html).not.toContain('data-select-check');
     expect(html).toContain('data-protected-row');
-    expect(html).toContain('data-decision-source="user"');
-    expect(html).toContain('>You<');
+    expect(renderToStaticMarkup(<ThreadRow {...base} review={{ inBatch: true, checked: true }} />)).toContain('aria-checked="true"');
   });
 
-  it('renders the Why? disclosure button on the first section header when provided', () => {
-    const html = renderToStaticMarkup(
-      <SectionHeaderRow
-        decision="reply"
-        label="Reply"
-        count={4}
-        height={30}
-        why={{ open: false, onToggle: noop }}
-      />,
-    );
-    expect(html).toContain('data-section-why');
-    expect(html).toContain('aria-expanded="false"');
-    expect(html).toContain('Why?');
+  it('offers Yes / No only when the invitation time is shown', () => {
+    const rsvp = { busy: false, yesTitle: 'Yes', noTitle: 'No', onAnswer: noop };
+    const decision: ThreadDecision = { decision: 'event', reason: '', source: 'rule', protected: true };
+    expect(renderToStaticMarkup(<ThreadRow {...base} rsvp={rsvp} context={{ view: 'inbox', decision }} />)).not.toContain('data-rsvp-chip');
+    expect(renderToStaticMarkup(<ThreadRow {...base} rsvp={rsvp} context={{ view: 'inbox', decision, inviteAt: new Date() }} />)).toContain('data-rsvp-chip="yes"');
+  });
+
+  it('marks related results and hides hover actions while selecting', () => {
+    const html = renderToStaticMarkup(<ThreadRow {...base} context={{ view: 'allMail', related: true }} actions={['archive', 'trash']} />);
+    expect(html).toContain('data-semantic-match');
+    expect(html).toContain('Related');
+    expect(html).toContain('data-row-action="archive"');
+    expect(renderToStaticMarkup(<ThreadRow {...base} isSelectionModeActive actions={['archive']} />)).not.toContain('data-row-action');
   });
 });
 
-describe('SenderRuleRows (compact offer and direct inspection before recovery)', () => {
-  it('renders SenderRuleOfferRow compactly with details collapsed by default', () => {
-    const html = renderToStaticMarkup(
-      <SenderRuleOfferRow
-        offer={{
-          accountId: 'alex@northline.example',
-          senderEmail: 'weekly@studio.example',
-          senderName: 'Studio Weekly',
-          confirmations: 3,
-          needsAutonomy: false,
-          source: 'offer',
-        }}
-        accountEmail="alex@northline.example"
-        busy={false}
-        onAccept={noop}
-        onDismiss={noop}
-      />,
-    );
-    expect(html).toContain('Always archive mail from Studio Weekly?');
-    expect(html).toContain('data-rule-offer-details');
+describe('group rows', () => {
+  it('toggles and carries its actions', () => {
+    const html = renderToStaticMarkup(<SectionHeaderRow decision="clear" group="lowPriority" label="Low priority" count={4} height={32}
+      expanded={false} summary="A, B" isFocused onToggle={noop} actions={[{ id: 'unsubscribe', label: 'Unsubscribe', icon: Inbox, onRun: noop }, { id: 'archive', label: 'Archive 3', onRun: noop }]} />);
+    expect(html).toContain('aria-label="Unsubscribe"');
+    expect(html).toContain('data-group-row="clear"');
     expect(html).toContain('aria-expanded="false"');
-    expect(html).not.toContain('data-rule-offer-explanation');
+    expect(html).toContain('Archive 3');
+    expect(renderToStaticMarkup(<ShowMoreRow label="People" hidden={5} height={30} onToggle={noop} />)).toContain('Show 5 more');
+  });
+});
+
+describe('sender rules', () => {
+  const offer = { accountId: 'alex@northline.example', senderEmail: 'weekly@studio.example', senderName: 'Studio Weekly', confirmations: 3, needsAutonomy: true, source: 'offer' as const };
+  it('keeps the consent visible on the offer', () => {
+    const html = renderToStaticMarkup(<SenderRuleOfferRow offer={offer} accountEmail={offer.accountId} busy={false} onAccept={noop} onDismiss={noop} />);
+    expect(html).toContain('Always archive mail from Studio Weekly?');
+    expect(html).toContain('Also turns on sender rules for alex@northline.example');
     expect(html).toContain('data-rule-offer-accept');
     expect(html).toContain('data-rule-offer-dismiss');
+    expect(renderToStaticMarkup(<SenderRuleConsentDialog consent={offer} onConfirm={noop} onCancel={noop} />)).toContain('ui-dialog');
   });
 
-  it('makes handled items directly inspectable before bringing them back', () => {
-    const handled: SenderRuleHandledItem[] = [
-      {
-        actionId: 'a1',
-        accountId: 'alex@northline.example',
-        threadId: 't-news-1',
-        senderEmail: 'digest@harbor.example',
-        senderName: 'Harbor Digest',
-        subject: 'Weekly product notes',
-        ruleId: 'r1',
-        handledAt: '2027-01-01T08:00:00.000Z',
-      },
-      {
-        actionId: 'a2',
-        accountId: 'alex@northline.example',
-        threadId: 't-news-2',
-        senderEmail: 'updates@cloud.example',
-        senderName: 'Cloud Status',
-        subject: 'Monthly summary',
-        ruleId: 'r2',
-        handledAt: '2027-01-01T07:30:00.000Z',
-      },
-    ];
-    const html = renderToStaticMarkup(
-      <HandledForYouRow
-        items={handled}
-        expanded
-        isFocused={false}
-        onToggle={noop}
-        onInspect={noop}
-        inspectedThreadId="t-news-1"
-        onBringBack={noop}
-        onBringBackAll={noop}
-        onMarkReviewed={noop}
-      />,
-    );
-    expect(html).toContain('data-handled-inspect="t-news-1"');
-    expect(html).toContain('data-handled-inspect="t-news-2"');
-    expect(html).toContain('data-handled-bring-back="t-news-1"');
-    expect(html).toContain('data-decision-source="rule"');
-    expect(html).toContain('aria-current="true"');
-    expect(html).toContain('Viewing');
-    expect(html).toContain('Open');
-    expect(html).toContain('Bring back');
+  it('sums up handled mail in one row', () => {
+    expect(renderToStaticMarkup(<HandledForYouRow count={2} isFocused onOpen={noop} />)).toContain('2 archived by your rules');
   });
 });
 
-describe('PreparedPane truthful status prefix', () => {
-  it('never claims nothing changed in Gmail when sender rules archived mail', () => {
-    expect(preparedStatusPrefix({ hasTodayActivity: false, handledCount: 0 })).toBe(PREPARED_UNTOUCHED_SENTENCE);
-    expect(preparedStatusPrefix({ hasTodayActivity: false, handledCount: 2 })).toBe('');
-    expect(preparedStatusPrefix({ hasTodayActivity: true, handledCount: 0 })).toBe('');
-    expect(preparedStatusPrefix({ hasTodayActivity: false, handledCount: 0, hasPendingActions: true })).toBe('');
-  });
-});
-
-describe('DraftRow and flat ThreadRow', () => {
-  const baseDraft: Draft = {
-    id: 'd1',
-    accountId: 'alex@northline.example',
-    threadId: null,
-    to: [{ name: 'John', email: 'john@northline.example' }],
-    cc: [],
-    bcc: [],
-    subject: 'Follow-up on launch',
-    bodyPlain: 'Checking in on the final checklist.',
-    attachments: [],
-    sendAt: '2027-01-02T09:00:00.000Z',
-    updatedAt: '2027-01-01T10:00:00.000Z',
+describe('drafts, empty state and unsubscribe', () => {
+  const draft: Draft = {
+    id: 'd1', accountId: 'alex@northline.example', threadId: null, to: [{ name: '', email: 'john@northline.example' }],
+    cc: [], bcc: [], subject: 'Follow-up', bodyPlain: 'Checking in.', attachments: [],
+    sendAt: '2027-01-02T09:00:00.000Z', updatedAt: '2027-01-01T10:00:00.000Z',
   };
-
-  it('shows scheduled status and Cancel schedule button only for scheduled drafts', () => {
-    const scheduledHtml = renderToStaticMarkup(
-      <DraftRow draft={baseDraft} onOpen={noop} onDiscard={noop} onCancelSchedule={noop} />,
-    );
-    expect(scheduledHtml).toContain('data-draft-scheduled');
-    expect(scheduledHtml).toContain('data-draft-cancel-schedule="d1"');
-    expect(scheduledHtml).toContain('Cancel schedule');
-
-    const unscheduledHtml = renderToStaticMarkup(
-      <DraftRow draft={{ ...baseDraft, sendAt: null }} onOpen={noop} onDiscard={noop} />,
-    );
-    expect(unscheduledHtml).not.toContain('data-draft-scheduled');
-    expect(unscheduledHtml).not.toContain('Cancel schedule');
-    expect(unscheduledHtml).toContain('To john@northline.example');
+  it('offers to cancel a schedule only for scheduled drafts', () => {
+    const html = renderToStaticMarkup(<DraftRow draft={draft} onOpen={noop} onDiscard={noop} onCancelSchedule={noop} />);
+    expect(html).toContain('data-draft-scheduled');
+    expect(html).toContain('data-draft-cancel-schedule="d1"');
+    const plain = renderToStaticMarkup(<DraftRow draft={{ ...draft, sendAt: null }} onOpen={noop} onDiscard={noop} />);
+    expect(plain).not.toContain('data-draft-scheduled');
+    expect(plain).toContain('john@northline.example');
   });
 
-  it('renders flat ThreadRow with Harbor semantic match attribution and empty state cleanly', () => {
-    const rowHtml = renderToStaticMarkup(
-      <ThreadRow
-        thread={sampleThread}
-        isFocused={false}
-        isOpened
-        showAvatars={false}
-        isSelected={false}
-        isSelectionModeActive={false}
-        isSemanticMatch
-        onClick={noop}
-        onToggleSelect={noop}
-        onContextMenu={noop}
-      />,
-    );
-    expect(rowHtml).toContain('aria-current="true"');
-    expect(rowHtml).toContain('data-semantic-match');
-    expect(rowHtml).toContain('Atlas launch plan, final revision');
-
-    const emptyHtml = renderToStaticMarkup(
-      <MailboxEmptyState
-        icon={Inbox}
-        copy={{ title: 'No matching conversations', body: 'Nothing matches.', action: 'clearSearch' }}
-        onClearSearch={noop}
-      />,
-    );
-    expect(emptyHtml).toContain('Clear search');
+  it('renders the empty state action', () => {
+    expect(renderToStaticMarkup(<MailboxEmptyState icon={Inbox} copy={{ title: 'No matches', body: 'Nothing.', action: 'clearSearch' }} onClearSearch={noop} />)).toContain('Clear search');
   });
-});
 
-describe('MailboxListHeader switcher navigation', () => {
-  it('clears search and floats an inline draft when switching to any mailbox including Drafts', () => {
-    const calls: string[] = [];
-    navigateMailboxFromSwitcher({
-      activeDraft: { id: 'd1' },
-      composeLayout: 'inline',
-      setComposeLayout: (layout) => calls.push(`layout:${layout}`),
-      setWorkspaceView: (view) => calls.push(`workspace:${view}`),
-      setSearchQuery: (query) => calls.push(`search:${query}`),
-      setMailboxView: (view) => calls.push(`mailbox:${view}`),
-      setSettingsOpen: (open) => calls.push(`settings:${open}`),
-      setCleanupOpen: (open) => calls.push(`cleanup:${open}`),
-    }, 'drafts');
-    expect(calls).toEqual([
-      'layout:floating',
-      'workspace:mail',
-      'search:',
-      'mailbox:drafts',
-      'settings:false',
-      'cleanup:false',
-    ]);
+  it('names the receiving account when accounts are mixed', () => {
+    const target = (accountId: string): UnsubscribeTarget => ({ accountId, threadId: 't', sourceMessageId: null, senderName: 'Shop', senderEmail: 'shop@x.example', method: { kind: 'httpPost', url: 'https://x.example', isOneClick: true } });
+    const render = (targets: UnsubscribeTarget[], showAccounts?: boolean) => renderToStaticMarkup(<UnsubscribeConfirmSheet targets={targets} showAccounts={showAccounts} onConfirm={noop} onCancel={noop} />);
+    const mixed = render([target('work@a.example'), target('home@b.example')]);
+    expect(mixed).toContain('To work@a.example');
+    expect(mixed).toContain('aria-label="Unsubscribe home@b.example from Shop"');
+    expect(render([target('work@a.example')], true)).toContain('To work@a.example');
+    expect(render([target('work@a.example')])).not.toContain('data-unsubscribe-account');
+  });
+
+  it('gives each of several senders a checkbox', () => {
+    const target = (id: string): UnsubscribeTarget => ({ accountId: 'a', threadId: id, sourceMessageId: null, senderName: id, senderEmail: `${id}@x.example`, method: { kind: 'httpPost', url: 'https://x.example', isOneClick: true } });
+    const several = renderToStaticMarkup(<UnsubscribeConfirmSheet targets={[target('one'), target('two')]} onConfirm={noop} onCancel={noop} />);
+    expect(several.match(/aria-label="Unsubscribe from/g)).toHaveLength(2);
+    expect(several).toContain('Unsubscribe (2)');
+    expect(several).toContain('can’t be undone');
+    expect(renderToStaticMarkup(<UnsubscribeConfirmSheet targets={[target('one')]} onConfirm={noop} onCancel={noop} />)).not.toContain('aria-label="Unsubscribe from');
   });
 });

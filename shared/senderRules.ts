@@ -103,7 +103,7 @@ export function senderDisplayName(entry: { senderName?: string | null; senderEma
   return entry.senderName?.trim() || entry.senderEmail;
 }
 
-export const SENDER_RULE_OFFER_DESCRIPTION = 'New mail from this sender skips the inbox and is listed under “Handled for you”. Mail from people, security notices and invitations is never handled this way.';
+export const SENDER_RULE_OFFER_DESCRIPTION = 'New mail from this sender skips the inbox and is listed in Activity. Mail from people, security notices and invitations is never handled this way.';
 
 export function senderRuleOfferTitle(senderName: string): string {
   return `Always archive mail from ${senderName}?`;

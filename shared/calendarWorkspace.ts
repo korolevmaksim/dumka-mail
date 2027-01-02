@@ -1,4 +1,4 @@
-import type { CalendarEvent, CalendarListEntry, CalendarWorkspaceView } from './types';
+import type { CalendarEvent, CalendarListEntry, CalendarWorkspaceView, MailThread } from './types';
 
 export interface CalendarDateRange {
   startAt: string;
@@ -301,4 +301,86 @@ export function moveCalendarEventToDate(event: CalendarEvent, date: Date): { sta
   const previous = eventStart(event);
   const start = new Date(date.getFullYear(), date.getMonth(), date.getDate(), previous.getHours(), previous.getMinutes());
   return { startAt: start.toISOString(), endAt: new Date(start.getTime() + duration).toISOString() };
+}
+
+/** Number of events on each of `days` (same rules as `calendarEventsForDate`), parsing every event once. */
+export function calendarEventCountsByDay(events: readonly CalendarEvent[], days: readonly Date[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  if (days.length === 0) return counts;
+  const slots = days.map(day => {
+    const start = startOfCalendarDay(day);
+    return { key: calendarDateKey(start), start: start.getTime(), end: addCalendarDays(start, 1).getTime() };
+  });
+  const from = Math.min(...slots.map(slot => slot.start));
+  const to = Math.max(...slots.map(slot => slot.end));
+  for (const event of events) {
+    if (event.status === 'cancelled') continue;
+    const start = eventStart(event).getTime();
+    const end = eventEnd(event).getTime();
+    if (!(start < to && end > from)) continue;
+    for (const slot of slots) {
+      if (start < slot.end && end > slot.start) counts.set(slot.key, (counts.get(slot.key) || 0) + 1);
+    }
+  }
+  return counts;
+}
+
+export type PendingCalendarInvitation =
+  | { kind: 'event'; key: string; title: string; from: string | null; event: CalendarEvent }
+  | { kind: 'mail'; key: string; title: string; from: string | null; thread: MailThread };
+
+const MAIL_INVITATION_WINDOW_MS = 30 * DAY_MS;
+
+function invitationTitle(subject: string): string {
+  return subject.replace(/^(?:(?:re|fwd?):\s*)*(?:updated\s+)?invitation(?:\s+from\s+[^:]+)?:\s*/i, '').replace(/\s+@\s+.*$/, '').trim();
+}
+
+/**
+ * Invitations still waiting for an answer: upcoming calendar events marked
+ * `needsAction` (one per series), then recent inbox conversations whose
+ * invitation has no counterpart in the calendar. A mail invitation keeps
+ * saying "needs action" after it was answered in the calendar, so a matching
+ * event of the same organizer settles it.
+ */
+export function pendingCalendarInvitations(
+  events: readonly CalendarEvent[],
+  knownEvents: readonly CalendarEvent[],
+  threads: readonly MailThread[],
+  now: number,
+): PendingCalendarInvitation[] {
+  const result: PendingCalendarInvitation[] = [];
+  const seen = new Set<string>();
+  const waiting = events
+    .filter(event => event.selfResponseStatus === 'needsAction' && event.status !== 'cancelled'
+      && eventEnd(event).getTime() > now
+      && event.organizerEmail?.trim().toLowerCase() !== event.accountId.toLowerCase())
+    .sort((left, right) => eventStart(left).getTime() - eventStart(right).getTime());
+  for (const event of waiting) {
+    const series = `${event.accountId}:${event.recurringEventId || event.iCalUID || event.id}`;
+    if (seen.has(series)) continue;
+    seen.add(series);
+    const organizer = event.organizerEmail?.trim() || '';
+    const named = event.attendees.find(attendee => attendee.email.toLowerCase() === organizer.toLowerCase())?.displayName?.trim();
+    result.push({ kind: 'event', key: `event:${series}`, title: event.summary || '(No title)', from: named || organizer || null, event });
+  }
+
+  const mail = threads
+    .filter(thread => thread.signals?.inviteNeedsAnswer === true && thread.labelIds.includes('INBOX')
+      && now - Date.parse(thread.lastMessageAt) <= MAIL_INVITATION_WINDOW_MS)
+    .sort((left, right) => Date.parse(right.lastMessageAt) - Date.parse(left.lastMessageAt));
+  for (const thread of mail) {
+    const title = invitationTitle(thread.subject || '');
+    const sender = (thread.senderEmail || '').toLowerCase();
+    const settled = knownEvents.some(event => event.accountId === thread.accountId && (
+      event.sourceThreadId === thread.id
+      || (title !== '' && event.summary.trim().toLowerCase() === title.toLowerCase()
+        && (event.organizerEmail?.toLowerCase() === sender || event.selfResponseStatus === 'needsAction'))
+    ));
+    if (settled) continue;
+    result.push({
+      kind: 'mail', key: `mail:${thread.accountId}:${thread.id}`, title: title || thread.subject || '(No subject)',
+      from: thread.senderNames?.filter(Boolean)[0] || thread.senderEmail || null, thread,
+    });
+  }
+  return result;
 }

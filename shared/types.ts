@@ -631,6 +631,8 @@ export interface AIConversation {
   accountId?: AccountID | null;
   threadId?: ThreadID | null;
   threadSubject?: string | null;
+  /** Every account the chat could draw on. Absent or null: saved before this was recorded. */
+  scopeAccountIds?: AccountID[] | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -1130,6 +1132,8 @@ export interface FollowUpRadarListOptions {
   maxItems?: number;
   sentThreadScanLimit?: number;
   nowIso?: string;
+  /** Only sent mail that asks for something. */
+  requireAsk?: boolean;
 }
 
 export type ReplyPipelineStatus =
@@ -1410,6 +1414,10 @@ export interface AppearanceSettings {
   listWidthHome?: number;
   /** The same for when a conversation is open beside the list. */
   listWidthReading?: number;
+  /** `tinted` (default): a deep sidebar derived from the accent. `plain`: a neutral one. */
+  sidebarStyle?: 'tinted' | 'plain';
+  /** `priority` (default) groups the inbox; `newest` is one chronological list. */
+  inboxOrder?: 'priority' | 'newest';
 }
 
 export interface DataSettings {

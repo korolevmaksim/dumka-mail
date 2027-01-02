@@ -1,4 +1,4 @@
-import type { CalendarEvent, CalendarEventCreateInput, CalendarEventUpdateInput, CalendarWorkspaceView } from '../../../shared/types';
+import type { CalendarEvent, CalendarEventCreateInput, CalendarEventUpdateInput, CalendarLocalTask, CalendarWorkspaceView, MailThread, ReplyPipelineState } from '../../../shared/types';
 import { calendarHeaderTitle, secondaryClockLabel } from './calendarDateLabels';
 
 /** Header title for a view; see `calendarHeaderTitle`. */
@@ -87,4 +87,23 @@ export function calendarDuplicateInput(event: CalendarEvent, calendarId: string)
     sourceThreadId: event.sourceThreadId,
     sourceMessageId: event.sourceMessageId,
   };
+}
+
+/** Snoozed conversations and reply follow-ups of the accounts in scope, soonest first. */
+export function calendarMailTasks(
+  threads: readonly MailThread[],
+  pipelineItems: readonly ReplyPipelineState[],
+  scope: string,
+): CalendarLocalTask[] {
+  const inScope = (accountId: string) => scope === 'unified' || accountId === scope;
+  const reminders: CalendarLocalTask[] = threads
+    .filter(thread => inScope(thread.accountId) && thread.reminderAt)
+    .map(thread => ({ kind: 'task', id: `reminder:${thread.accountId}:${thread.id}`, accountId: thread.accountId, threadId: thread.id, title: thread.subject, dueAt: thread.reminderAt as string, priority: 50, source: 'threadReminder', status: 'pending' }));
+  const pipeline: CalendarLocalTask[] = pipelineItems
+    .filter(item => inScope(item.accountId) && (item.dueAt || item.snoozedUntil) && !['resolved', 'suppressed'].includes(item.status))
+    .map(item => {
+      const thread = threads.find(candidate => candidate.accountId === item.accountId && candidate.id === item.threadId);
+      return { kind: 'task', id: `pipeline:${item.accountId}:${item.threadId}`, accountId: item.accountId, threadId: item.threadId, title: thread?.subject || 'Reply follow-up', dueAt: item.dueAt || item.snoozedUntil as string, priority: item.priority, source: 'replyPipeline', status: 'pending' };
+    });
+  return [...reminders, ...pipeline].sort((left, right) => Date.parse(left.dueAt) - Date.parse(right.dueAt));
 }

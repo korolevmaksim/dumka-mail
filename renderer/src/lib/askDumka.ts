@@ -3,7 +3,8 @@
 // the model is told about the open conversation.
 import { buildThreadContext, redactSecrets } from '../../../shared/aiContext';
 import { resolveAccountSetting, type AccountSettingsSource } from '../../../shared/accountSettings';
-import type { AIChatMessage, AIConversation, AISettings, Account, AttachmentMetadata, MailMessage, MailThread } from '../../../shared/types';
+import { findReusableThreadDraft } from '../../../shared/draftLifecycle';
+import type { AIChatMessage, AIConversation, AISettings, Account, AttachmentMetadata, Draft, MailMessage, MailThread } from '../../../shared/types';
 
 export interface AskAccess {
   /**
@@ -22,11 +23,14 @@ interface AskScope {
   accounts: readonly Account[];
   activeAccount: Account | null;
   openedThread: Pick<MailThread, 'id' | 'accountId'> | null;
+  /** The conversation questions are about. When given (the store gives it), it wins over `openedThread`. */
+  askThread?: Pick<MailThread, 'id' | 'accountId'> | null;
 }
 
-export function resolveAskAccess({ settings, accounts, activeAccount, openedThread }: AskScope): AskAccess {
-  const scope = openedThread
-    ? [openedThread.accountId]
+export function resolveAskAccess({ settings, accounts, activeAccount, openedThread, askThread }: AskScope): AskAccess {
+  const thread = askThread === undefined ? openedThread : askThread;
+  const scope = thread
+    ? [thread.accountId]
     : (activeAccount?.id === 'unified' ? accounts.map(account => account.email) : [activeAccount?.email ?? '']);
   const known = scope.filter(Boolean);
   const allows = (accountId: string) => resolveAccountSetting(settings, accountId, 'modelMayReadMail').value;
@@ -35,6 +39,97 @@ export function resolveAskAccess({ settings, accounts, activeAccount, openedThre
   const status = known.length === 0 ? 'noAccount'
     : accountIds.length === 0 ? 'off' : 'ready';
   return { status, accountIds, blocked };
+}
+
+// --- Chosen scope ----------------------------------------------------------------
+
+export type AskScopeKind = 'thread' | 'mailbox';
+
+/** What the person chose for one open conversation. Any other conversation starts with its own scope. */
+export interface AskScopeChoice { threadKey: string; scope: AskScopeKind }
+
+export function askThreadKey(thread: Pick<MailThread, 'id' | 'accountId'>): string {
+  return JSON.stringify([thread.accountId, thread.id]);
+}
+
+/** The conversation that can be asked about: only one that is on screen, so never behind Calendar, a page or a file preview. */
+export function askableThread<T>(openedThread: T | null, mailVisible: boolean): T | null {
+  return mailVisible ? openedThread : null;
+}
+
+export function conversationOnScreen(workspaceView: string, shell: { page: string | null; readingOverlay: boolean }): boolean {
+  return workspaceView !== 'calendar' && !shell.page && !shell.readingOverlay;
+}
+
+export function resolveAskScope(thread: Pick<MailThread, 'id' | 'accountId'> | null, choice: AskScopeChoice | null): AskScopeKind {
+  if (!thread) return 'mailbox';
+  return choice && choice.threadKey === askThreadKey(thread) ? choice.scope : 'thread';
+}
+
+/**
+ * Tools of a question on the tool-calling path. A question about one
+ * conversation never searches other mail ("All mail" does); it may look at
+ * the calendar of that conversation's account.
+ */
+export function askToolPolicy(scope: AskScopeKind, access: AskAccess, externalTools: boolean) {
+  const mailbox = scope === 'mailbox';
+  return {
+    enabled: externalTools,
+    allowMailboxSearch: mailbox,
+    allowCalendarSearch: true,
+    // Ask Dumka is a plain chat and proposes no actions.
+    allowActionProposals: false,
+    // Exactly the accounts shown in the panel; the main process refuses any other.
+    ...(mailbox ? { mailboxAccountIds: access.accountIds } : {}),
+    calendarAccountIds: access.accountIds,
+  };
+}
+
+/** What the next question may use, in the words of the panel. Follows `askToolPolicy`. */
+export function askPrivacyNote(scope: AskScopeKind, access: AskAccess, externalTools: boolean): string {
+  const from = access.accountIds.length === 1 ? access.accountIds[0] : `${access.accountIds.length} accounts`;
+  if (scope === 'mailbox') return `Only relevant excerpts from ${from}${externalTools ? ', plus your tools' : ''}`;
+  return externalTools ? `This conversation and the calendar of ${from}, plus your tools` : `Only this conversation from ${from}`;
+}
+
+// --- Saved chats -----------------------------------------------------------------
+
+type SavedChat = Pick<AIConversation, 'accountId' | 'threadId' | 'scopeAccountIds'>;
+
+/** True when any account, connected or remembered in settings, keeps its mail from the model. */
+export function anyAccountBlocksAI(settings: AccountSettingsSource, accounts: readonly Pick<Account, 'email'>[]): boolean {
+  const ids = [...accounts.map(account => account.email), ...Object.keys(settings.accountOverrides ?? {})];
+  return ids.some(id => !resolveAccountSetting(settings, id, 'modelMayReadMail').value);
+}
+
+/**
+ * A saved chat may be reopened only in the scope it was made in, because its
+ * text goes to the model again with the next question. Every account it could
+ * draw on must be part of the current scope. A chat saved before that was
+ * recorded may hold anything from any account, so it stays closed while any
+ * account is blocked.
+ */
+export function savedChatFitsScope(
+  chat: SavedChat,
+  thread: Pick<MailThread, 'id' | 'accountId'> | null,
+  access: AskAccess,
+  anyBlocked: boolean,
+): boolean {
+  if (access.status !== 'ready' || !chat.accountId || !access.accountIds.includes(chat.accountId)) return false;
+  if (thread ? chat.threadId !== thread.id || chat.accountId !== thread.accountId : Boolean(chat.threadId)) return false;
+  const recorded = chat.scopeAccountIds;
+  if (!recorded || recorded.length === 0) return !anyBlocked && access.blocked.length === 0;
+  return recorded.every(id => access.accountIds.includes(id));
+}
+
+/** Accounts a chat has drawn on once `used` is added. Unknown stays unknown. */
+export function extendedChatScope(chat: SavedChat, used: readonly string[]): string[] | null {
+  if (!chat.scopeAccountIds || chat.scopeAccountIds.length === 0) return null;
+  return Array.from(new Set([...chat.scopeAccountIds, ...used]));
+}
+
+export function savedChatSourcesAllowed(messages: readonly AIChatMessage[], access: AskAccess): boolean {
+  return messages.every(message => (message.sources ?? []).every(source => access.accountIds.includes(source.accountId)));
 }
 
 /** An answer belongs to one workspace scope, one conversation (or the mailbox) and one set of permissions. */
@@ -124,7 +219,7 @@ export function answerNote(message: AIChatMessage | undefined): AnswerNote | nul
 
 let listener: ((question: string) => void) | null = null;
 
-/** Closes the open conversation first, so the question is about the mailbox and not about that conversation. */
+/** Switches Ask Dumka to all mail first, so the question is about the mailbox and not about the open conversation. */
 export function askAboutMailbox(question: string): void {
   listener?.(question);
 }
@@ -132,4 +227,25 @@ export function askAboutMailbox(question: string): void {
 export function onMailboxQuestion(next: (question: string) => void): () => void {
   listener = next;
   return () => { if (listener === next) listener = null; };
+}
+
+// --- Suggested replies -------------------------------------------------------------
+
+export interface ReplyDrafts {
+  drafts: readonly Draft[];
+  active: () => Draft | null;
+  /** Opens the conversation's existing reply unchanged. */
+  open: (message: MailMessage) => void;
+  create: (message: MailMessage, body: string) => Draft | null;
+}
+
+/** A reply the person already has is opened as it is, never replaced. Returns only a newly created draft. */
+export function openSuggestedReply(replies: ReplyDrafts, message: MailMessage, body: string): { draft: Draft | null; kept: boolean } {
+  const active = replies.active();
+  const existing = findReusableThreadDraft(active ? [active, ...replies.drafts] : replies.drafts, message.accountId, message.threadId);
+  if (existing) {
+    replies.open(message);
+    return { draft: null, kept: true };
+  }
+  return { draft: replies.create(message, body), kept: false };
 }

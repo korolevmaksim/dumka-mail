@@ -13,6 +13,7 @@ import type {
   GoogleIntegrationStatus,
   MailActionLog,
 } from '../../../shared/types';
+import { dropCalendarReads, forgetCalendarReads, noteCalendarRead } from '../lib/calendarReads';
 
 export interface CalendarEventRange {
   startAt: string;
@@ -106,13 +107,17 @@ export function useCalendarState(options: UseCalendarStateOptions) {
   const clearCalendarCache = useCallback(() => {
     protectedEventsRef.current.clear();
     deletedEventsRef.current.clear();
+    forgetCalendarReads();
     setCalendarEvents([]);
     setCalendarLists([]);
   }, []);
 
   const runCalendarAgendaSync = useCallback(async (targetEmail: string, range: CalendarEventRange): Promise<CalendarEvent[]> => {
     await loadCachedRange(targetEmail, range);
-    const events = await window.electronAPI.syncCalendarEvents(targetEmail, range.startAt, range.endAt);
+    const events = await window.electronAPI.syncCalendarEvents(targetEmail, range.startAt, range.endAt).catch((error: unknown) => {
+      dropCalendarReads(targetEmail, range);
+      throw error;
+    });
     const remoteByKey = new Map(events.map(event => [calendarEventStateKey(event), event]));
     for (const [key, localEvent] of protectedEventsRef.current) {
       if (localEvent.accountId !== targetEmail || !calendarEventOverlapsRange(localEvent, range)) continue;
@@ -131,6 +136,7 @@ export function useCalendarState(options: UseCalendarStateOptions) {
       }
     }
     setCalendarEvents(current => mergeCalendarRange(current, events, targetEmail, range, protectedEvents(), deletedEvents()));
+    noteCalendarRead(targetEmail, range);
     const calendars = await window.electronAPI.listCalendars(targetEmail);
     setCalendarLists(current => replaceCalendarsForAccount(current, targetEmail, calendars));
     options.onIntegrationStatus(await window.electronAPI.getGoogleIntegrationStatus(targetEmail));

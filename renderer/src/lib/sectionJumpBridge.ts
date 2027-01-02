@@ -1,5 +1,5 @@
 // Lets the keyboard handler (`[` / `]`), the command palette and the
-// "Prepared for you" pane move the mailbox list to a section without lifting
+// other callers move the mailbox list to a section without lifting
 // its scroll state into the store. The list registers itself while it shows
 // sections; a call returns false when there is nothing to jump to.
 import type { Decision } from '../../../shared/types';

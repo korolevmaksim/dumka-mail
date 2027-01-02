@@ -31,6 +31,8 @@ export interface DateMention {
   day: Date | null;
   /** Only a weekday is written; `day` is the next one and holds only for something still to come. */
   weekdayOnly: boolean;
+  /** The weekday written does not fall on the date written. */
+  contradicted?: boolean;
   notes: string[];
 }
 
@@ -76,6 +78,7 @@ export function dateMentions(sentence: string, sentAt: Date): DateMention[] {
     const notes: string[] = [];
     let day: Date | null = null;
     let weekdayOnly = false;
+    let contradicted = false;
     if (numeric) {
       const [first, second, last] = numeric.split(/[/.]/).map(Number);
       const fullYear = last < 100 ? 2000 + last : last;
@@ -107,10 +110,11 @@ export function dateMentions(sentence: string, sentAt: Date): DateMention[] {
       if (!day) continue;
       if (!year) notes.push(`Year not stated; read as ${day.getFullYear()}`);
       if (weekday && weekdayIndex(weekday) !== day.getDay()) {
+        contradicted = true;
         notes.push(`${formatWeekdayDay(day)}, ${day.getFullYear()} is not a ${weekday}`);
       }
     }
-    out.push({ kind: 'date', text, index: match.index, day, weekdayOnly, notes });
+    out.push({ kind: 'date', text, index: match.index, day, weekdayOnly, notes, ...(contradicted ? { contradicted } : {}) });
   }
   return out;
 }
@@ -134,6 +138,8 @@ export function amountMentions(sentence: string): Array<{ text: string; index: n
 }
 
 export interface Deadline {
+  /** Where `phrase` starts in `quote`. */
+  index: number;
   /** As written, e.g. "by 3 pm today". */
   phrase: string;
   quote: string;
@@ -146,7 +152,7 @@ export interface Deadline {
   notes: string[];
 }
 
-const DEADLINE_LEAD = /\b(?:by|before|no later than|not later than|until|due(?:\s+(?:by|on))?|deadline(?:\s+is|:)?)\s+/gi;
+const DEADLINE_LEAD = /\b(?:by|before|no later than|not later than|until|due(?:\s+date)?(?:\s+(?:by|on|is))?|deadline(?:\s+(?:is|for [\w ]{1,30} is))?)(?::\s*|\s+)/gi;
 
 export function deadlineIn(sentence: string, sentAt: Date, messageId = ''): Deadline | null {
   for (const lead of sentence.matchAll(DEADLINE_LEAD)) {
@@ -175,6 +181,7 @@ export function deadlineIn(sentence: string, sentAt: Date, messageId = ''): Dead
       ...(usedTime ? (usedTime.zoneStated ? ['Given in the sender’s time zone and not converted to yours'] : ['Time zone not stated; read as yours']) : ['Time of day not stated']),
     ];
     return {
+      index: lead.index,
       phrase: sentence.slice(lead.index, from + last.index + last.text.length).replace(/[,\s]+$/, ''),
       quote: sentence,
       messageId,

@@ -1,38 +1,39 @@
-import { SearchFiltersPanel } from './SearchFiltersPanel';
-import { serializeSearchQuery } from '../../../../shared/searchFilters';
-import { forwardRef, type CSSProperties, useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type Ref } from 'react';
+import { AlertTriangle, Bookmark, LoaderCircle, Paperclip, Search, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import { useAppStore } from '../../stores/AppStore';
-import { useEscapeLayer } from '../../hooks/useEscapeLayer';
-import { ArrowLeft, Command, Menu, Users, SlidersHorizontal, AlertTriangle, Check, LoaderCircle, Search, Sparkles, X } from 'lucide-react';
-import { parseSearchQuery } from '../../../../shared/search';
+import { browsedLabel, labelMatchesSearchQuery } from '../../../../shared/labels';
+import { parseSearchQuery, type ParsedSearchQuery } from '../../../../shared/search';
+import {
+  removeSearchFilter, resolveSavedSearch, searchDateDaysAgo, searchFilterChips, updateSearchFilters,
+} from '../../../../shared/searchFilters';
+import { suggestSearchPeople } from '../../../../shared/searchPeople';
+import { askAboutMailbox } from '../../lib/askDumka';
+import { Avatar, IconButton, Kbd, Popover } from '../ui';
+import { SearchFiltersPanel } from './SearchFiltersPanel';
 import { createSearchCommitController, type SearchCommitController } from './searchCommitController';
 import { getSearchIndicatorState } from './searchIndicator';
-import { MailSyncIndicator } from './MailSyncStatus';
+import { personName, useSearchPeople } from './search/useSearchPeople';
+import './search/search.css';
 
-import { Coast, Wave } from './HarborArt';
-import { AccountAvatar } from '../AccountAvatar';
-import { askAboutMailbox } from '../../lib/askDumka';
-import type { HarborPanel } from './HarborDialog';
-
-interface HeaderProps {
-  collapsed: boolean;
-  toggleRail: () => void;
-  openCommands: () => void;
-  openPanel: (panel: HarborPanel) => void;
-}
-
-export const SearchCockpitBar = forwardRef<HTMLInputElement, HeaderProps>((props, ref) => {
+export function SearchCockpitBar({ ref }: { ref?: Ref<HTMLInputElement> }) {
   const store = useAppStore();
   // Before an account is connected there is nothing to search and no sync to report.
   const noAccount = store.accounts.length === 0;
-  const account = store.activeAccount;
   const inMail = store.workspaceView !== 'calendar' && !store.settingsOpen;
-  const filtersRef = useRef<HTMLDivElement>(null);
   const { searchQuery, searchStatus, setSearchQuery, settingsOpen, setSettingsOpen, cleanupOpen, setCleanupOpen, setWorkspaceView } = store;
-  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [filters, setFilters] = useState<'filters' | 'save' | null>(null);
   const [draftQuery, setDraftQuery] = useState(searchQuery);
-  const [showNavigationActivity, setShowNavigationActivity] = useState(false);
+  const [typing, setTyping] = useState(false);
+  const [active, setActive] = useState(-1);
+  const listId = useId();
+  const fieldRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const filtersButtonRef = useRef<HTMLButtonElement | null>(null);
+  const attach = useCallback((node: HTMLInputElement | null) => {
+    inputRef.current = node;
+    if (typeof ref === 'function') ref(node);
+    else if (ref) ref.current = node;
+  }, [ref]);
   const committedQueryRef = useRef(searchQuery);
   const commitRef = useRef<(value: string) => void>(() => undefined);
   const controllerRef = useRef<SearchCommitController | null>(null);
@@ -61,22 +62,6 @@ export const SearchCockpitBar = forwardRef<HTMLInputElement, HeaderProps>((props
     commitController.cancel();
   }, [commitController]);
 
-  // The filters popover closes on the first Escape, before the global
-  // layer-closing shortcut (window bubble listener) clears the search.
-  useEscapeLayer(filtersOpen, () => {
-    setFiltersOpen(false);
-    filtersButtonRef.current?.focus();
-  });
-
-  useEffect(() => {
-    if (store.navigationActivity.phase === 'idle') {
-      setShowNavigationActivity(false);
-      return;
-    }
-    const timer = globalThis.setTimeout(() => setShowNavigationActivity(true), 120);
-    return () => globalThis.clearTimeout(timer);
-  }, [store.navigationActivity.phase, store.navigationActivity.scopeKey]);
-
   const commitSearchImmediately = useCallback((value: string) => {
     commitController.cancel();
     setDraftQuery(value);
@@ -84,226 +69,149 @@ export const SearchCockpitBar = forwardRef<HTMLInputElement, HeaderProps>((props
     if (value.trim()) { setSettingsOpen(false); setCleanupOpen(false); setWorkspaceView('mail'); }
   }, [commitController, setSettingsOpen, setCleanupOpen, setWorkspaceView]);
 
-  const scheduleSearchCommit = useCallback((value: string) => {
-    setDraftQuery(value);
-    commitController.schedule(value);
-  }, [commitController]);
-
   const askMailbox = useCallback(() => {
     const query = draftQuery.trim();
     if (!query || store.aiPanelLoading) return;
     commitController.flush(draftQuery);
     askAboutMailbox(`Find mail matching: ${query}`);
-  }, [commitController, draftQuery, store]);
+  }, [commitController, draftQuery, store.aiPanelLoading]);
 
-  useEffect(() => {
-    if (!inMail) setFiltersOpen(false);
-    if (!filtersOpen) return;
-    const dismiss = (e: PointerEvent) => {
-      if (e.target instanceof Node && !filtersRef.current?.contains(e.target) && !filtersButtonRef.current?.contains(e.target)) {
-        setFiltersOpen(false);
-      }
-    };
-    document.addEventListener('pointerdown', dismiss);
-    return () => document.removeEventListener('pointerdown', dismiss);
-  }, [filtersOpen, inMail]);
+  const parsed = useMemo(() => parseSearchQuery(draftQuery), [draftQuery]);
+  const hasQuery = draftQuery.trim().length > 0;
+  const indicator = getSearchIndicatorState({ draftQuery, committedQuery: searchQuery, searchState: searchStatus });
+  const browsed = browsedLabel(parsed, store.labelDefinitions);
 
-  const parsedSearch = parseSearchQuery(draftQuery);
-  const showSearchIntelligence = inMail && draftQuery.trim().length > 0;
-  const searchIndicator = getSearchIndicatorState({
-    draftQuery,
-    committedQuery: searchQuery,
-    searchState: searchStatus,
-  });
-
-  const removeSearchField = (key: string, termVal?: string) => {
-    const next = { ...parsedSearch };
-    if (key === 'textTerms') next.textTerms = next.textTerms.filter(term => term !== termVal);
-    else delete next[key as keyof Omit<typeof next, 'textTerms'>];
-    commitSearchImmediately(serializeSearchQuery(next));
+  const people = useSearchPeople(typing || Boolean(parsed.from?.includes('@')));
+  const suggestions = useMemo(() => (typing && !filters ? suggestSearchPeople(people, draftQuery) : []), [typing, filters, people, draftQuery]);
+  const suggesting = suggestions.length > 0;
+  const choose = (query: string) => {
+    setTyping(false);
+    setActive(-1);
+    commitSearchImmediately(query);
+    // After this render, so leaving the field does not commit the earlier text.
+    window.requestAnimationFrame(() => inputRef.current?.blur());
   };
 
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing) return;
+    if (suggesting && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      e.preventDefault();
+      // -1 is the field itself, so Enter keeps its usual meaning there.
+      const count = suggestions.length + 1;
+      setActive(current => ((current + 1 + (e.key === 'ArrowDown' ? 1 : -1) + count) % count) - 1);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      // The field loses focus here; the mailbox must not take this Enter as well.
+      e.stopPropagation();
+      if (e.metaKey || e.ctrlKey) askMailbox();
+      else if (suggestions[active]) choose(suggestions[active].query);
+      else { commitController.flush(draftQuery); e.currentTarget.blur(); }
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (suggesting && active >= 0) { setTyping(false); setActive(-1); }
+      else if (draftQuery) commitSearchImmediately('');
+      else e.currentTarget.blur();
+    }
+  };
+
+  const label = parsed.label;
+  const chips = searchFilterChips(parsed, {
+    from: personName(people, parsed.from),
+    label: label ? store.labelDefinitions.find(item => labelMatchesSearchQuery(item.id, label, [item]))?.name : null,
+  });
+  const add = (patch: Partial<ParsedSearchQuery>) => commitSearchImmediately(updateSearchFilters(draftQuery, patch));
+  const isSaved = hasQuery && store.savedMailSearches.some(saved => resolveSavedSearch(saved) === draftQuery);
+  const status = indicator.title ? `${indicator.label} ${indicator.title}` : indicator.label;
+  const closeFilters = () => setFilters(null);
+
   return (
-    <header className="harbor-header">
-      <div className="harbor-top">
-        <Coast />
-        <div className="harbor-brand">
-          {inMail ? <button aria-controls="mail-navigation" aria-expanded={!props.collapsed} onClick={props.toggleRail}
-            aria-label="Toggle sidebar" title="Toggle sidebar"><Menu size={17} /></button> :
-            <button title="Back to mail" aria-label="Back to mail" onClick={() => {
-              setSettingsOpen(false);
-              setCleanupOpen(false);
-              setWorkspaceView('mail');
-            }}><ArrowLeft size={18} /></button>}
-          <Wave /><strong>Dumka</strong>
-        </div>
-        {inMail ? <div className="harbor-search">
-          <Search className="w-4 h-4 text-[var(--text-tertiary)]" />
+    <div className="shell-search">
+      <div className="search-wrap">
+        <div ref={fieldRef} className="ui-search search-box" role="search">
+          <span className="search-status" data-kind={indicator.kind} title={status || undefined}>
+            {indicator.kind === 'searching' ? <LoaderCircle aria-hidden="true" className="animate-spin" />
+              : indicator.kind === 'error' ? <AlertTriangle aria-hidden="true" /> : <Search aria-hidden="true" />}
+            <span className="sr-only" aria-live="polite">{indicator.label}</span>
+          </span>
           <input
-            ref={ref}
+            ref={attach}
             type="text"
-            placeholder={noAccount ? 'Connect an account to search mail' : 'Search mail and files'}
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={suggesting}
+            aria-controls={suggesting ? listId : undefined}
+            aria-activedescendant={suggestions[active] ? `${listId}-${active}` : undefined}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="Search mail and files"
             aria-label="Search mail and files"
             disabled={noAccount}
             value={draftQuery}
             onChange={(e) => {
               const nextQuery = e.target.value;
-              scheduleSearchCommit(nextQuery);
-              if (nextQuery && settingsOpen) {
-                setSettingsOpen(false);
-              }
-              if (nextQuery && cleanupOpen) {
-                setCleanupOpen(false);
-              }
-              if (nextQuery) {
-                setWorkspaceView('mail');
-              }
+              setDraftQuery(nextQuery);
+              setTyping(true);
+              setActive(-1);
+              commitController.schedule(nextQuery);
+              if (nextQuery && settingsOpen) setSettingsOpen(false);
+              if (nextQuery && cleanupOpen) setCleanupOpen(false);
+              if (nextQuery) setWorkspaceView('mail');
             }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                commitController.flush(draftQuery);
-              } else if (e.key === 'Escape' && draftQuery) {
-                e.preventDefault();
-                e.stopPropagation();
-                commitSearchImmediately('');
-              }
-            }}
-            onBlur={() => {
-              commitController.flush(draftQuery);
-            }}
-            className="min-w-0 flex-1 bg-transparent border-0 outline-none text-[calc(12px*var(--font-scale))] py-1.5 text-[var(--text-primary)] placeholder-[var(--text-tertiary)]"
+            onKeyDown={onKeyDown}
+            onFocus={() => setFilters(null)}
+            onBlur={() => { setTyping(false); setActive(-1); commitController.flush(draftQuery); }}
           />
-          {searchIndicator.kind !== 'none' && (
-            <span
-              aria-live="polite"
-              title={searchIndicator.title ?? searchIndicator.label}
-              className="flex shrink-0 items-center gap-1 text-[calc(11px*var(--font-scale))] text-[var(--text-tertiary)]"
-            >
-              {searchIndicator.kind === 'searching' ? (
-                <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
-              ) : searchIndicator.kind === 'error' ? (
-                <AlertTriangle className="h-3.5 w-3.5 text-[var(--warning-solid)]" />
-              ) : (
-                <Check className="h-3.5 w-3.5 text-[var(--success-solid)]" />
-              )}
-              <span>{searchIndicator.label}</span>
-            </span>
+          {hasQuery && (
+            <IconButton icon={Sparkles} size="sm" className="shell-search-ask" onClick={askMailbox} disabled={store.aiPanelLoading}
+              label="Ask Dumka to search the mailbox" title="Ask Dumka about this (⌘↩)" />
           )}
-          {draftQuery.trim() && draftQuery === searchQuery && (
-            <button
-              type="button"
-              onClick={askMailbox}
-              disabled={store.aiPanelLoading}
-              aria-label="Ask Dumka to search the mailbox" title="Ask Dumka to search the mailbox"
-              className="flex shrink-0 items-center gap-1 rounded border border-[var(--ai-accent)]/30 bg-[var(--ai-accent)]/10 px-1.5 py-0.5 text-[calc(11px*var(--font-scale))] font-semibold text-[var(--text-primary)] hover:border-[var(--ai-accent)]/60 hover:bg-[var(--ai-accent)]/15 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <Sparkles className="h-3 w-3 text-[var(--ai-solid)]" />
-              <span>Ask</span>
-            </button>
-          )}
-          {draftQuery && (
-            <button aria-label="Clear search" onClick={() => commitSearchImmediately('')} className="cursor-pointer">
-              <X className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-            </button>
-          )}
-          {!draftQuery && <kbd>/</kbd>}
-          <button ref={filtersButtonRef} type="button" aria-label="Search filters and saved searches" title="Search filters and saved searches" disabled={noAccount} aria-expanded={filtersOpen} aria-haspopup="dialog" onClick={() => setFiltersOpen(open => !open)} className="rounded p-1 hover:bg-[var(--hover-row)] disabled:opacity-40 disabled:hover:bg-transparent focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"><SlidersHorizontal className="h-4 w-4" /></button>
-        </div> : <strong className="harbor-area">{settingsOpen ? 'Settings' : 'Calendar'}</strong>}
-        <div className="harbor-tools">
-          <MailSyncIndicator searching={showSearchIntelligence} onOpen={() => props.openPanel('activity')}
-            navigation={showNavigationActivity && store.navigationActivity.phase !== 'idle' ? store.navigationActivity.label : ''} />
-          {inMail && <button aria-label="Command palette" title="Command palette" onClick={props.openCommands}><Command size={17} /></button>}
-          {inMail && !noAccount && <button className="harbor-ask" aria-label="Ask Dumka" aria-expanded={store.aiPanelOpen}
-            title="Ask Dumka · ⌘J" onClick={() => store.setAiPanelOpen(!store.aiPanelOpen)}><Wave /><span>Ask Dumka</span></button>}
-          <button className="harbor-avatar" aria-label="Accounts and appearance" title={account?.id === 'unified' ? 'All accounts' : account?.email || 'Accounts'}
-            aria-haspopup="dialog" onClick={() => props.openPanel('accounts')}>
-            {account && account.id !== 'unified'
-              ? <AccountAvatar key={account.id} acc={account} showAvatars={store.settings.appearance.showAvatars} />
-              : <Users size={17} />}
-          </button>
+          {draftQuery
+            ? <IconButton icon={X} size="sm" label="Clear search" onClick={() => { commitSearchImmediately(''); inputRef.current?.focus(); }} />
+            : <Kbd>/</Kbd>}
+          <IconButton ref={filtersButtonRef} icon={SlidersHorizontal} size="sm" label="Search filters and saved searches" disabled={noAccount}
+            active={chips.length > 0 && !browsed} aria-expanded={filters !== null} aria-haspopup="dialog"
+            onClick={() => setFilters(open => (open ? null : 'filters'))} />
         </div>
+        {suggesting && (
+          <div id={listId} role="listbox" aria-label="Suggested people" className="ui-pop search-suggest">
+            {suggestions.map(({ person, query }, index) => (
+              <button key={person.email} id={`${listId}-${index}`} type="button" role="option" tabIndex={-1}
+                aria-selected={index === active} data-active={index === active || undefined} className="ui-menu-item"
+                onMouseDown={event => event.preventDefault()} onClick={() => choose(query)}>
+                <Avatar name={person.name} seed={person.email} size={24} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate">Mail and files from {person.name}</span>
+                  {person.name !== person.email && <span className="ui-meta block truncate">{person.email}</span>}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
-      {filtersOpen && (
-        <div
-          ref={filtersRef}
-          role="dialog"
-          aria-label="Search filters"
-          className="harbor-filters absolute top-full z-40 mt-1 max-h-[60vh] overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--panel-bg)] shadow-xl"
-          style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}
-        >
-          <SearchFiltersPanel key={store.activeAccount?.id} query={draftQuery} onChange={commitSearchImmediately} />
-        </div>
+      {filters && fieldRef.current && (
+        <Popover anchor={fieldRef.current} onClose={closeFilters} label="Search filters" width={360} className="shell-filters search-pop">
+          <SearchFiltersPanel key={store.activeAccount?.id} query={draftQuery} onChange={commitSearchImmediately}
+            startSaving={filters === 'save'}
+            onDone={() => { closeFilters(); filtersButtonRef.current?.focus({ preventScroll: true }); }} />
+        </Popover>
       )}
-      {/* Active query chips */}
-      {showSearchIntelligence && (
-        <div
-          className="harbor-chips flex flex-wrap items-center gap-2 px-4 pb-2 text-[calc(11px*var(--font-scale))] border-t border-[var(--border)]/30 pt-2"
-          style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}
-        >
-          <span className="text-[var(--text-secondary)] font-semibold shrink-0">Filters:</span>
-
-          {/* Render active query chips */}
-          {parsedSearch.from && (
-            <span className="flex items-center gap-1 bg-[var(--accent)]/15 text-[var(--accent-ink)] px-2 py-0.5 rounded-full border border-[var(--accent)]/20">
-              From: {parsedSearch.from}
-              <button type="button" aria-label="Remove sender filter" onClick={() => removeSearchField('from')} className="hover:text-[var(--danger-solid)] cursor-pointer"><X className="w-2.5 h-2.5" /></button>
-            </span>
-          )}
-          {parsedSearch.domain && (
-            <span className="flex items-center gap-1 bg-[var(--accent)]/15 text-[var(--accent-ink)] px-2 py-0.5 rounded-full border border-[var(--accent)]/20">
-              Domain: {parsedSearch.domain}
-              <button type="button" aria-label="Remove domain filter" onClick={() => removeSearchField('domain')} className="hover:text-[var(--danger-solid)] cursor-pointer"><X className="w-2.5 h-2.5" /></button>
-            </span>
-          )}
-          {parsedSearch.hasAttachment !== undefined && (
-            <span className="flex items-center gap-1 bg-[var(--info)]/15 text-[var(--info)] px-2 py-0.5 rounded-full border border-[var(--info)]/20">
-              {parsedSearch.hasAttachment ? 'Has Attachments' : 'No Attachments'}
-              <button type="button" aria-label="Remove attachment filter" onClick={() => removeSearchField('hasAttachment')} className="hover:text-[var(--danger-solid)] cursor-pointer"><X className="w-2.5 h-2.5" /></button>
-            </span>
-          )}
-          {parsedSearch.isUnread !== undefined && (
-            <span className="flex items-center gap-1 bg-[var(--success)]/15 text-[var(--success-solid)] px-2 py-0.5 rounded-full border border-[var(--success)]/20">
-              {parsedSearch.isUnread ? 'Unread' : 'Read'}
-              <button type="button" aria-label="Remove read status filter" onClick={() => removeSearchField('isUnread')} className="hover:text-[var(--danger-solid)] cursor-pointer"><X className="w-2.5 h-2.5" /></button>
-            </span>
-          )}
-          {parsedSearch.label && (
-            <span className="flex items-center gap-1 bg-[var(--ai-accent)]/15 text-[var(--ai-solid)] px-2 py-0.5 rounded-full border border-[var(--ai-accent)]/20">
-              Label: {parsedSearch.label}
-              <button type="button" aria-label="Remove label filter" onClick={() => removeSearchField('label')} className="hover:text-[var(--danger-solid)] cursor-pointer"><X className="w-2.5 h-2.5" /></button>
-            </span>
-          )}
-          {parsedSearch.inSplit && (
-            <span className="flex items-center gap-1 bg-[var(--warning)]/15 text-[var(--warning-solid)] px-2 py-0.5 rounded-full border border-[var(--warning)]/20">
-              Split: {parsedSearch.inSplit}
-              <button type="button" aria-label="Remove split filter" onClick={() => removeSearchField('inSplit')} className="hover:text-[var(--danger-solid)] cursor-pointer"><X className="w-2.5 h-2.5" /></button>
-            </span>
-          )}
-          {parsedSearch.after && (
-            <span className="flex items-center gap-1 bg-[var(--text-tertiary)]/15 text-[var(--text-secondary)] px-2 py-0.5 rounded-full border border-[var(--border)]">
-              After: {parsedSearch.after}
-              <button type="button" aria-label="Remove start date filter" onClick={() => removeSearchField('after')} className="hover:text-[var(--danger-solid)] cursor-pointer"><X className="w-2.5 h-2.5" /></button>
-            </span>
-          )}
-          {parsedSearch.before && (
-            <span className="flex items-center gap-1 bg-[var(--text-tertiary)]/15 text-[var(--text-secondary)] px-2 py-0.5 rounded-full border border-[var(--border)]">
-              Before: {parsedSearch.before}
-              <button type="button" aria-label="Remove end date filter" onClick={() => removeSearchField('before')} className="hover:text-[var(--danger-solid)] cursor-pointer"><X className="w-2.5 h-2.5" /></button>
-            </span>
-          )}
-          {parsedSearch.textTerms.map((term: string, i: number) => (
-            <span key={i} className="flex items-center gap-1 bg-[var(--border)] text-[var(--text-secondary)] px-2 py-0.5 rounded-full border border-[var(--border)]">
-              "{term}"
-              <button type="button" aria-label={`Remove search term ${term}`} onClick={() => removeSearchField('textTerms', term)} className="hover:text-[var(--danger-solid)] cursor-pointer"><X className="w-2.5 h-2.5" /></button>
-            </span>
+      {inMail && hasQuery && !browsed && (
+        <div className="shell-chips" role="group" aria-label="Search filters">
+          {chips.map(chip => (
+            <button key={chip.key} type="button" className="ui-chip" data-active="true" aria-label={`${chip.label}. ${chip.remove}`} title={chip.remove}
+              onClick={() => commitSearchImmediately(removeSearchFilter(draftQuery, chip.key))}><span className="truncate">{chip.label}</span><X aria-hidden="true" /></button>
           ))}
-
-
+          {parsed.hasAttachment === undefined && <button type="button" className="ui-chip" onClick={() => add({ hasAttachment: true })}><Paperclip aria-hidden="true" />Has files</button>}
+          {parsed.isUnread === undefined && <button type="button" className="ui-chip" onClick={() => add({ isUnread: true })}>Unread</button>}
+          {!parsed.after && !parsed.before && <button type="button" className="ui-chip" onClick={() => add({ after: searchDateDaysAgo(7) })}>Past week</button>}
+          {!isSaved && store.productivityLoaded && (
+            <button type="button" className="ui-chip search-chip-quiet" title="Save this search" aria-label="Save this search" onClick={() => setFilters('save')}>
+              <Bookmark aria-hidden="true" /><span className="search-save-label">Save</span>
+            </button>
+          )}
         </div>
       )}
-    </header>
+    </div>
   );
-});
-
-SearchCockpitBar.displayName = 'SearchCockpitBar';
+}

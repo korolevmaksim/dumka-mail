@@ -1,14 +1,15 @@
 // The divider between the mailbox list and the reading area. Drag it, or
 // focus it and use ← / → (Home resets). The width is remembered per layout:
 // one for the inbox overview, one for when a conversation is open.
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import { useAppStore } from '../../stores/AppStore';
 import { LIST_MIN_WIDTH, LIST_WIDTH_KEY_STEP, READING_MIN_WIDTH, clampListWidth, type ListWidthMode } from '../../../../shared/listLayout';
+import './mailbox.css';
 
 interface ListResizeHandleProps {
   mode: ListWidthMode;
   /** The element whose width is being set (the list column). */
-  listRef: React.RefObject<HTMLDivElement | null>;
+  listRef: RefObject<HTMLDivElement | null>;
   /** Called with a live width while dragging; `null` when the drag ends. */
   onPreview: (width: number | null) => void;
 }
@@ -112,7 +113,7 @@ export function ListResizeHandle({ mode, listRef, onPreview }: ListResizeHandleP
     <div
       role="separator"
       aria-orientation="vertical"
-      aria-label="Width of the mailbox list. Arrow keys resize, Home resets."
+      aria-label="Resize list. Arrow keys resize, Home resets."
       aria-valuemin={LIST_MIN_WIDTH}
       aria-valuemax={measured ? Math.max(LIST_MIN_WIDTH, Math.round(measured.available - READING_MIN_WIDTH)) : undefined}
       aria-valuenow={current ?? (measured ? Math.round(measured.width) : undefined)}
@@ -122,12 +123,8 @@ export function ListResizeHandle({ mode, listRef, onPreview }: ListResizeHandleP
       onPointerDown={startDrag}
       onDoubleClick={() => { setCurrent(null); save(null); }}
       onKeyDown={onKeyDown}
-      className="group/handle absolute bottom-0 right-0 top-0 z-20 w-[6px] cursor-col-resize touch-none outline-none"
-    >
-      <span
-        aria-hidden="true"
-        className={`absolute bottom-0 right-0 top-0 w-px transition-colors group-hover/handle:w-[2px] group-hover/handle:bg-[var(--accent-solid)] group-focus-visible/handle:w-[2px] group-focus-visible/handle:bg-[var(--accent-solid)] ${dragging ? 'w-[2px] bg-[var(--accent-solid)]' : 'bg-transparent'}`}
-      />
-    </div>
+      data-dragging={dragging || undefined}
+      className="ml-resize"
+    />
   );
 }

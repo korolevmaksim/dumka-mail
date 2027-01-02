@@ -1,3 +1,4 @@
+import type { FollowUpRadarListOptions } from '../shared/types';
 // The single source of truth for the database worker's message contract.
 //
 // `databaseWorkerClient` (main process) and `databaseWorker` (worker thread) both
@@ -32,6 +33,7 @@ export type DatabaseWorkerPayload =
   | { type: 'recentSenderMessages'; accountId: string; senderEmail: string; limit: number }
   | { type: 'replyStyleSamples'; accountId: string; recipientEmail: string; excludeThreadId: string | null; signaturePlain: string }
   | { type: 'senderCleanupStats'; accountId: string }
+  | { type: 'followUpRadar'; accountId: string; options: FollowUpRadarListOptions }
   | {
       type: 'threadSecurityInsights';
       accountId: string;

@@ -37,7 +37,7 @@ export function MarkedText({ text, quotes, current, onQuote }: MarkedTextProps) 
             {...(opens ? {
               role: 'button',
               tabIndex: 0,
-              title: 'Go to this question',
+              title: 'Show in the overview above',
               onClick: open,
               onKeyDown: (event: KeyboardEvent) => {
                 if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -131,7 +131,7 @@ export function QuoteOverlay({ quotes, current, children }: QuoteOverlayProps) {
 
 export function QuoteMissing() {
   return (
-    <p role="status" className="reader-note print-hidden">
+    <p role="status" className="ui-meta print-hidden">
       The exact words could not be marked in this message. They may be in a part that is not shown.
     </p>
   );

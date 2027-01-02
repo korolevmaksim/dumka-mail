@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
-import { AlertTriangle, BookmarkPlus, CalendarPlus, Trash2, Video, X } from 'lucide-react';
+import { BookmarkPlus, CalendarPlus, Trash2, Video, X } from 'lucide-react';
 import type { CalendarAvailabilitySlot } from '../../../shared/calendarAvailability';
 import type { CalendarEvent, CalendarEventCreateInput, CalendarEventRecurrence, CalendarEventUpdateInput, CalendarFreeBusyRequest, CalendarFreeBusyResult, CalendarListEntry, CalendarMutationScope, CalendarSettings, Recipient } from '../../../shared/types';
 import { isValidEmail } from '../../../shared/compose';
@@ -20,7 +20,6 @@ import {
   RECURRENCE_OPTIONS,
   attendeeRecipients,
   calendarSelectionKey,
-  conflictTimeLabel,
   EVENT_COLOR_OPTIONS,
   formDefaultsFromEvent,
   initialCalendarSelection,
@@ -33,20 +32,18 @@ import {
   calendarDeleteButtonLabel,
   calendarDeleteScopeChooserLabel,
 } from '../../../shared/calendarDeleteCopy';
-import {
-  CAL_ACCENT_BUTTON,
-  CAL_BUTTON,
-  CAL_DANGER_BUTTON,
-  CAL_DANGER_FILL_BUTTON,
-  CAL_FIELD_LABEL,
-  CAL_FOCUS,
-  CAL_INPUT,
-  CAL_LINK,
-  CAL_PRIMARY_BUTTON,
-  CAL_SELECT,
-  CAL_SMALL_ICON_BUTTON,
-  CAL_TEXTAREA,
-} from '../calendar/calendarUi';
+import { buttonClass, IconButton } from './ui';
+import { CalendarDateField, CalendarTimeField } from '../calendar/CalendarDateField';
+import { CalendarOverlaps, CalendarToggle } from '../calendar/CalendarEditorParts';
+import '../calendar/calendarUi';
+
+const CAL_FIELD_LABEL = 'cal-field-label';
+
+const CAL_BUTTON = buttonClass('secondary');
+const CAL_PRIMARY_BUTTON = buttonClass('primary');
+const CAL_INPUT = 'ui-input';
+const CAL_SELECT = 'ui-input';
+const CAL_TEXTAREA = 'ui-input';
 
 interface CalendarEventFormProps {
   mode: 'create' | 'edit';
@@ -134,6 +131,7 @@ export function CalendarEventForm({
   const selectedAccountId = selectedCalendar?.accountId || event?.accountId || defaultAccountId;
   const calendarId = selectedCalendar?.id || event?.calendarId || calendarSettings.defaultCalendarId || 'primary';
   const [isAllDay, setIsAllDay] = useState(event?.isAllDay === true);
+  const [startTimeInvalid, setStartTimeInvalid] = useState(false);
   const [sendUpdates, setSendUpdates] = useState<'all' | 'externalOnly' | 'none'>((event?.attendees.length || 0) > 0 ? 'all' : 'none');
   const [transparency, setTransparency] = useState<'opaque' | 'transparent'>(event?.transparency || 'opaque');
   const [visibility, setVisibility] = useState<'default' | 'public' | 'private' | 'confidential'>(event?.visibility || 'default');
@@ -197,6 +195,7 @@ export function CalendarEventForm({
   const canSubmit = Boolean(title.trim() || quickEventDraft?.title)
     && invalidParticipants.length === 0
     && Boolean(proposedEventTimes)
+    && (isAllDay || !startTimeInvalid)
     && (recurrence !== 'custom' || Boolean(normalizedCustomRecurrence));
   const canFindGuestTimes = Boolean(onQueryFreeBusy)
     && participantEmails.length > 0
@@ -218,6 +217,7 @@ export function CalendarEventForm({
 
   async function submitForm(formEvent: FormEvent) {
     formEvent.preventDefault();
+    if (!canSubmit || isSaving) return;
     const quickValues = mode === 'create' && title.trim() ? null : quickEventDraft;
     const times = proposedEventTimes;
     const summary = title.trim() || quickValues?.title.trim() || '';
@@ -318,20 +318,12 @@ export function CalendarEventForm({
   }
 
   return (
-    <form onSubmit={submitForm} className="dm-calendar-form dm-panel rounded-[var(--panel-radius)] border border-[var(--border)] bg-[var(--panel-bg)] p-3.5" aria-labelledby={`${id}-heading`}>
-      <div className="mb-3 flex items-center justify-between gap-2 border-b border-[var(--border)] pb-2.5">
-        <span id={`${id}-heading`} className="dm-calendar-section-title text-[calc(15px*var(--font-scale))] font-semibold text-[var(--text-primary)]">
+    <form onSubmit={submitForm} className="ui-card dm-calendar-form" aria-labelledby={`${id}-heading`}>
+      <div className="flex items-center justify-between gap-2">
+        <span id={`${id}-heading`} className="font-semibold">
           {mode === 'edit' ? 'Edit event' : 'New event'}
         </span>
-        <button
-          type="button"
-          title="Close"
-          aria-label="Close"
-          onClick={onCancel}
-          className={CAL_SMALL_ICON_BUTTON}
-        >
-          <X aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
-        </button>
+        <IconButton icon={X} label="Close" onClick={onCancel} />
       </div>
       <div className="flex flex-col gap-3">
         {mode === 'create' && (
@@ -382,7 +374,7 @@ export function CalendarEventForm({
               <button
                 type="button"
                 onClick={applyQuickEventDraft}
-                className={`flex min-w-0 cursor-pointer items-center gap-2 rounded-[var(--control-radius)] border border-[var(--cal-accent-ring)] bg-[var(--cal-accent-tint)] px-2.5 py-2 text-left text-[calc(12px*var(--font-scale))] font-medium text-[var(--cal-accent-text)] transition-opacity hover:opacity-90 ${CAL_FOCUS}`}
+                className="cal-quick-use"
               >
                 <CalendarPlus aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={1.75} />
                 <span className="truncate">{quickDraftLabel(quickEventDraft)}</span>
@@ -430,48 +422,42 @@ export function CalendarEventForm({
             ))}
           </select>
         )}
-        <label className="flex cursor-pointer items-center gap-2 text-[calc(13px*var(--font-scale))] text-[var(--text-primary)]">
-          <input type="checkbox" checked={isAllDay} onChange={inputEvent => setIsAllDay(inputEvent.target.checked)} className="h-4 w-4 accent-[var(--accent)]" />
-          All-day event
-        </label>
+        <CalendarToggle label="All day" checked={isAllDay} onChange={value => {
+          setIsAllDay(value);
+          if (value && allDayEndDate <= date) setAllDayEndDate(nextCalendarDateInput(date));
+        }} />
         <div className={`grid gap-2 ${isAllDay ? 'grid-cols-2' : 'grid-cols-1 sm:grid-cols-[1.2fr_0.9fr_0.8fr]'}`}>
-          <input
-            type="date"
+          <CalendarDateField
+            label={isAllDay ? 'First day' : 'Date'}
             value={date}
-            aria-label="Event start date"
-            onChange={(inputEvent) => {
-              const value = inputEvent.target.value;
+            weekStartsOn={calendarSettings.weekStartsOn}
+            onChange={value => {
               setDate(value);
               if (allDayEndDate <= value) setAllDayEndDate(nextCalendarDateInput(value));
             }}
-            className={`${CAL_INPUT} tabular-nums`}
           />
-          {isAllDay && <input
-            type="date"
-            value={allDayEndDate}
-            min={nextCalendarDateInput(date)}
-            aria-label="Event end date (exclusive)"
-            onChange={(inputEvent) => setAllDayEndDate(inputEvent.target.value)}
-            title="End date is exclusive"
-            className={`${CAL_INPUT} tabular-nums`}
+          {isAllDay && <CalendarDateField
+            label="Last day"
+            value={nextCalendarDateInput(allDayEndDate, -1)}
+            min={date}
+            align="right"
+            weekStartsOn={calendarSettings.weekStartsOn}
+            onChange={value => setAllDayEndDate(nextCalendarDateInput(value))}
           />}
-          {!isAllDay && <input
-            type="time"
-            value={startTime}
-            aria-label="Start time"
-            onChange={(inputEvent) => setStartTime(inputEvent.target.value)}
-            className={`${CAL_INPUT} tabular-nums`}
-          />}
-          {!isAllDay && <input
-            type="number"
-            min={15}
-            max={480}
-            step={15}
-            value={duration}
-            aria-label="Duration in minutes"
-            onChange={(inputEvent) => setDuration(Math.max(15, Math.min(480, Number(inputEvent.target.value) || 30)))}
-            className={`${CAL_INPUT} tabular-nums`}
-          />}
+          {!isAllDay && <CalendarTimeField label="Start" value={startTime} onChange={setStartTime} onValidityChange={valid => setStartTimeInvalid(!valid)} />}
+          {!isAllDay && <label className="cal-field">
+            <span className={CAL_FIELD_LABEL}>Minutes</span>
+            <input
+              type="number"
+              min={15}
+              max={480}
+              step={15}
+              value={duration}
+              aria-label="Duration in minutes"
+              onChange={(inputEvent) => setDuration(Math.max(15, Math.min(480, Number(inputEvent.target.value) || 30)))}
+              className={`${CAL_INPUT} tabular-nums`}
+            />
+          </label>}
         </div>
         {mode === 'create' && (
           <select
@@ -497,7 +483,7 @@ export function CalendarEventForm({
               className={CAL_INPUT}
             />
             {customRecurrenceInput && !normalizedCustomRecurrence && (
-              <span className="text-[calc(12px*var(--font-scale))] text-[var(--danger-solid)]">Enter an RFC 5545 rule beginning with FREQ=.</span>
+              <span className="cal-error">Enter an RFC 5545 rule beginning with FREQ=.</span>
             )}
           </label>
         )}
@@ -518,7 +504,7 @@ export function CalendarEventForm({
         />
         <CalendarParticipantPicker accountId={selectedAccountId} recipients={participants} onChange={setParticipants} />
         {invalidParticipants.length > 0 && (
-          <div role="alert" className="dm-calendar-callout-danger px-2.5 py-2 text-[calc(12px*var(--font-scale))] text-[var(--danger-solid)]">
+          <div role="alert" className="ui-banner" data-tone="danger">
             Invalid guest: {invalidParticipants[0]}
           </div>
         )}
@@ -562,22 +548,7 @@ export function CalendarEventForm({
             {EVENT_COLOR_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </div>
-        {proposedConflicts.length > 0 && (
-          <div role="status" className="dm-calendar-callout-warn px-3 py-2 text-[calc(12px*var(--font-scale))] text-[var(--text-primary)]">
-            <div className="mb-1 flex items-center gap-1.5 font-semibold text-[var(--warning-solid)]">
-              <AlertTriangle aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-              {proposedConflicts.length === 1 ? 'Schedule conflict' : `${proposedConflicts.length} schedule conflicts`}
-            </div>
-            <div className="flex flex-col gap-0.5">
-              {proposedConflicts.map(conflict => (
-                <div key={`${conflict.event.calendarId}:${conflict.event.id}`} className="flex min-w-0 justify-between gap-2">
-                  <span className="min-w-0 truncate font-medium">{conflict.event.summary}</span>
-                  <span className="shrink-0 tabular-nums text-[var(--text-secondary)]">{conflictTimeLabel(conflict)}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+        <CalendarOverlaps conflicts={proposedConflicts} />
         <div className="flex items-center justify-between gap-2 border-t border-[var(--border)] pt-3">
           {mode === 'edit' && onDelete ? (
             <button
@@ -595,7 +566,7 @@ export function CalendarEventForm({
                   ? calendarDeleteButtonLabel(true, mutationScope, deletePending || isDeleting ? (isDeleting ? 'deleting' : 'confirm') : 'idle')
                   : undefined
               }
-              className={deletePending ? CAL_DANGER_FILL_BUTTON : CAL_DANGER_BUTTON}
+              className={buttonClass(deletePending ? 'dangerSolid' : 'danger')}
             >
               <Trash2 aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
               {calendarDeleteButtonLabel(
@@ -610,7 +581,7 @@ export function CalendarEventForm({
               disabled={hasExistingMeet}
               aria-pressed={addMeet || hasExistingMeet}
               onClick={() => setAddMeet(value => !value)}
-              className={addMeet || hasExistingMeet ? CAL_ACCENT_BUTTON : CAL_BUTTON}
+              className={CAL_BUTTON}
             >
               <Video aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
               {hasExistingMeet ? 'Google Meet' : 'Add Meet'}
@@ -628,7 +599,7 @@ export function CalendarEventForm({
           <button
             type="button"
             onClick={() => onSaveTemplate({ name: title.trim(), summary: title.trim(), durationMinutes: duration, location: location.trim() || null, recurrence: recurrence === 'custom' ? 'none' : recurrence })}
-            className={`${CAL_LINK} self-start`}
+            className="ui-btn ui-btn-ghost ui-btn-sm self-start"
           >
             <BookmarkPlus aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
             Save current fields as template
@@ -639,7 +610,7 @@ export function CalendarEventForm({
             type="button"
             aria-pressed={addMeet}
             onClick={() => setAddMeet(value => !value)}
-            className={`${addMeet ? CAL_ACCENT_BUTTON : CAL_BUTTON} w-fit`}
+            className={`${CAL_BUTTON} w-fit`}
           >
             <Video aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
             Add Google Meet

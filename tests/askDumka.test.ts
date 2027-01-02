@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  askAboutMailbox, askScopeKey, buildAskThreadContext, messagesOfThread, onMailboxQuestion, resolveAskAccess, settledTranscript, switchTranscript,
+  anyAccountBlocksAI, askPrivacyNote, askToolPolicy, conversationOnScreen, extendedChatScope, openSuggestedReply,
+  askableThread, askAboutMailbox, askScopeKey, askThreadKey, resolveAskScope, savedChatFitsScope, savedChatSourcesAllowed, buildAskThreadContext, messagesOfThread, onMailboxQuestion, resolveAskAccess, settledTranscript, switchTranscript,
   type AskTranscript,
 } from '../renderer/src/lib/askDumka';
-import { placeAskPanel } from '../renderer/src/components/layout/ask/placement';
-import type { AIChatMessage, Account } from '../shared/types';
+import type { AIChatMessage, Account, Draft, MailMessage } from '../shared/types';
+import { createAccountScope, requireScopedAIRequest } from '../main/aiAccountScope';
+import { CALENDAR_SEARCH_TOOL_NAME } from '../shared/calendarAssistant';
+import { MAILBOX_SEARCH_TOOL_NAME } from '../shared/mailboxSearchTool';
 
 const A = 'a@example.com';
 const B = 'b@example.com';
@@ -89,25 +92,125 @@ it('hands a mailbox question to the current listener only', () => {
   expect(listener.mock.calls).toEqual([['Find mail']]);
 });
 
-describe('placeAskPanel', () => {
-  const size = { width: 390, height: 600 };
-  const place = (right: number, bottom: number, reader: number | null, replyTop: number | null) => placeAskPanel({
-    frame: { left: 0, top: 0, right, bottom }, top: 60, size,
-    reader: reader === null ? null : { left: reader, top: 60, right, bottom },
-    reply: replyTop === null ? null : { left: reader ?? 0, top: replyTop, right, bottom },
+describe('chosen scope', () => {
+  const t = { id: 't', accountId: A };
+  const other = { id: 't', accountId: B };
+
+  it('starts with the open conversation and keeps a choice only for that conversation', () => {
+    const choice = { threadKey: askThreadKey(t), scope: 'mailbox' as const };
+    expect(resolveAskScope(t, null)).toBe('thread');
+    expect(resolveAskScope(t, choice)).toBe('mailbox');
+    expect(resolveAskScope(other, choice)).toBe('thread');
+    expect(resolveAskScope(null, { ...choice, scope: 'thread' })).toBe('mailbox');
   });
-  it('stays beside the conversation when there is room', () => {
-    const box = place(1440, 900, 620, 700);
-    expect(box.x + box.width).toBeLessThanOrEqual(620);
+
+  it('offers no conversation behind Calendar or a page', () => {
+    expect(askableThread(t, false)).toBeNull();
+    expect(askableThread(t, true)).toBe(t);
   });
-  it('stays above the reply when the conversation fills the window', () => {
-    const box = place(1120, 740, 200, 520);
-    expect(box.y + box.height).toBeLessThanOrEqual(520);
+
+  it('takes permissions from the chosen scope', () => {
+    const base = { settings: settings([B]), accounts, activeAccount: unified, openedThread: other };
+    expect(resolveAskAccess({ ...base, askThread: other }).status).toBe('off');
+    expect(resolveAskAccess({ ...base, askThread: null })).toEqual({ status: 'ready', accountIds: [A], blocked: [B] });
   });
-  it('never leaves a narrow window', () => {
-    const box = place(360, 640, 0, 200);
-    expect(box.x).toBeGreaterThanOrEqual(0);
-    expect(box.x + box.width).toBeLessThanOrEqual(360);
-    expect(box.y + box.height).toBeLessThanOrEqual(640);
+
+  it('reopens saved chats only in their own scope and within current permissions', () => {
+    const mailbox = { accountId: A, threadId: null, scopeAccountIds: [A] };
+    const aboutT = { accountId: A, threadId: 't', scopeAccountIds: [A] };
+    expect(savedChatFitsScope(aboutT, t, access(unified, [], t), false)).toBe(true);
+    expect(savedChatFitsScope(aboutT, other, access(unified, [], other), false)).toBe(false);
+    expect(savedChatFitsScope(aboutT, null, access(unified), false)).toBe(false);
+    expect(savedChatFitsScope(mailbox, t, access(unified, [], t), false)).toBe(false);
+    expect(savedChatFitsScope(mailbox, null, access(unified), false)).toBe(true);
+    expect(savedChatFitsScope(mailbox, null, access(accounts[0], [A]), true)).toBe(false);
+    // A chat known to use only A stays available while B is blocked.
+    expect(savedChatFitsScope(mailbox, null, access(accounts[0], [B]), true)).toBe(true);
+    const cited = [{ id: 'm', role: 'assistant', text: '', sources: [{ accountId: B }] }] as unknown as AIChatMessage[];
+    expect(savedChatSourcesAllowed(cited, access(accounts[0]))).toBe(false);
+    expect(savedChatSourcesAllowed(cited, access(unified))).toBe(true);
+  });
+});
+
+describe('recorded scope of saved chats', () => {
+  const t = { id: 't', accountId: A };
+  const shared = { accountId: A, threadId: null, scopeAccountIds: [A, B] };
+  const legacy = { accountId: A, threadId: null };
+
+  it('needs every account the chat drew on', () => {
+    expect(savedChatFitsScope(shared, null, access(unified), false)).toBe(true);
+    expect(savedChatFitsScope(shared, null, access(unified, [B]), true)).toBe(false);
+    expect(savedChatFitsScope(shared, null, access(accounts[0], [B]), true)).toBe(false);
+    expect(savedChatFitsScope(shared, null, access(accounts[0]), false)).toBe(false);
+  });
+
+  it('refuses chats of unknown origin while any account is blocked', () => {
+    expect(anyAccountBlocksAI(settings(), accounts)).toBe(false);
+    expect(anyAccountBlocksAI(settings([B]), accounts)).toBe(true);
+    expect(anyAccountBlocksAI(settings(['gone@example.com']), accounts)).toBe(true);
+    const blocked = anyAccountBlocksAI(settings([B]), accounts);
+    expect(savedChatFitsScope(legacy, null, access(accounts[0], [B]), blocked)).toBe(false);
+    expect(savedChatFitsScope({ ...legacy, scopeAccountIds: [] }, null, access(accounts[0], [B]), blocked)).toBe(false);
+    expect(savedChatFitsScope({ ...legacy, threadId: 't' }, t, access(accounts[0], [B], t), blocked)).toBe(false);
+    expect(savedChatFitsScope(legacy, null, access(accounts[0]), false)).toBe(true);
+  });
+
+  it('only grows a recorded scope and keeps an unknown one unknown', () => {
+    expect(extendedChatScope(shared, [A, 'c@example.com'])).toEqual([A, B, 'c@example.com']);
+    expect(extendedChatScope(legacy, [A])).toBeNull();
+  });
+});
+
+describe('tools of a question', () => {
+  const t = { id: 't', accountId: A };
+  const run = (scope: 'thread' | 'mailbox', tool: string) => {
+    const granted = access(unified, [], scope === 'thread' ? t : null);
+    const request = requireScopedAIRequest({
+      action: 'chat', context: '', conversationHistory: [], userInstruction: '',
+      ...(scope === 'thread' ? { mailScope: { accountId: A, threadId: 't' } } : {}),
+      toolPolicy: askToolPolicy(scope, granted, true),
+    });
+    const execute = vi.fn(async () => ({ sources: [] }));
+    const result = createAccountScope(request, { permittedAccounts: () => [A, B], calendarEvents: () => [] }).runLocalTool(tool, {}, execute);
+    return result.then(() => execute.mock.calls.length);
+  };
+
+  it('never searches other mail from one conversation', async () => {
+    expect(await run('thread', MAILBOX_SEARCH_TOOL_NAME)).toBe(0);
+    expect(await run('thread', CALENDAR_SEARCH_TOOL_NAME)).toBe(1);
+    expect(await run('mailbox', MAILBOX_SEARCH_TOOL_NAME)).toBe(2);
+  });
+
+  it('says what a question may use', () => {
+    const one = access(accounts[0]);
+    expect(askPrivacyNote('thread', one, false)).toBe(`Only this conversation from ${A}`);
+    expect(askPrivacyNote('thread', one, true)).toBe(`This conversation and the calendar of ${A}, plus your tools`);
+    expect(askPrivacyNote('mailbox', access(unified), false)).toBe('Only relevant excerpts from 2 accounts');
+    expect(askPrivacyNote('mailbox', one, true)).toContain('plus your tools');
+  });
+});
+
+it('treats a conversation behind a file preview as hidden', () => {
+  expect(conversationOnScreen('mail', { page: null, readingOverlay: false })).toBe(true);
+  expect(conversationOnScreen('mail', { page: null, readingOverlay: true })).toBe(false);
+  expect(conversationOnScreen('mail', { page: 'people', readingOverlay: false })).toBe(false);
+  expect(conversationOnScreen('calendar', { page: null, readingOverlay: false })).toBe(false);
+});
+
+describe('suggested replies', () => {
+  const message = { id: 'm', accountId: A, threadId: 't' } as MailMessage;
+  const draft = (over: Partial<Draft> = {}) => ({ id: 'd', accountId: A, threadId: 't', updatedAt: '2027-01-01', ...over }) as Draft;
+  const replies = (drafts: Draft[], active: Draft | null = null) => ({ drafts, active: () => active, open: vi.fn(), create: vi.fn(() => draft({ id: 'new' })) });
+
+  it.each([[replies([draft()])], [replies([], draft())]])('opens an existing reply unchanged', r => {
+    expect(openSuggestedReply(r, message, 'Suggested')).toEqual({ draft: null, kept: true });
+    expect(r.open).toHaveBeenCalledWith(message);
+    expect(r.create).not.toHaveBeenCalled();
+  });
+
+  it('creates the reply when this conversation has none', () => {
+    const r = replies([draft({ accountId: B })]);
+    expect(openSuggestedReply(r, message, 'Suggested')).toMatchObject({ draft: { id: 'new' }, kept: false });
+    expect(r.create).toHaveBeenCalledWith(message, 'Suggested');
   });
 });

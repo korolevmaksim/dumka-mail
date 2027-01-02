@@ -18,7 +18,7 @@ describe('mailboxEmptyCopy', () => {
       action: 'none',
     });
     expect(mailboxEmptyCopy('drafts', '   ')).toMatchObject({
-      title: 'No saved drafts',
+      title: 'No drafts',
       action: 'none',
     });
   });
@@ -34,10 +34,17 @@ describe('mailboxEmptyCopy', () => {
 
   it('uses a search empty state with a clear-search action', () => {
     expect(mailboxEmptyCopy('inbox', 'from:ada')).toEqual({
-      title: 'No matching conversations',
-      body: 'Nothing in this mailbox matches “from:ada”.',
+      title: 'No matches',
+      body: 'Nothing matches “from:ada”.',
       action: 'clearSearch',
     });
+  });
+});
+
+describe('mailboxEmptyCopy with a filter', () => {
+  it('blames the filter and offers to clear it', () => {
+    expect(mailboxEmptyCopy('inbox', '', undefined, { filtered: true })).toMatchObject({ title: 'Nothing matches this filter', action: 'clearFilter' });
+    expect(mailboxEmptyCopy('inbox', '', undefined, { filtered: true, loadFailed: true }).action).toBe('retryLoad');
   });
 });
 

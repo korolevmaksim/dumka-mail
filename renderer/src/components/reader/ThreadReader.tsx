@@ -1,44 +1,49 @@
-// Reading area for an open thread: a flat toolbar, the title and messages in one
-// scrolling pane with the questions of the newest message under it, and the
-// reply dock pinned to the bottom.
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import {
-  ArchiveRestore, Bell, BellOff, CalendarCheck, CalendarClock, CalendarPlus, CalendarX, ChevronDown, ChevronUp, Clock,
-  FileCode, Forward, Inbox, MailMinus, MailOpen, OctagonAlert, Printer, Reply, ReplyAll, Tags, Trash2, X, Layers, Link2,
-} from 'lucide-react';
+// Reading area for an open conversation: one toolbar, a scrolling column with
+// the subject, banners, overview and messages, and the reply dock below.
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { flushSync } from 'react-dom';
 import { useAppStore } from '../../stores/AppStore';
+import { useAgentPrep } from '../../stores/useAgentPrep';
 import { useInviteRsvp } from '../../hooks/useInviteRsvp';
 import { ThreadMessageList } from '../ThreadMessageList';
 import { AgenticThreadPanel } from '../AgenticThreadPanel';
 import { ThreadLabelMoveMenu } from '../ThreadLabelMoveMenu';
 import { UnsubscribeConfirmSheet } from '../UnsubscribeConfirmSheet';
-import { RawMessageModal } from '../MessageCard';
-import { ThreadSummary } from './ThreadSummary';
+import type { MessageActions } from '../MessageCard';
+import { goToSearch } from '../shell/navigation';
+import { RawMessageModal } from './RawMessageModal';
+import { FindBar } from './FindBar';
+import { SUMMARY_ID, ThreadSummary, useInlineSummary } from './ThreadSummary';
 import { ThreadHeader, threadTitle } from './ThreadHeader';
 import { ReaderToolbar } from './ReaderToolbar';
-import { ReplyDock } from './ReplyDock';
-import { AssistPanel } from './AssistPanel';
-import { questionElementId } from './reply/QuestionsPanel';
-import { REVIEW_ID } from './reply/AnswerReview';
-import { useAnswerReply } from './reply/useAnswerReply';
-import type { MessageRequest } from './reply/requests';
+import { ReaderBanners } from './ReaderBanners';
+import { readerMenu } from './readerMenu';
+import { ReplyDock, shortName } from './ReplyDock';
+import { BRIEF_ID, Brief } from './Brief';
+import { FOLLOW_UP_TEXT, replyWith } from './reply/answers';
+import { useQuickReply } from './reply/useQuickReply';
 import { READER_PANE_ID, scrollPaneTo, type SourceFocus } from './source/sourceFocus';
-import type { ActionMenuItem } from './ActionMenu';
-import { hintLabel, actionKeyHints } from '../../lib/actionKeyHints';
+import { actionKeyHints, hintLabel } from '../../lib/actionKeyHints';
 import { activeReplyDock } from '../../lib/replyDockBridge';
+import { canDraftOnRequest, unloadedMessageId } from '../../lib/replyDockState';
 import { useMessageJump } from '../../lib/messageJump';
+import { closeSideTab, onShellRequest, requestShell, showContact, showSchedule, useShellState } from '../../lib/shellState';
+import { listedAttachments, primaryAction } from '../../lib/threadHeader';
 import { emitToast } from '../../lib/toastBus';
-import { buildLabelTree, flattenLabelTree, labelDefinitionsForAccount } from '../../../../shared/labels';
+import { waitingInfo } from '../../lib/waiting';
+import { messageCounterparty } from '../../../../shared/threadCounterparty';
+import { resolveAccountSetting } from '../../../../shared/accountSettings';
+import { shortKey } from '../../../../shared/appKeymap';
+import { isCalendarInviteAttachment } from '../../../../shared/calendar';
+import { isAutomatedThread } from '../../../../shared/decision';
+import { placeInInbox } from '../../../../shared/inboxGroups';
 import { resolveInboxDecision } from '../../../../shared/inboxSections';
 import { threadNeedsInviteAnswer } from '../../../../shared/inviteRsvp';
+import { buildLabelTree, flattenLabelTree, labelDefinitionsForAccount, labelSearchQuery, userLabelsOfThread } from '../../../../shared/labels';
+import { DUMKA_MUTED_LABEL_NAME, hasFutureReminder, threadHasLabel } from '../../../../shared/mailboxView';
 import { unsubscribeTargetFromCandidate, type UnsubscribeTarget } from '../../../../shared/unsubscribeConfirm';
 import type { MailMessage, MailThread } from '../../../../shared/types';
 import './reader.css';
-
-const ASSIST_ID = 'reader-assist';
-
-/** Threads longer than this get the agent summary above the messages (SPEC §3). */
-const SUMMARY_MIN_MESSAGES = 6;
 
 export function readerMaxWidth(option?: string): string {
   switch (option) {
@@ -47,7 +52,7 @@ export function readerMaxWidth(option?: string): string {
     case 'narrow': return '600px';
     case 'standard':
     default:
-      return '800px';
+      return '720px';
   }
 }
 
@@ -70,41 +75,50 @@ interface ThreadReaderProps {
   onOpenMoveToSection: (thread: MailThread) => void;
 }
 
+const NO_MESSAGES: MailMessage[] = [];
+
 export function ThreadReader({ thread, readerReplacesList, find, onOpenReminder, onOpenMoveToSection }: ThreadReaderProps) {
   const store = useAppStore();
+  const storeRef = useRef(store);
+  storeRef.current = store;
   const rsvp = useInviteRsvp();
+  const agent = useAgentPrep();
+  const sideTab = useShellState(state => state.sideTab);
   const [labelMenuOpen, setLabelMenuOpen] = useState(false);
   const [unsubscribeTargets, setUnsubscribeTargets] = useState<UnsubscribeTarget[] | null>(null);
   const [unsubscribing, setUnsubscribing] = useState(false);
   const [rawMessageId, setRawMessageId] = useState<string | null>(null);
+  const [focus, setFocus] = useState<SourceFocus | null>(null);
+  const [preview, setPreview] = useState<{ messageId: string; quote: string } | null>(null);
+  const [planning, setPlanning] = useState(false);
+  const [printing, setPrinting] = useState(false);
+  const [titleVisible, setTitleVisible] = useState(true);
+  const nonceRef = useRef(0);
 
   const threadKey = `${thread.accountId}:${thread.id}`;
   const messagesReady = store.openedThreadMessagesStatus === 'ready' && store.openedThreadMessagesKey === threadKey;
   const messages = useMemo(
     () => (messagesReady
       ? store.openedThreadMessages.filter(message => message.threadId === thread.id && message.accountId === thread.accountId)
-      : []),
+      : NO_MESSAGES),
     [messagesReady, store.openedThreadMessages, thread.accountId, thread.id],
   );
   const lastMessage = messages.length > 0 ? messages[messages.length - 1] : null;
-  const resolved = resolveInboxDecision(
+  const decision = store.decisionOfThread(thread) ?? resolveInboxDecision(
     thread,
     { accountEmail: thread.accountId, senderSections: store.senderSectionsFor(thread.accountId) },
     store.threadDecisions[thread.accountId]?.[thread.id],
   );
-  const decision = store.sectionOfThread(thread) ?? resolved.decision;
 
-  const flow = useAnswerReply(thread, lastMessage, decision);
-  const [focus, setFocus] = useState<SourceFocus | null>(null);
-  const [currentQuestion, setCurrentQuestion] = useState<string | null>(null);
-  const [planning, setPlanning] = useState(false);
-  const [titleVisible, setTitleVisible] = useState(true);
-  const nonceRef = useRef(0);
+  const flow = useQuickReply(thread, lastMessage, decision.decision);
+  const summary = useInlineSummary(thread, messages.length);
 
   const showSource = useCallback((messageId: string, quote: string | null) => {
     nonceRef.current += 1;
+    setPreview(null);
     setFocus({ messageId, quote, nonce: nonceRef.current });
   }, []);
+  const previewSource = useCallback((messageId: string, quote: string | null) => setPreview(quote ? { messageId, quote } : null), []);
   // Kept until the messages are loaded, then shown once.
   useMessageJump(thread.accountId, thread.id, messageId => showSource(messageId, null));
   const reportMissing = useCallback(() => {
@@ -119,29 +133,23 @@ export function ThreadReader({ thread, readerReplacesList, find, onOpenReminder,
       element.focus({ preventScroll: true });
     });
   }, []);
-  const showQuestion = useCallback((requestId: string) => {
-    setCurrentQuestion(requestId);
-    revealElement(questionElementId(requestId));
-  }, [revealElement]);
-  const showQuestionSource = useCallback((request: MessageRequest) => {
-    setCurrentQuestion(request.id);
-    showSource(request.messageId, request.quote);
-  }, [showSource]);
-  const marked = useMemo(
-    () => (flow.message && flow.requests.items.length > 0
-      ? { messageId: flow.message.id, quotes: flow.requests.items.map(request => request.quote) }
-      : null),
-    [flow.message, flow.requests],
-  );
-  const openQuestionOf = useCallback((quote: string) => {
-    const request = flow.requests.items.find(item => item.quote === quote);
-    if (request) showQuestion(request.id);
-  }, [flow.requests, showQuestion]);
+  const showBrief = useCallback(() => revealElement(BRIEF_ID), [revealElement]);
 
-  useEffect(() => {
-    setLabelMenuOpen(false);
-    setRawMessageId(null);
-  }, [threadKey]);
+  const { deadline } = flow.requests;
+  const marked = useMemo(() => {
+    if (!lastMessage) return null;
+    const quotes = [...(deadline ? [deadline.phrase] : []), ...flow.slots.map(slot => slot.phrase)];
+    return quotes.length > 0 ? { messageId: lastMessage.id, quotes } : null;
+  }, [deadline, flow.slots, lastMessage]);
+
+  const showSummary = () => {
+    if (!summary.show()) return false;
+    revealElement(SUMMARY_ID);
+    return true;
+  };
+  const showSummaryRef = useRef(showSummary);
+  showSummaryRef.current = showSummary;
+  useEffect(() => onShellRequest(request => (request.type === 'summarize' ? showSummaryRef.current() : false)), []);
 
   useEffect(() => {
     if (!labelMenuOpen) return;
@@ -151,35 +159,51 @@ export function ThreadReader({ thread, readerReplacesList, find, onOpenReminder,
   }, [labelMenuOpen]);
 
   const userLabelNodes = useMemo(
-    () => flattenLabelTree(buildLabelTree(
+    () => (labelMenuOpen ? flattenLabelTree(buildLabelTree(
       labelDefinitionsForAccount(store.labelDefinitions, thread.accountId).filter(label => label.type !== 'system'),
-    )),
-    [store.labelDefinitions, thread.accountId],
+    )) : []),
+    [labelMenuOpen, store.labelDefinitions, thread.accountId],
   );
+  const labels = useMemo(() => userLabelsOfThread(thread, store.labelDefinitions, DUMKA_MUTED_LABEL_NAME), [store.labelDefinitions, thread]);
+  const files = useMemo(() => {
+    let count = 0;
+    let newest: string | null = null;
+    for (const message of messages) {
+      const here = listedAttachments(message).filter(file => !isCalendarInviteAttachment(file)).length;
+      if (here > 0) newest = message.id;
+      count += here;
+    }
+    return { count, newest };
+  }, [messages]);
 
-  const inInbox = thread.labelIds.some(label => label.toUpperCase() === 'INBOX');
+  const inInbox = threadHasLabel(thread, 'INBOX');
   const needsAnswer = threadNeedsInviteAnswer(thread);
   const calendarConnected = needsAnswer ? rsvp.calendarConnected(thread.accountId) : null;
-  const rsvpBusy = rsvp.isBusy(thread);
-  const unsubscribeTarget = unsubscribeTargetFromCandidate(store.threadAgentInsights?.unsubscribeCandidate);
+  const candidate = store.threadAgentInsights?.unsubscribeCandidate;
+  const unsubscribeTarget = candidate?.threadId === thread.id && candidate.accountId === thread.accountId ? unsubscribeTargetFromCandidate(candidate) : null;
+  const aiAllowed = store.aiProvider !== 'disabled'
+    && canDraftOnRequest(agent.modelStatus, resolveAccountSetting(store.settings, thread.accountId, 'modelMayReadMail').value);
 
   const reply = (replyAll = false) => {
     if (!lastMessage) return;
     if (!replyAll && activeReplyDock()?.reply()) return;
     store.startReply(lastMessage, replyAll);
   };
-
   const replyRef = useRef(reply);
   replyRef.current = reply;
   const lastMessageRef = useRef(lastMessage);
   lastMessageRef.current = lastMessage;
-  const startReplyRef = useRef(store.startReply);
-  startReplyRef.current = store.startReply;
-  /** The reply icon of a message. The newest one goes through the dock, like `R`. */
+  /** The newest message goes through the dock, like `R`. */
   const replyTo = useCallback((message: MailMessage) => {
     if (message.id === lastMessageRef.current?.id) replyRef.current(false);
-    else startReplyRef.current(message);
+    else storeRef.current.startReply(message);
   }, []);
+  const canTranslate = aiAllowed && Boolean(store.settings.ai.translationEnabled);
+  const actions = useMemo<MessageActions>(() => ({
+    replyAll: message => storeRef.current.startReply(message, true),
+    forward: message => storeRef.current.startForward(message),
+    translate: canTranslate ? () => void storeRef.current.runAIAction('translate') : undefined,
+  }), [canTranslate]);
 
   const runLabelAction = (kind: 'moveToLabel' | 'applyLabel' | 'removeLabel', labelId: string) => {
     setLabelMenuOpen(false);
@@ -190,127 +214,122 @@ export function ThreadReader({ thread, readerReplacesList, find, onOpenReminder,
     void store.moveThreadToLabel(labelId, thread.id, kind === 'moveToLabel');
   };
 
-  const hints = useMemo(() => actionKeyHints(store.settings.shortcuts), [store.settings.shortcuts]);
-  const canMove = store.mailboxView === 'inbox' && inInbox;
-  const move = canMove ? () => onOpenMoveToSection(thread) : undefined;
-  const moreItems: ActionMenuItem[] = [
-    { id: 'reply', label: 'Reply', shortcut: hintLabel(hints.reply), icon: Reply, disabled: !lastMessage, onSelect: () => reply(false) },
-    { id: 'replyAll', label: 'Reply all', shortcut: hintLabel(hints.replyAll), icon: ReplyAll, disabled: !lastMessage, onSelect: () => reply(true) },
-    { id: 'forward', label: 'Forward', shortcut: hintLabel(hints.forward), icon: Forward, disabled: !lastMessage, onSelect: () => { if (lastMessage) store.startForward(lastMessage); } },
-    ...(needsAnswer
-      ? (calendarConnected === false
-        ? [{ id: 'connectCalendar', label: 'Connect Calendar to answer', icon: Link2, separatorBefore: true, onSelect: () => rsvp.connectCalendar(thread.accountId) }]
-        : [
-            { id: 'acceptInvite', label: 'Accept invitation', shortcut: hintLabel(hints.acceptInvite), icon: CalendarCheck, separatorBefore: true, disabled: rsvpBusy, onSelect: () => void rsvp.answer(thread, 'accepted') },
-            { id: 'maybeInvite', label: 'Maybe', icon: CalendarClock, disabled: rsvpBusy, onSelect: () => void rsvp.answer(thread, 'tentative', { archive: false }) },
-            { id: 'declineInvite', label: 'Decline invitation', shortcut: hintLabel(hints.declineInvite), icon: CalendarX, disabled: rsvpBusy, onSelect: () => void rsvp.answer(thread, 'declined') },
-          ])
-      : []),
-    { id: 'calendarEvent', label: 'Create calendar event', icon: CalendarPlus, separatorBefore: true, onSelect: () => store.startCalendarEventFromThread(thread) },
-    {
-      id: 'planTime',
-      label: 'Plan time for this reply…',
-      icon: Clock,
-      disabled: !lastMessage,
-      onSelect: () => {
-        setPlanning(true);
-        revealElement(ASSIST_ID);
-      },
-    },
-    { id: 'print', label: 'Print', icon: Printer, onSelect: () => window.print() },
-    { id: 'label', label: 'Move or apply label…', icon: Tags, onSelect: () => setLabelMenuOpen(true) },
-    ...(canMove
-      ? [{ id: 'moveToSection', label: 'Move to another section…', shortcut: hintLabel(hints.moveToSection), icon: Layers, onSelect: () => onOpenMoveToSection(thread) }]
-      : []),
-    {
-      id: 'toggleRead',
-      label: thread.isUnread ? 'Mark as read' : 'Mark as unread',
-      shortcut: hintLabel(hints.toggleRead),
-      icon: MailOpen,
-      onSelect: () => void store.executeMailAction(thread.isUnread ? 'markRead' : 'markUnread', thread.id),
-    },
-    store.mailboxView === 'muted'
-      ? { id: 'unmute', label: 'Unmute', icon: Bell, separatorBefore: true, onSelect: () => void store.unmuteThread(thread.id) }
-      : { id: 'mute', label: 'Ignore (mute)', shortcut: hintLabel(hints.mute), icon: BellOff, separatorBefore: true, onSelect: () => void store.muteThread(thread.id) },
-    ...(unsubscribeTarget
-      ? [{ id: 'unsubscribe', label: 'Unsubscribe…', icon: MailMinus, onSelect: () => setUnsubscribeTargets([unsubscribeTarget]) }]
-      : []),
-    store.mailboxView === 'spam'
-      ? { id: 'notSpam', label: 'Not spam', icon: Inbox, onSelect: () => void store.executeMailAction('restoreFromSpam', thread.id) }
-      : { id: 'spam', label: 'Move to Spam', shortcut: hintLabel(hints.spam), icon: OctagonAlert, onSelect: () => void store.executeMailAction('reportSpam', thread.id) },
-    store.mailboxView === 'trash'
-      ? { id: 'restoreTrash', label: 'Restore from Trash', icon: ArchiveRestore, onSelect: () => void store.executeMailAction('restoreFromTrash', thread.id) }
-      : { id: 'trash', label: 'Move to Trash', shortcut: hintLabel(hints.trash), icon: Trash2, tone: 'danger' as const, onSelect: () => void store.executeMailAction('moveToTrash', thread.id) },
-    { id: 'showOriginal', label: 'Show original', icon: FileCode, separatorBefore: true, disabled: !lastMessage, onSelect: () => setRawMessageId(lastMessage?.id ?? null) },
-    {
-      id: 'close',
-      label: store.returnWorkspaceView === 'today' ? 'Back to Today' : 'Close conversation',
-      shortcut: 'Esc',
-      icon: X,
-      onSelect: () => void store.closeOpenedThread(),
-    },
-  ];
-
-  const rawMessage = rawMessageId ? messages.find(message => message.id === rawMessageId) || null : null;
-
-  const onFindKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      if (event.shiftKey) find.prev();
-      else find.next();
+  const primary = primaryAction(thread, store.mailboxView);
+  const archive = () => void store.executeMailAction('markDone', thread.id);
+  const runPrimary = () => {
+    switch (primary) {
+      case 'archive': return archive();
+      case 'moveToInbox': return void store.executeMailAction('restoreInbox', thread.id);
+      case 'unsnooze': return void store.clearThreadReminder(thread).catch((error: unknown) => {
+        console.error('Could not end the snooze:', error);
+        emitToast({ type: 'error', message: 'Could not move it to the inbox.' });
+      });
+      case 'unmute': return void store.unmuteThread(thread.id);
+      case 'notSpam': return void store.executeMailAction('restoreFromSpam', thread.id);
+      case 'restore': return void store.executeMailAction('restoreFromTrash', thread.id);
+      default: { const never: never = primary; return never; }
     }
   };
 
-  const maxWidth = readerMaxWidth(store.settings.appearance.readerMaxWidth);
+  const print = () => {
+    // Collapsed messages belong on paper too.
+    flushSync(() => setPrinting(true));
+    window.setTimeout(() => {
+      window.print();
+      setPrinting(false);
+    }, 400);
+  };
+
+  const hints = useMemo(() => actionKeyHints(store.settings.shortcuts), [store.settings.shortcuts]);
+  const canMove = store.mailboxView === 'inbox' && inInbox;
+  const move = canMove ? () => onOpenMoveToSection(thread) : undefined;
+  const backLabel = store.returnWorkspaceView === 'calendar' ? 'Back to calendar' : store.returnWorkspaceView === 'today' ? 'Back to Today' : 'Back to list';
+  const close = () => void store.closeOpenedThread();
+  const muted = store.mailboxView === 'muted';
+  const moreItems = readerMenu({
+    hints,
+    hasMessage: Boolean(lastMessage),
+    reply,
+    forward: () => { if (lastMessage) store.startForward(lastMessage); },
+    move,
+    createEvent: () => store.startCalendarEventFromThread(thread),
+    blockTime: () => { setPlanning(true); revealElement(BRIEF_ID); },
+    invite: needsAnswer ? {
+      connected: calendarConnected,
+      busy: rsvp.isBusy(thread),
+      connect: () => rsvp.connectCalendar(thread.accountId),
+      answer: status => void rsvp.answer(thread, status, status === 'tentative' ? { archive: false } : undefined),
+    } : undefined,
+    ask: aiAllowed ? () => { requestShell({ type: 'ask', scope: 'thread' }); } : undefined,
+    translate: actions.translate,
+    muted,
+    toggleMute: () => void (muted ? store.unmuteThread(thread.id) : store.muteThread(thread.id)),
+    alwaysArchive: store.senderRuleMenuState(thread) === 'available' ? () => store.requestSenderRule(thread) : undefined,
+    unsubscribe: unsubscribeTarget ? () => setUnsubscribeTargets([unsubscribeTarget]) : undefined,
+    spam: primary === 'notSpam' ? undefined : () => void store.executeMailAction('reportSpam', thread.id),
+    print,
+    original: () => setRawMessageId(lastMessage?.id ?? null),
+    closeLabel: store.returnWorkspaceView ? backLabel : 'Close conversation',
+    close,
+  });
+
+  const waiting = primary === 'restore' || primary === 'notSpam' ? null : waitingInfo(thread, store.followUpRadar);
+  const awaited = flow.recipients.to[0];
+  const hasDraft = flow.draftOpen || Boolean(flow.savedDraft);
+  const followUpWithAI = aiAllowed && !hasDraft && !flow.unsafe;
+  const followUp = () => {
+    if (flow.openExisting()) return;
+    if (unloadedMessageId(thread.signals?.lastMessageId, messages, agent.getAgentDraft(thread))) {
+      void store.openThread(thread);
+      emitToast({ type: 'info', message: 'This conversation has a new message. Read it before following up.' });
+      return;
+    }
+    if (followUpWithAI && activeReplyDock()?.draft()) return;
+    flow.fill(replyWith(awaited?.name || '', FOLLOW_UP_TEXT));
+  };
+
+  const panelOpen = Boolean(sideTab) || store.aiPanelOpen;
+  const togglePanel = () => {
+    if (!panelOpen) {
+      const other = messageCounterparty(messages, thread.accountId);
+      // A note to self has nobody to show.
+      if (other && other.email.toLowerCase() === thread.accountId.toLowerCase()) showSchedule();
+      else showContact();
+    } else {
+      closeSideTab();
+      if (store.aiPanelOpen) store.setAiPanelOpen(false);
+    }
+  };
+
+  const rawMessage = rawMessageId ? messages.find(message => message.id === rawMessageId) || null : null;
+  const style = { '--reader-max-width': readerMaxWidth(store.settings.appearance.readerMaxWidth) } as CSSProperties;
+  const keepTop = summary.eligible || Boolean(deadline) || flow.slots.length > 0;
 
   return (
-    <div
-      className="dm-thread-reader reader-page panel-surface"
-      data-thread-reader
-      style={{ ['--reader-max-width' as string]: maxWidth }}
-    >
+    <div className="dm-thread-reader reader-page" data-thread-reader style={style}>
       {find.open && (
-        <div className="dm-overlay print-hidden absolute right-6 top-14 z-20 flex items-center gap-2 rounded-lg border border-[var(--strong-border)] bg-[var(--panel-bg)] px-3 py-1.5 shadow-xl select-none animate-fade-in motion-reduce:animate-none">
-          <input
-            id="thread-search-input"
-            type="text"
-            placeholder="Find in email…"
-            aria-label="Find in email"
-            value={find.query}
-            onChange={(event) => find.setQuery(event.target.value)}
-            onKeyDown={onFindKeyDown}
-            className="w-48 border-0 bg-transparent text-[calc(11px*var(--font-scale))] text-[var(--text-primary)] outline-none placeholder-[var(--text-tertiary)]"
-          />
-          {find.query && (
-            <span className="shrink-0 border-r border-[var(--border)] px-1 text-[calc(11px*var(--font-scale))] font-medium text-[var(--text-tertiary)]" role="status">
-              {find.matchesCount > 0 ? `${find.activeIndex + 1} of ${find.matchesCount}` : '0 of 0'}
-            </span>
-          )}
-          <div className="flex shrink-0 items-center gap-0.5">
-            <button type="button" onClick={find.prev} title="Previous match (Shift+Enter)" aria-label="Previous match" className="cursor-pointer rounded p-1 text-[var(--text-secondary)] hover:bg-[var(--hover-row)] hover:text-[var(--text-primary)]">
-              <ChevronUp aria-hidden="true" className="h-3.5 w-3.5" />
-            </button>
-            <button type="button" onClick={find.next} title="Next match (Enter)" aria-label="Next match" className="cursor-pointer rounded p-1 text-[var(--text-secondary)] hover:bg-[var(--hover-row)] hover:text-[var(--text-primary)]">
-              <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
-            </button>
-            <button type="button" onClick={find.close} title="Close find" aria-label="Close find" className="cursor-pointer rounded p-1 text-[var(--text-secondary)] hover:bg-[var(--hover-row)] hover:text-[var(--text-primary)]">
-              <X aria-hidden="true" className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
+        <FindBar id="thread-search-input" label="Find in conversation" className="reader-find-main" query={find.query}
+          count={find.matchesCount} index={find.activeIndex} onQuery={find.setQuery} onNext={find.next} onPrev={find.prev} onClose={find.close} />
       )}
 
       <ReaderToolbar
         title={titleVisible ? null : threadTitle(thread.subject)}
-        showBack={readerReplacesList}
-        backLabel={store.returnWorkspaceView === 'today' ? 'Back to Today' : 'Back to List'}
-        onClose={() => void store.closeOpenedThread()}
-        onArchive={() => void store.executeMailAction('markDone', thread.id)}
-        canArchive={inInbox}
-        onLater={() => onOpenReminder(thread)}
+        showBack={readerReplacesList || Boolean(store.returnWorkspaceView)}
+        backLabel={backLabel}
+        onClose={close}
+        primary={primary}
+        onPrimary={runPrimary}
+        onSnooze={() => onOpenReminder(thread)}
         reminderAt={thread.reminderAt}
-        onCalendarEvent={() => store.startCalendarEventFromThread(thread)}
-        onTrash={store.mailboxView === 'trash' ? undefined : () => void store.executeMailAction('moveToTrash', thread.id)}
+        labelMenuOpen={labelMenuOpen}
+        onLabels={() => setLabelMenuOpen(open => !open)}
+        unread={thread.isUnread}
+        onToggleRead={() => void store.executeMailAction(thread.isUnread ? 'markRead' : 'markUnread', thread.id)}
+        onTrash={primary === 'restore' ? undefined : () => void store.executeMailAction('moveToTrash', thread.id)}
+        onSummarize={aiAllowed || summary.eligible ? () => { if (!showSummary()) void store.runAIAction('summarize'); } : undefined}
+        summarizeKey={shortKey('summarize', store.settings.shortcuts)}
+        panelOpen={panelOpen}
+        onTogglePanel={togglePanel}
         hints={hints}
         moreItems={moreItems}
       >
@@ -323,16 +342,47 @@ export function ThreadReader({ thread, readerReplacesList, find, onOpenReminder,
             onRemove={(labelId) => runLabelAction('removeLabel', labelId)}
             onClose={() => setLabelMenuOpen(false)}
             currentLabelIds={thread.labelIds}
-            className="absolute right-0 top-9"
+            className="absolute left-0 top-9"
           />
         )}
       </ReaderToolbar>
 
       <div id={READER_PANE_ID} className="reader-pane">
         <div className="reader-column">
-          <ThreadHeader subject={thread.subject} onVisibleChange={setTitleVisible} />
-          {messagesReady && messages.length >= SUMMARY_MIN_MESSAGES && <ThreadSummary thread={thread} />}
+          <ThreadHeader
+            subject={thread.subject}
+            onVisibleChange={setTitleVisible}
+            placement={move ? { placement: placeInInbox(thread, decision), decision, onMove: move, moveKey: hintLabel(hints.moveToSection) } : null}
+            snoozedUntil={!waiting && hasFutureReminder(thread) ? thread.reminderAt : null}
+            labels={labels}
+            onLabel={label => goToSearch(store, labelSearchQuery(label))}
+            attachments={files.count}
+            onAttachments={() => { if (files.newest) showSource(files.newest, null); }}
+          />
           <AgenticThreadPanel />
+          <ReaderBanners
+            thread={thread}
+            decision={decision}
+            waiting={waiting}
+            waitingFor={awaited ? shortName(awaited) : waiting?.item?.recipientLine || ''}
+            followUpWithAI={followUpWithAI}
+            followUpBusy={followUpWithAI && agent.getAgentDraft(thread).status === 'loading'}
+            onFollowUp={lastMessage && (!flow.unsafe || hasDraft) ? followUp : undefined}
+            unsubscribe={unsubscribeTarget}
+            onUnsubscribe={target => setUnsubscribeTargets([target])}
+            onArchive={archive}
+          />
+          <Brief
+            thread={thread}
+            messages={messages}
+            decision={decision.decision}
+            flow={flow}
+            summary={summary.visible ? <ThreadSummary state={summary} messages={messages} onSource={id => showSource(id, null)} /> : null}
+            planning={planning}
+            onPlanningChange={setPlanning}
+            onSource={showSource}
+            onPreview={previewSource}
+          />
           <ThreadMessageList
             threadKey={threadKey}
             messages={store.openedThreadMessages}
@@ -342,49 +392,33 @@ export function ThreadReader({ thread, readerReplacesList, find, onOpenReminder,
             focus={messagesReady ? focus : null}
             onFocusMissing={reportMissing}
             marked={marked}
-            onQuote={openQuestionOf}
+            preview={preview}
+            onQuote={showBrief}
             onReply={replyTo}
+            actions={actions}
+            automated={!decision.protected && isAutomatedThread(thread)}
+            keepTop={keepTop}
+            expandAll={printing || (find.open && find.query.trim().length > 0)}
           />
-          {lastMessage && (
-            <div id={ASSIST_ID} tabIndex={-1} className="outline-none">
-              <AssistPanel
-                thread={thread}
-                messages={messages}
-                flow={flow}
-                decision={resolved.decision === decision ? resolved : null}
-                currentQuestion={currentQuestion}
-                planning={planning}
-                onPlanningChange={setPlanning}
-                onQuestionSource={showQuestionSource}
-                onSource={showSource}
-                onMove={move}
-              />
-            </div>
-          )}
         </div>
       </div>
 
       <ReplyDock
         thread={thread}
         messages={messages}
-        decision={decision}
+        decision={decision.decision}
         flow={flow}
-        onShowQuestion={showQuestion}
-        onShowReview={() => revealElement(REVIEW_ID)}
-        onMove={move}
+        onArchive={primary === 'archive' ? archive : undefined}
+        hideReplies={needsAnswer || Boolean(waiting)}
       />
 
       {rawMessage && (
-        <RawMessageModal
-          accountId={rawMessage.accountId}
-          messageId={rawMessage.id}
-          msg={rawMessage}
-          onClose={() => setRawMessageId(null)}
-        />
+        <RawMessageModal accountId={rawMessage.accountId} messageId={rawMessage.id} msg={rawMessage} onClose={() => setRawMessageId(null)} />
       )}
       {unsubscribeTargets && (
         <UnsubscribeConfirmSheet
           targets={unsubscribeTargets}
+          showAccounts={store.activeAccount?.id === 'unified'}
           busy={unsubscribing}
           onConfirm={(options) => {
             setUnsubscribing(true);

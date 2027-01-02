@@ -15,7 +15,12 @@ const thread = {
   subject: 'Build finished',
   senderEmail: 'notifications@codeforge.example',
   senderNames: ['CodeForge'],
-} as MailThread;
+  snippet: 'Build 42 passed',
+  lastMessageAt: new Date().toISOString(),
+  labelIds: ['INBOX'],
+  hasAttachments: false,
+  isUnread: false,
+};
 const noop = () => undefined;
 
 describe('MoveToSectionPopover', () => {
@@ -35,6 +40,17 @@ describe('MoveToSectionPopover', () => {
     );
     expect(html).toContain('Remembered for this conversation only.');
     expect(html).not.toContain('Hold ⇧');
+  });
+
+  it('explains the placement and offers the four groups', () => {
+    const html = renderToStaticMarkup(
+      <MoveToSectionPopover thread={thread} hasModel currentSection="read" onChoose={noop} onClose={noop}
+        decision={{ decision: 'read', reason: 'Release notes worth a look', source: 'model', protected: false }} />,
+    );
+    expect(html).toContain('Sorted by AI');
+    expect(html).toContain('Release notes worth a look.');
+    expect(html.match(/role="option"/g)).toHaveLength(4);
+    expect(html).toMatch(/aria-current="true"[^>]*data-section-option="updates"/);
   });
 });
 

@@ -23,10 +23,14 @@ import {
 export const RecipientList = memo(function RecipientList({
   label,
   recipients,
+  self,
 }: {
   label: string;
   recipients: Recipient[];
+  /** The account's address, shown as "me". */
+  self?: string;
 }) {
+  const nameOf = (recipient: Recipient) => (self && recipient.email.trim().toLowerCase() === self.toLowerCase() ? 'me' : recipientDisplayName(recipient));
   const [expanded, setExpanded] = useState(false);
   const [hiddenCount, setHiddenCount] = useState(0);
   const lineRef = useRef<HTMLSpanElement>(null);
@@ -77,11 +81,8 @@ export const RecipientList = memo(function RecipientList({
   if (recipients.length === 0) return null;
 
   return (
-    <div
-      className="flex items-baseline gap-1 min-w-0 text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]"
-      data-email-search-skip=""
-    >
-      <span className="shrink-0">{label}:</span>
+    <div className="reader-recipients" data-expanded={expanded || undefined} data-email-search-skip="">
+      <span className="shrink-0">{label}</span>
       {expanded ? (
         <span className="min-w-0 flex-1 leading-snug select-text [overflow-wrap:anywhere]">
           {recipients.map((recipient, index) => (
@@ -95,11 +96,11 @@ export const RecipientList = memo(function RecipientList({
         <span
           ref={lineRef}
           className="min-w-0 flex-1 truncate"
-          title={hiddenCount > 0 ? joinRecipientNames(recipients) : undefined}
+          title={hiddenCount > 0 ? joinRecipientNames(recipients) : recipients.map(recipientFullIdentity).join(', ')}
         >
           {recipients.map((recipient, index) => (
             <span key={`${recipient.email}-${index}`}>
-              {recipientDisplayName(recipient)}
+              {nameOf(recipient)}
               {index < recipients.length - 1 ? ', ' : ''}
             </span>
           ))}
@@ -111,19 +112,10 @@ export const RecipientList = memo(function RecipientList({
           onClick={() => setExpanded(value => !value)}
           aria-expanded={expanded}
           title={expanded ? 'Show fewer recipients' : `Show all ${recipients.length} recipients`}
-          className="flex items-center gap-0.5 shrink-0 px-1 -mx-1 rounded-[var(--control-radius)] font-medium text-[var(--accent-solid)] hover:bg-[var(--hover-row)] focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)] cursor-pointer transition-colors"
+          className="ui-link inline-flex shrink-0 items-center gap-0.5 print-hidden"
         >
-          {expanded ? (
-            <>
-              <span>Show less</span>
-              <ChevronUp className="w-3 h-3" />
-            </>
-          ) : (
-            <>
-              <span>+{hiddenCount} more</span>
-              <ChevronDown className="w-3 h-3" />
-            </>
-          )}
+          {expanded ? 'Show less' : `+${hiddenCount} more`}
+          {expanded ? <ChevronUp aria-hidden="true" className="h-3 w-3" /> : <ChevronDown aria-hidden="true" className="h-3 w-3" />}
         </button>
       )}
     </div>

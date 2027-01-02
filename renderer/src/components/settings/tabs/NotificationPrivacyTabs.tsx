@@ -1,118 +1,86 @@
 import { useEffect, useState } from 'react';
 import { useAppStore } from '../../../stores/AppStore';
-import { SETTINGS_INPUT_CLASS } from '../SettingsControls';
-import { SettingToggleRow, SettingsCard, SettingsPage } from './SettingsPageParts';
-import { PRIVACY_KEYS, privacyCopy, searchUpdatingCopy } from './settingsCopy';
+import { getAppDefaultAccountSetting } from '../../../../../shared/accountSettings';
+import type { MailNotificationSettings, PrivacySettings } from '../../../../../shared/types';
+import { NOTIFICATION_OPTIONS } from '../accountCopy';
+import { OverridesNote } from '../AccountOverrides';
+import { TimeInput } from '../SettingsControls';
+import { SettingRow, SettingSelectRow, SettingToggleRow, SettingsCard, SettingsGroup } from './SettingsPageParts';
+import { optionFor, privacyCopy, searchUpdatingCopy } from './settingsCopy';
 
-export function NotificationsTab() {
+export function NotificationsSection() {
   const store = useAppStore();
-
-  const notificationToggles = [
-    { key: 'desktopNotifications', title: 'Enable Desktop Notifications', desc: 'Display OS system alert cards' },
-    { key: 'sound', title: 'Play notification sound', desc: 'Audible chime upon receiving incoming messages' },
-    { key: 'notifyImportantOnly', title: 'Notify Important Only', desc: 'Filter alerts for Primary inbox category only' },
-    { key: 'reminderNotifications', title: 'Later and reminder notifications', desc: 'A notification when a conversation comes back from Later or a reminder is due' },
-    { key: 'quietHoursEnabled', title: 'Enable Quiet Hours', desc: 'Suppress notifications during specified timeframe' },
-  ] as const;
+  const notifications = store.settings.notifications;
+  const on = notifications.desktopNotifications;
+  const set = <K extends keyof MailNotificationSettings>(key: K, value: MailNotificationSettings[K]) => {
+    void store.updateSettings(settings => { settings.notifications[key] = value; });
+  };
+  const mode = optionFor(NOTIFICATION_OPTIONS, getAppDefaultAccountSetting(store.settings, 'notifications'), 'people');
 
   return (
-    <SettingsPage
-      pageKey="notifications"
-      title="Mail Notifications"
-      description="Tune desktop notifications, alerts, sound triggers, and quiet hours."
-    >
+    <SettingsGroup title="Notifications" anchor="notifications">
       <SettingsCard>
-        {notificationToggles.map(item => (
-          <SettingToggleRow
-            key={item.key}
-            rowKey={item.key}
-            title={item.title}
-            description={item.desc}
-            checked={Boolean(store.settings.notifications[item.key])}
-            onChange={(val) => store.updateSettings(s => { s.notifications[item.key] = val; })}
-          />
-        ))}
-
-        {store.settings.notifications.quietHoursEnabled && (
-          <div className="px-4 py-[max(var(--settings-row-py),10px)]">
-            <div className="grid grid-cols-2 gap-3">
-              <label className="flex flex-col gap-1">
-                <span className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)] font-semibold">Quiet Hours Start:</span>
-                <input
-                  type="text"
-                  placeholder="22:00"
-                  className={SETTINGS_INPUT_CLASS}
-                  value={store.settings.notifications.quietHoursStart}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    store.updateSettings(s => { s.notifications.quietHoursStart = val; });
-                  }}
-                />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)] font-semibold">Quiet Hours End:</span>
-                <input
-                  type="text"
-                  placeholder="08:00"
-                  className={SETTINGS_INPUT_CLASS}
-                  value={store.settings.notifications.quietHoursEnd}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    store.updateSettings(s => { s.notifications.quietHoursEnd = val; });
-                  }}
-                />
-              </label>
-            </div>
-          </div>
+        <SettingToggleRow rowKey="desktopNotifications" title="Desktop notifications"
+          description={on ? 'Dumka Mail can show notifications on this Mac' : 'No notifications for mail, snoozed conversations or events'}
+          checked={on} onChange={value => set('desktopNotifications', value)} />
+        <SettingSelectRow rowKey="notificationMode" title="Notify me about" description={<>{mode.summary}<OverridesNote setting="notifications" lead=". " /></>}
+          value={mode.value} options={NOTIFICATION_OPTIONS} disabled={!on}
+          onChange={value => { void store.updateSettings(settings => { settings.accountDefaults = { ...settings.accountDefaults, notifications: value }; }); }} />
+        <SettingToggleRow rowKey="notifyImportantOnly" title="Only important mail" disabled={!on}
+          description="Limits new mail notifications to what Gmail marks important or what asks for something"
+          checked={notifications.notifyImportantOnly} onChange={value => set('notifyImportantOnly', value)} />
+        <SettingToggleRow rowKey="reminderNotifications" title="Snoozed conversations and events" disabled={!on}
+          description="When a snoozed conversation comes back or an event is about to start"
+          checked={notifications.reminderNotifications} onChange={value => set('reminderNotifications', value)} />
+        <SettingToggleRow rowKey="sound" title="Play a sound" disabled={!on}
+          checked={notifications.sound} onChange={value => set('sound', value)} />
+        <SettingToggleRow rowKey="quietHoursEnabled" title="Quiet hours" disabled={!on}
+          description={notifications.quietHoursEnabled
+            ? `No notifications between ${notifications.quietHoursStart} and ${notifications.quietHoursEnd}`
+            : 'Notifications arrive at any time'}
+          checked={notifications.quietHoursEnabled} onChange={value => set('quietHoursEnabled', value)} />
+        {notifications.quietHoursEnabled && (
+          <SettingRow rowKey="quietHoursRange" title="Quiet from" disabled={!on}
+            control={() => (
+              <>
+                <TimeInput aria-label="Quiet hours start" placeholder="22:00" disabled={!on} value={notifications.quietHoursStart} onChange={value => set('quietHoursStart', value)} />
+                <span className="st-unit">to</span>
+                <TimeInput aria-label="Quiet hours end" placeholder="08:00" disabled={!on} value={notifications.quietHoursEnd} onChange={value => set('quietHoursEnd', value)} />
+              </>
+            )} />
         )}
       </SettingsCard>
-    </SettingsPage>
+    </SettingsGroup>
   );
 }
 
-export function PrivacyTab() {
+export function PrivacyToggle({ name, note }: { name: keyof PrivacySettings; note?: (on: boolean) => string | null }) {
   const store = useAppStore();
-  const [searchUpdating, setSearchUpdating] = useState(false);
+  const on = store.settings.privacy[name];
+  const copy = privacyCopy(name, on);
+  return (
+    <SettingToggleRow rowKey={name} title={copy.title} description={note?.(on) ?? copy.description} checked={on}
+      onChange={value => { void store.updateSettings(settings => { settings.privacy[name] = value; }); }} />
+  );
+}
 
+export function BodySearchToggle() {
+  const [updating, setUpdating] = useState(false);
   useEffect(() => {
     let mounted = true;
     // An event is newer than the answer to the question asked on opening this page.
     let heardEvent = false;
-    void window.electronAPI.getSearchIndexStatus()
-      .then(status => { if (mounted && !heardEvent) setSearchUpdating(status.updating); })
-      .catch(() => undefined);
+    window.electronAPI.getSearchIndexStatus()
+      .then(status => { if (mounted && !heardEvent) setUpdating(status.updating); })
+      .catch(error => console.error('Failed to read the search status:', error));
     const unsubscribe = window.electronAPI.onSearchIndexStatus(status => {
       heardEvent = true;
-      setSearchUpdating(status.updating);
+      setUpdating(status.updating);
     });
     return () => {
       mounted = false;
       unsubscribe();
     };
   }, []);
-
-  return (
-    <SettingsPage
-      pageKey="privacy"
-      title="Privacy and data"
-      description="What Dumka Mail keeps on this Mac and what it lets out. Your mail is stored on this Mac so it opens fast and works offline."
-    >
-      <SettingsCard>
-        {PRIVACY_KEYS.map(key => {
-          const on = store.settings.privacy[key];
-          const copy = privacyCopy(key, on);
-          return (
-            <SettingToggleRow
-              key={key}
-              rowKey={key}
-              title={copy.title}
-              description={key === 'includeBodiesInSearchIndex' && searchUpdating ? searchUpdatingCopy(on) : copy.description}
-              checked={on}
-              onChange={value => store.updateSettings(settings => { settings.privacy[key] = value; })}
-            />
-          );
-        })}
-      </SettingsCard>
-    </SettingsPage>
-  );
+  return <PrivacyToggle name="includeBodiesInSearchIndex" note={on => (updating ? searchUpdatingCopy(on) : null)} />;
 }

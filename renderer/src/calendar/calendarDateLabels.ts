@@ -209,3 +209,38 @@ export function clockLabel(value: Date | string): string {
 function sameDay(a: Date, b: Date): boolean {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 }
+
+/** Splits a trailing year off a header title so it can be drawn quieter: ["January", "2027"]. */
+export function splitTitleYear(title: string): { main: string; year: string | null } {
+  const match = /^(.*\S)(,?) (\d{4})$/.exec(title);
+  if (!match || /\d{4}/.test(match[1])) return { main: title, year: null };
+  return { main: `${match[1]}${match[2]}`, year: match[3] };
+}
+
+/** The title drawn in the toolbar: `calendarHeaderTitle`, with ranges across years shortened to months. */
+export function calendarToolbarTitle(anchor: Date, view: CalendarWorkspaceView, weekStartsOn: 0 | 1 = 1): string {
+  if (view === 'week' || view === 'agenda') {
+    const start = view === 'week' ? startOfCalendarWeek(anchor, weekStartsOn) : anchor;
+    const end = addCalendarDays(start, view === 'week' ? 6 : 30);
+    if (start.getFullYear() !== end.getFullYear()) {
+      return `${MONTH_SHORT.format(start)} ${start.getFullYear()} – ${MONTH_SHORT.format(end)} ${end.getFullYear()}`;
+    }
+  }
+  return calendarHeaderTitle(anchor, view, weekStartsOn);
+}
+
+/** The clock in `timeZone` at each hour of `day`; null when the zone is unknown. */
+export function hourLabelsInZone(day: Date, timeZone: string): string[] | null {
+  if (!timeZone) return null;
+  try {
+    const format = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone });
+    return Array.from({ length: 24 }, (_, hour) => format.format(new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour)));
+  } catch {
+    return null;
+  }
+}
+
+/** "Jan" */
+export function monthShortName(date: Date): string {
+  return MONTH_SHORT.format(date);
+}

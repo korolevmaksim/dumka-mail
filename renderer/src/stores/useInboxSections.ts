@@ -1,27 +1,32 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { groupThreadsByDecision, type DecisionEntry, type DecisionSection } from '../../../shared/decision';
+import { INBOX_GROUP_KEY, INBOX_GROUP_LABELS, groupIntoInbox, groupOfKey, type InboxGroup, type InboxGroupSection } from '../../../shared/inboxGroups';
 import {
   buildUserCorrection,
   hasDecisionModel,
   indexDecisionRecords,
-  isCollapsibleSection,
   planClearBatch,
   frozenBatchIsGone,
   planLaterBatch,
   resolveInboxDecision,
-  SECTION_JUMP_LABELS,
+  selectGroupBatch,
   selectUnsubscribeBatch,
   threadEntryKey,
   type StoredDecisions,
   type ThreadDecisionMap,
 } from '../../../shared/inboxSections';
-import { senderSectionChoice, senderSectionOffer, senderSectionAvailability } from '../../../shared/senderSections';
+import { senderSectionAvailability } from '../../../shared/senderSections';
 import { aggregateMailActionResults } from '../../../shared/mailActionFeedback';
-import { parseUnsubscribeCandidate } from '../../../shared/mailSecurity';
-import { unsubscribeTargetFromCandidate, type SenderSectionLookup, type UnsubscribeTarget } from '../../../shared/unsubscribeConfirm';
+import {
+  confirmedUnsubscribeTargets,
+  type SenderSectionLookup,
+  type UnsubscribeConfirmOptions,
+  type UnsubscribeTarget,
+} from '../../../shared/unsubscribeConfirm';
 import type {
   Account,
   AIProviderDescriptor,
+  AppearanceSettings,
   Decision,
   MailActionExecutionResult,
   MailActionLog,
@@ -33,14 +38,31 @@ import type {
 } from '../../../shared/types';
 import {
   buildFlatListItems,
-  buildSectionListItems,
+  buildGroupListItems,
+  buildNewestListItems,
   collapsedGroupForThread,
+  isGroupExpanded,
+  isReviewGroup,
   navigationThreads,
   selectableThreadIds,
+  settledFocus,
   type GroupViewState,
   type GroupViewStates,
   type MailboxListItem,
 } from '../lib/inboxListItems';
+import {
+  NO_LIST_FILTER,
+  applyListFilter,
+  entriesOf,
+  groupAfterMove,
+  groupKeyFor,
+  isFiltering,
+  movedMessage,
+  standingChoiceForMove,
+  standingOfferForMove,
+  type ListFilter,
+} from '../lib/inboxView';
+import { findUnsubscribeTargets } from '../lib/unsubscribeTargets';
 import { presentMailActionFeedback } from '../lib/presentMailAction';
 import { emitToast } from '../lib/toastBus';
 import { useModelStatus } from './useAgentPrep';
@@ -59,6 +81,7 @@ interface UseInboxSectionsProps {
   modelAllowedAccountIds?: readonly string[];
   sortingSettings?: SortingSettingsSource;
   decisionsConfigured?: boolean;
+  inboxOrder?: AppearanceSettings['inboxOrder'];
   accounts: Account[];
   activeAccount: Account | null;
   mailboxView: MailboxView;
@@ -75,7 +98,7 @@ interface UseInboxSectionsProps {
   modelAllowedForScope?: boolean;
   navigationOrderRef: MutableRefObject<MailThread[] | null>;
   executeMailAction: ExecuteMailAction;
-  executeBatchMailAction: (kind: 'markDone', threadIds: string[]) => Promise<void>;
+  executeBatchMailAction: (kind: 'markDone', threadIds: string[], scoped: readonly MailThread[]) => Promise<void>;
   undoMailActionBatch: (batchId: string) => Promise<void>;
   unsubscribeSenders: (targets: UnsubscribeTarget[], options: { archive: boolean; decisions?: ThreadDecisionMap; senderSections?: SenderSectionLookup }) => Promise<void>;
   /** The account's sender sections (stable function; `senderSectionsRevision` changes with them). */
@@ -89,8 +112,9 @@ export interface MoveToSectionOptions {
   always?: boolean;
 }
 
-const UNSUBSCRIBE_PROBE_MESSAGES = 5;
+const REVIEW_KEY = INBOX_GROUP_KEY.lowPriority;
 const NO_GROUPS: GroupViewStates = {};
+const NO_UNCAPPED: ReadonlySet<InboxGroup> = new Set();
 
 function scopeAccountIds(activeAccount: Account | null, accounts: Account[]): string[] {
   if (!activeAccount) return [];
@@ -102,13 +126,14 @@ function storedForSections(stored: StoredDecisions | undefined, hasModel: boolea
   return stored.user ? { user: stored.user } : undefined;
 }
 
-function emptyGroupState(): GroupViewState {
+function closedGroupState(): GroupViewState {
   return { expanded: false, frozenKeys: null, excludedKeys: new Set() };
 }
 
 export function useInboxSections({
   modelAllowedAccountIds,
   sortingSettings, decisionsConfigured = false,
+  inboxOrder = 'priority',
   accounts,
   activeAccount,
   mailboxView,
@@ -134,7 +159,9 @@ export function useInboxSections({
   const accountIds = useMemo(() => scopeAccountIds(activeAccount, accounts), [accounts, activeAccount]);
   const accountKey = accountIds.join('\u0000');
   const [threadDecisions, setThreadDecisions] = useState<ThreadDecisionMap>({});
-  const [groupSnapshot, setGroupSnapshot] = useState<{ scope: string; groups: GroupViewStates }>({ scope: '', groups: {} });
+  const [groupSnapshot, setGroupSnapshot] = useState<{ scope: string; groups: GroupViewStates; uncapped: ReadonlySet<InboxGroup> }>(
+    { scope: '', groups: NO_GROUPS, uncapped: NO_UNCAPPED });
+  const [filterSnapshot, setFilterSnapshot] = useState<{ scope: string; filter: ListFilter }>({ scope: '', filter: NO_LIST_FILTER });
   const [unsubscribeReviewTargets, setUnsubscribeReviewTargets] = useState<UnsubscribeTarget[] | null>(null);
   const [unsubscribeReviewBusy, setUnsubscribeReviewBusy] = useState(false);
   const [inboxCountsByAccount, setInboxCountsByAccount] = useState<Record<string, number>>({});
@@ -210,6 +237,7 @@ export function useInboxSections({
   }, [activeAccount, inboxCount, inboxCountsByAccount]);
 
   // --- Sections -----------------------------------------------------------------
+  // --- Sections -----------------------------------------------------------------
   // An unreachable model, an account that keeps mail text local or one with
   // background sorting off (the default) uses the no-model section set;
   // stored model rows are then ignored.
@@ -222,13 +250,43 @@ export function useInboxSections({
     : hasDecisionModel(aiProviderDesc) && modelStatus !== 'unreachable') && modelAllowedForScope;
   /** Model sorting is on for this scope, but the model is not answering: sections fall back to rules until it does. */
   const modelSortingPaused = !usesDecisions && hasDecisionModel(aiProviderDesc) && modelStatus === 'unreachable' && modelAllowedForScope;
+  /** The inbox itself: its conversations carry decisions in either order. */
   const sectioned = mailboxView === 'inbox' && !searchQuery.trim();
-  const scope = `${accountKey}|${mailboxView}|${sectioned ? 'sections' : 'flat'}`;
+  const inboxGrouped = sectioned && inboxOrder !== 'newest';
+
+  // --- Filters ------------------------------------------------------------------
+  const filterScope = `${accountKey}|${mailboxView}|${searchQuery.trim()}`;
+  const listFilter = filterSnapshot.scope === filterScope ? filterSnapshot.filter : NO_LIST_FILTER;
+  const listFiltered = isFiltering(listFilter);
+  const scope = `${filterScope}|${inboxGrouped ? 'groups' : 'flat'}|${listFilter.unread ? 'u' : ''}${listFilter.files ? 'f' : ''}`;
   const groups = groupSnapshot.scope === scope ? groupSnapshot.groups : NO_GROUPS;
+  const uncapped = groupSnapshot.scope === scope ? groupSnapshot.uncapped : NO_UNCAPPED;
+
+  // Conversations the person was on stay listed for as long as this view is
+  // shown, also once they are read or the keyboard moves on. Only grows.
+  const keptRef = useRef<{ scope: string; keys: Set<string> }>({ scope: '', keys: new Set() });
+  if (keptRef.current.scope !== scope) keptRef.current = { scope, keys: new Set() };
+  const kept = keptRef.current.keys;
+  const openedKey = openedThread ? threadEntryKey(openedThread) : null;
+  if (openedKey && (!listFilter.unread || openedThread?.isUnread)) kept.add(openedKey);
+
+  const listedThreads = useMemo(
+    () => applyListFilter(visibleThreads, listFilter, kept),
+    // `kept` is filled before this runs for the same opened conversation.
+    [visibleThreads, listFilter, kept, openedKey],
+  );
+
+  const setListFilter = useCallback((patch: Partial<ListFilter>) => {
+    setFilterSnapshot(current => ({
+      scope: filterScope,
+      filter: { ...(current.scope === filterScope ? current.filter : NO_LIST_FILTER), ...patch },
+    }));
+    setSelectedThreadIds(new Set());
+  }, [filterScope, setSelectedThreadIds]);
 
   const decisionSections = useMemo<DecisionSection[]>(() => {
     if (!sectioned) return [];
-    const entries: DecisionEntry[] = visibleThreads.map(thread => ({
+    const entries: DecisionEntry[] = listedThreads.map(thread => ({
       thread,
       decision: resolveInboxDecision(
         thread,
@@ -239,7 +297,9 @@ export function useInboxSections({
     }));
     return groupThreadsByDecision(entries, hasModel);
     // senderSectionsRevision: `senderSectionsFor` is stable, the sections it returns are not.
-  }, [hasModel, sectioned, threadDecisions, visibleThreads, sortConfig, allowedAccounts, senderSectionsFor, senderSectionsRevision]);
+  }, [hasModel, sectioned, threadDecisions, listedThreads, sortConfig, allowedAccounts, senderSectionsFor, senderSectionsRevision]);
+
+  const inboxGroupSections = useMemo<InboxGroupSection[]>(() => groupIntoInbox(decisionSections), [decisionSections]);
 
   const decisionByThreadKey = useMemo(() => {
     const map = new Map<string, ThreadDecision>();
@@ -249,144 +309,179 @@ export function useInboxSections({
     return map;
   }, [decisionSections]);
 
-  const mailboxListItems = useMemo<MailboxListItem[]>(() => (
-    sectioned ? buildSectionListItems(decisionSections, groups) : buildFlatListItems(visibleThreads, searchTopCount)
-  ), [decisionSections, groups, searchTopCount, sectioned, visibleThreads]);
+  const groupByThreadKey = useMemo(() => {
+    const map = new Map<string, InboxGroup>();
+    for (const section of inboxGroupSections) {
+      for (const entry of section.entries) map.set(threadEntryKey(entry.thread), section.group);
+    }
+    return map;
+  }, [inboxGroupSections]);
+
+  const focusedKey = useMemo(() => {
+    if (!inboxGrouped || !focusedThreadId) return null;
+    const thread = listedThreads.find(candidate => candidate.id === focusedThreadId);
+    return thread ? threadEntryKey(thread) : null;
+  }, [focusedThreadId, inboxGrouped, listedThreads]);
+
+  const mailboxListItems = useMemo<MailboxListItem[]>(() => {
+    if (!sectioned) return buildFlatListItems(listedThreads, listFiltered ? 0 : searchTopCount);
+    if (!inboxGrouped) return buildNewestListItems(decisionSections);
+    if (focusedKey) kept.add(focusedKey);
+    const items = buildGroupListItems(inboxGroupSections, groups, { uncapped, noCaps: listFiltered, pinned: kept });
+    // An unread row shown beyond the cap stays after it is read.
+    for (const item of items) {
+      if (item.kind === 'thread' && item.section === INBOX_GROUP_KEY.people && item.thread.isUnread) kept.add(item.key);
+    }
+    return items;
+  }, [decisionSections, focusedKey, groups, inboxGroupSections, inboxGrouped, kept, listFiltered, listedThreads, searchTopCount, sectioned, uncapped]);
 
   const listNavigationThreads = useMemo(
-    () => (sectioned ? navigationThreads(mailboxListItems) : visibleThreads),
-    [mailboxListItems, sectioned, visibleThreads],
+    () => (sectioned ? navigationThreads(mailboxListItems) : listedThreads),
+    [mailboxListItems, sectioned, listedThreads],
   );
   // Read synchronously by executeMailAction ("next thread" after archive).
   navigationOrderRef.current = listNavigationThreads;
 
-  /** `⌘A` selects the rows the list shows, never the threads hidden in a collapsed group. */
+  /** `⌘A` selects the rows the list shows, never the ones hidden in a collapsed group or behind "Show more". */
   const selectAllThreads = useCallback(() => {
-    setSelectedThreadIds(new Set(sectioned ? selectableThreadIds(mailboxListItems) : visibleThreads.map(thread => thread.id)));
-  }, [mailboxListItems, sectioned, setSelectedThreadIds, visibleThreads]);
+    setSelectedThreadIds(new Set(selectableThreadIds(mailboxListItems)));
+  }, [mailboxListItems, setSelectedThreadIds]);
 
   // Sections choose the initial focus in visual order, not chronological
   // order. A hidden thread is represented by its collapsed group row.
   useEffect(() => {
-    if (!sectioned || openedThread || listNavigationThreads.length === 0) return;
-    if (focusedThreadId && listNavigationThreads.some(thread => thread.id === focusedThreadId)) return;
-    const group = collapsedGroupForThread(mailboxListItems, focusedThreadId);
-    setFocusedThreadId(group?.entries[0]?.thread.id || listNavigationThreads[0].id);
-  }, [focusedThreadId, listNavigationThreads, mailboxListItems, openedThread, sectioned, setFocusedThreadId]);
+    if ((!sectioned && !listFiltered) || openedThread) return;
+    const next = settledFocus(mailboxListItems, listNavigationThreads, focusedThreadId);
+    if (next !== focusedThreadId) setFocusedThreadId(next);
+  }, [focusedThreadId, listFiltered, listNavigationThreads, mailboxListItems, openedThread, sectioned, setFocusedThreadId]);
 
   const sectionOfThread = useCallback((thread: MailThread | null | undefined): Decision | null => {
     if (!thread) return null;
     return decisionByThreadKey.get(threadEntryKey(thread))?.decision || null;
   }, [decisionByThreadKey]);
 
+  const decisionOfThread = useCallback((thread: MailThread | null | undefined): ThreadDecision | null => (
+    thread ? decisionByThreadKey.get(threadEntryKey(thread)) || null : null
+  ), [decisionByThreadKey]);
+
   const focusedThread = useMemo(
     () => (focusedThreadId ? listNavigationThreads.find(thread => thread.id === focusedThreadId) || null : null),
     [focusedThreadId, listNavigationThreads],
   );
   const focusedCollapsedGroup = useMemo(() => {
-    if (!sectioned || openedThread) return null;
+    if (!inboxGrouped || openedThread) return null;
     return collapsedGroupForThread(mailboxListItems, focusedThreadId)?.decision || null;
-  }, [focusedThreadId, mailboxListItems, openedThread, sectioned]);
-  /** Section the keyboard acts on: the open thread's, else the focused row's. */
-  const focusedSection = sectioned ? sectionOfThread(openedThread || focusedThread) : null;
+  }, [focusedThreadId, inboxGrouped, mailboxListItems, openedThread]);
+  /** `INBOX_GROUP_KEY` of the group the keyboard acts on: the open thread's, else the focused row's. */
+  const keyboardThread = openedThread || focusedThread;
+  const focusedGroup = inboxGrouped && keyboardThread ? groupByThreadKey.get(threadEntryKey(keyboardThread)) : undefined;
+  const focusedSection: Decision | null = focusedGroup ? INBOX_GROUP_KEY[focusedGroup] : null;
 
   // --- Group state ----------------------------------------------------------------
-  const updateGroups = useCallback((updater: (current: GroupViewStates) => GroupViewStates) => {
-    setGroupSnapshot(current => ({ scope, groups: updater(current.scope === scope ? current.groups : {}) }));
+  const updateView = useCallback((updater: (current: { groups: GroupViewStates; uncapped: ReadonlySet<InboxGroup> }) => { groups: GroupViewStates; uncapped: ReadonlySet<InboxGroup> }) => {
+    setGroupSnapshot(current => {
+      const base = current.scope === scope ? current : { groups: NO_GROUPS, uncapped: NO_UNCAPPED };
+      const next = updater(base);
+      return next === base && current.scope === scope ? current : { scope, groups: next.groups, uncapped: next.uncapped };
+    });
   }, [scope]);
 
-  const sectionFor = useCallback(
-    (decision: Decision) => decisionSections.find(section => section.decision === decision) || null,
-    [decisionSections],
+  const reviewEntries = useMemo(
+    () => inboxGroupSections.find(section => section.group === 'lowPriority')?.entries || [],
+    [inboxGroupSections],
   );
+  const reviewOpen = inboxGrouped && Boolean(groups[REVIEW_KEY]?.expanded);
 
-  /** Opens (freezing the current rows) or closes a collapsible group. */
+  /** Opens or closes the group `decision` stands for. Opening Low priority freezes the rows under review. */
   const toggleSectionGroup = useCallback((decision: Decision, expand?: boolean) => {
-    if (!isCollapsibleSection(decision)) return;
-    const section = sectionFor(decision);
-    updateGroups(current => {
-      const isExpanded = Boolean(current[decision]?.expanded);
+    if (!inboxGrouped) return;
+    const group = groupOfKey(decision);
+    const key = groupKeyFor(decision);
+    updateView(current => {
+      const isExpanded = isGroupExpanded(group, current.groups);
       const nextExpanded = expand ?? !isExpanded;
       if (nextExpanded === isExpanded) return current;
-      if (!nextExpanded) {
-        const { [decision]: _closed, ...rest } = current;
-        return rest;
-      }
-      return {
-        ...current,
-        [decision]: {
-          expanded: true,
-          frozenKeys: new Set((section?.entries || []).map(entry => threadEntryKey(entry.thread))),
-          excludedKeys: new Set<string>(),
-        },
+      const state: GroupViewState = {
+        expanded: nextExpanded,
+        frozenKeys: nextExpanded && isReviewGroup(group) ? new Set(reviewEntries.map(entry => threadEntryKey(entry.thread))) : null,
+        excludedKeys: new Set<string>(),
       };
+      return { ...current, groups: { ...current.groups, [key]: state } };
     });
-  }, [sectionFor, updateGroups]);
+  }, [inboxGrouped, reviewEntries, updateView]);
+
+  const setGroupUncapped = useCallback((group: InboxGroup, lifted: boolean) => {
+    updateView(current => {
+      const next = new Set(current.uncapped);
+      if (lifted) next.add(group);
+      else next.delete(group);
+      return { ...current, uncapped: next };
+    });
+  }, [updateView]);
 
   // An open group whose reviewed rows have all left (archived elsewhere, re-sorted)
-  // holds only later arrivals. Close it: its action would archive nothing.
+  // is empty or holds only later arrivals. Close it: its action would archive nothing.
   useEffect(() => {
-    const stale = (Object.keys(groups) as Decision[]).filter(decision =>
-      groups[decision]?.expanded && frozenBatchIsGone(sectionFor(decision)?.entries || [], groups[decision]?.frozenKeys));
-    if (stale.length === 0) return;
-    updateGroups(current => {
-      const next = { ...current };
-      for (const decision of stale) delete next[decision];
-      return next;
-    });
-  }, [groups, sectionFor, updateGroups]);
+    if (reviewOpen && (reviewEntries.length === 0 || frozenBatchIsGone(reviewEntries, groups[REVIEW_KEY]?.frozenKeys))) toggleSectionGroup(REVIEW_KEY, false);
+  }, [groups, reviewEntries, reviewOpen, toggleSectionGroup]);
 
   const setGroupRowChecked = useCallback((decision: Decision, thread: MailThread, checked: boolean) => {
-    updateGroups(current => {
-      const state = current[decision] || emptyGroupState();
+    const groupKey = groupKeyFor(decision);
+    updateView(current => {
+      const state = current.groups[groupKey] || closedGroupState();
       const excludedKeys = new Set(state.excludedKeys);
       const key = threadEntryKey(thread);
       if (checked) excludedKeys.delete(key);
       else excludedKeys.add(key);
-      return { ...current, [decision]: { ...state, excludedKeys } };
+      return { ...current, groups: { ...current.groups, [groupKey]: { ...state, excludedKeys } } };
     });
-  }, [updateGroups]);
+  }, [updateView]);
 
-  const batchInputFor = useCallback((decision: Decision) => {
-    const section = sectionFor(decision);
-    const state = groups[decision];
+  const reviewInput = useCallback((decision: 'clear' | 'unsubscribe') => {
+    const state = reviewOpen ? groups[REVIEW_KEY] : undefined;
     return {
-      entries: section?.entries || [],
+      entries: entriesOf(decisionSections, decision),
       frozenKeys: state?.frozenKeys || null,
       excludedKeys: state?.excludedKeys,
     };
-  }, [groups, sectionFor]);
+  }, [decisionSections, groups, reviewOpen]);
 
   /** The rows `⇧E` would archive right now (frozen, checked, never protected). */
-  const clearBatchThreads = useMemo(() => planClearBatch(batchInputFor('clear')), [batchInputFor]);
+  const clearBatchThreads = useMemo(() => planClearBatch(reviewInput('clear')), [reviewInput]);
+  const unsubscribeBatchEntries = useMemo(() => selectUnsubscribeBatch(reviewInput('unsubscribe')), [reviewInput]);
 
-  /** `⇧E` on Clear: open the group first; once open, archive its checked rows as one batch. */
+  /** `⇧E` on Low priority: open the group first; once open, archive its checked rows as one batch. */
   const runClearGroupAction = useCallback(async () => {
-    const section = sectionFor('clear');
-    if (!section) {
-      emitToast({ type: 'info', message: 'Nothing in Clear.' });
+    if (!sectioned) {
+      emitToast({ type: 'info', message: 'Group actions work in the inbox.' });
       return;
     }
-    if (!groups.clear?.expanded) {
-      toggleSectionGroup('clear', true);
+    if (!inboxGrouped) {
+      emitToast({ type: 'info', message: 'Order the inbox by priority to review and archive Low priority mail.' });
       return;
     }
-    const threads = planClearBatch(batchInputFor('clear'));
+    const input = reviewInput('clear');
+    if (input.entries.length === 0) {
+      emitToast({ type: 'info', message: 'Nothing in Low priority to archive together.' });
+      return;
+    }
+    if (!reviewOpen || !input.frozenKeys) {
+      // The keyboard moves into the group, so the next `⇧E` confirms.
+      if (!openedThread) setFocusedThreadId(input.entries[0].thread.id);
+      toggleSectionGroup(REVIEW_KEY, true);
+      return;
+    }
+    const threads = planClearBatch(input);
     if (threads.length === 0) {
       emitToast({ type: 'info', message: 'No checked conversations to archive.' });
       return;
     }
-    toggleSectionGroup('clear', false);
-    await executeBatchMailAction('markDone', threads.map(thread => thread.id));
-  }, [batchInputFor, executeBatchMailAction, groups.clear?.expanded, sectionFor, toggleSectionGroup]);
+    toggleSectionGroup(REVIEW_KEY, false);
+    await executeBatchMailAction('markDone', threads.map(thread => thread.id), threads);
+  }, [executeBatchMailAction, inboxGrouped, openedThread, reviewInput, reviewOpen, sectioned, setFocusedThreadId, toggleSectionGroup]);
 
-  /** `⇧H` on Later: remind every row at its suggested time as one undoable batch. */
-  const remindLaterGroup = useCallback(async () => {
-    const plan = planLaterBatch(batchInputFor('later'));
-    if (plan.length === 0) {
-      emitToast({ type: 'info', message: 'Nothing in Later to schedule.' });
-      return;
-    }
+  /** Snoozes several conversations as one undoable batch. */
+  const snoozeBatch = useCallback(async (plan: Array<{ thread: MailThread; at: Date }>) => {
     const batchId = crypto.randomUUID();
     const results = await Promise.all(plan.map(item => executeMailAction(
       'setReminder',
@@ -409,44 +504,37 @@ export function useInboxSections({
           emitToast({ type: 'error', message: 'Could not undo.' });
         });
       },
-      onRetry: () => { void remindLaterGroup(); },
+      onRetry: () => { void snoozeBatch(plan); },
     });
-  }, [batchInputFor, executeMailAction, undoMailActionBatch]);
+  }, [executeMailAction, undoMailActionBatch]);
 
-  /** `Review` on Unsubscribe: resolve each checked sender's method, then confirm in the sheet. */
-  const reviewUnsubscribeGroup = useCallback(async () => {
-    const entries = selectUnsubscribeBatch(batchInputFor('unsubscribe'));
-    if (entries.length === 0) {
-      emitToast({ type: 'info', message: 'No checked senders to review.' });
+  const snoozeThreads = useCallback((threads: MailThread[], at: Date) => snoozeBatch(threads.map(thread => ({ thread, at }))), [snoozeBatch]);
+
+
+  /** Conversations `⇧H` would snooze, each until its suggested time. */
+  const laterBatchEntries = useMemo(
+    () => selectGroupBatch({ entries: entriesOf(decisionSections, 'later'), frozenKeys: null }),
+    [decisionSections],
+  );
+
+  /** `⇧H`: snooze every conversation that can wait until its suggested time. */
+  const remindLaterGroup = useCallback(async () => {
+    const plan = planLaterBatch({ entries: laterBatchEntries, frozenKeys: null });
+    if (plan.length === 0) {
+      emitToast({ type: 'info', message: 'Nothing here is suggested for snoozing.' });
       return;
     }
+    await snoozeBatch(plan);
+  }, [laterBatchEntries, snoozeBatch]);
+
+  const openUnsubscribeReview = useCallback(async (threads: MailThread[]) => {
     setUnsubscribeReviewBusy(true);
     try {
-      const seenSenders = new Set<string>();
-      const targets: UnsubscribeTarget[] = [];
-      for (const { thread } of entries) {
-        const senderKey = `${thread.accountId.toLowerCase()}:${thread.senderEmail.toLowerCase()}`;
-        if (seenSenders.has(senderKey)) continue;
-        const messages = await window.electronAPI.listMessagesForThread(thread.accountId, thread.id);
-        const newestFirst = [...messages]
-          .sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt))
-          .slice(0, UNSUBSCRIBE_PROBE_MESSAGES);
-        for (const message of newestFirst) {
-          const target = unsubscribeTargetFromCandidate(parseUnsubscribeCandidate(message));
-          if (!target) continue;
-          seenSenders.add(senderKey);
-          targets.push({
-            ...target,
-            accountId: thread.accountId,
-            threadId: thread.id,
-            senderName: target.senderName || thread.senderNames[0] || thread.senderEmail,
-            senderEmail: target.senderEmail || thread.senderEmail,
-          });
-          break;
-        }
-      }
+      const targets = await findUnsubscribeTargets(threads, (accountId, threadId) => window.electronAPI.listMessagesForThread(accountId, threadId));
       if (targets.length === 0) {
-        emitToast({ type: 'warning', message: 'No usable unsubscribe method found for these senders.' });
+        emitToast({ type: 'warning', message: threads.length === 1
+          ? 'No usable unsubscribe method found for this sender.'
+          : 'No usable unsubscribe method found for these senders.' });
         return;
       }
       setUnsubscribeReviewTargets(targets);
@@ -456,20 +544,32 @@ export function useInboxSections({
     } finally {
       setUnsubscribeReviewBusy(false);
     }
-  }, [batchInputFor]);
+  }, []);
 
-  const confirmUnsubscribeReview = useCallback(async (options: { archive: boolean }) => {
-    const targets = unsubscribeReviewTargets;
-    if (!targets) return;
+  /** `Unsubscribe` on Low priority: resolve each sender's method, then confirm in the sheet. */
+  const reviewUnsubscribeGroup = useCallback(async () => {
+    if (unsubscribeBatchEntries.length === 0) {
+      emitToast({ type: 'info', message: 'No senders to unsubscribe from.' });
+      return;
+    }
+    await openUnsubscribeReview(unsubscribeBatchEntries.map(entry => entry.thread));
+  }, [openUnsubscribeReview, unsubscribeBatchEntries]);
+
+  /** Asks before unsubscribing from the sender of one conversation. */
+  const reviewUnsubscribeThread = useCallback((thread: MailThread) => openUnsubscribeReview([thread]), [openUnsubscribeReview]);
+
+  const confirmUnsubscribeReview = useCallback(async (options: UnsubscribeConfirmOptions) => {
+    if (!unsubscribeReviewTargets) return;
+    const targets = confirmedUnsubscribeTargets(unsubscribeReviewTargets, options);
+    if (targets.length === 0) return;
     setUnsubscribeReviewBusy(true);
     try {
-      await unsubscribeSenders(targets, { ...options, decisions: threadDecisions, senderSections: senderSectionsFor });
+      await unsubscribeSenders(targets, { archive: options.archive, decisions: threadDecisions, senderSections: senderSectionsFor });
       setUnsubscribeReviewTargets(null);
-      toggleSectionGroup('unsubscribe', false);
     } finally {
       setUnsubscribeReviewBusy(false);
     }
-  }, [senderSectionsFor, threadDecisions, toggleSectionGroup, unsubscribeReviewTargets, unsubscribeSenders]);
+  }, [senderSectionsFor, threadDecisions, unsubscribeReviewTargets, unsubscribeSenders]);
 
   const cancelUnsubscribeReview = useCallback(() => setUnsubscribeReviewTargets(null), []);
 
@@ -501,8 +601,14 @@ export function useInboxSections({
       return;
     }
     const accountEmail = thread.accountId;
+    const sections = senderSectionsFor(accountEmail);
+    const group = groupAfterMove(thread, decision, sections);
+    keptRef.current.keys.add(threadEntryKey(thread));
+    // Show where it went. Low priority stays closed: opening it starts a review.
+    if (!isReviewGroup(group)) toggleSectionGroup(INBOX_GROUP_KEY[group], true);
+
     if (options.always) {
-      const target = senderSectionChoice(thread, accountEmail, decision);
+      const target = standingChoiceForMove(thread, decision, group);
       if (target) {
         await alwaysSortSender(thread, target);
         return;
@@ -515,27 +621,53 @@ export function useInboxSections({
           ? 'Moved this conversation only. Invitations and security notices are never sorted by sender.'
           : availability === 'noSender'
             ? 'Moved this conversation only. Its last message is yours, so there is no sender to remember.'
-            : `Moved this conversation only. A sender cannot always go to ${SECTION_JUMP_LABELS[decision]}.`,
+            : `Moved this conversation only. A sender cannot always go to ${INBOX_GROUP_LABELS[group]}.`,
       });
       return;
     }
-    const offer = senderSectionOffer(thread, accountEmail, decision, senderSectionsFor(accountEmail));
-    if (!offer) return;
+    const offer = standingOfferForMove(thread, decision, group, sections);
+    if (offer) {
+      emitToast({
+        type: 'success',
+        message: movedMessage(group),
+        actionLabel: `Always for ${senderSectionSenderName(thread)}`,
+        duration: 8000,
+        onAction: () => { void alwaysSortSender(thread, offer); },
+      });
+      return;
+    }
     emitToast({
       type: 'success',
-      message: `Moved to ${SECTION_JUMP_LABELS[decision]}.`,
-      actionLabel: `Always for ${senderSectionSenderName(thread)}`,
+      message: movedMessage(group),
+      actionLabel: 'Undo',
       duration: 8000,
-      onAction: () => { void alwaysSortSender(thread, offer); },
+      onAction: () => {
+        const moved = threadDecisionsRef.current[accountEmail]?.[thread.id];
+        apply(previous);
+        const restore = previous?.user
+          ? window.electronAPI.saveThreadDecision(previous.user)
+          : window.electronAPI.deleteThreadDecision(accountEmail, thread.id);
+        restore.catch(error => {
+          console.error('Failed to undo the move:', error);
+          apply(moved);
+          emitToast({ type: 'error', message: 'Could not undo.' });
+        });
+      },
     });
-  }, [alwaysSortSender, senderSectionsFor]);
+  }, [alwaysSortSender, senderSectionsFor, toggleSectionGroup]);
 
   return {
     threadDecisions,
     hasModel,
     modelSortingPaused,
     sectioned,
+    inboxGrouped,
     decisionSections,
+    inboxGroupSections,
+    listFilter,
+    listFiltered,
+    setListFilter,
+    listedThreads,
     mailboxListItems,
     listNavigationThreads,
     selectAllThreads,
@@ -543,12 +675,18 @@ export function useInboxSections({
     focusedSection,
     focusedCollapsedGroup,
     clearBatchThreads,
+    laterBatchEntries,
+    unsubscribeBatchEntries,
     sectionOfThread,
+    decisionOfThread,
+    snoozeThreads,
     toggleSectionGroup,
+    setGroupUncapped,
     setGroupRowChecked,
     runClearGroupAction,
     remindLaterGroup,
     reviewUnsubscribeGroup,
+    reviewUnsubscribeThread,
     unsubscribeReviewTargets,
     unsubscribeReviewBusy,
     confirmUnsubscribeReview,

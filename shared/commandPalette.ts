@@ -121,10 +121,11 @@ export function rankCommands<T extends PaletteCommand>(query: string, commands: 
 
 /** Stable browse order for empty-query palette sections. */
 export const DEFAULT_COMMAND_GROUP_ORDER = [
-  'navigation',
   'mail',
-  'compose',
   'ai',
+  'compose',
+  'navigation',
+  'inbox',
   'sync',
   'settings',
 ] as const;
@@ -141,11 +142,14 @@ export interface CommandGroupSection<T extends PaletteCommand = PaletteCommand> 
  */
 export function formatCommandGroupLabel(group: string): string {
   const labels: Record<string, string> = {
-    navigation: 'Navigation',
-    mail: 'Mail',
-    compose: 'Compose',
+    navigation: 'Go to',
+    mail: 'This conversation',
+    compose: 'Write',
     ai: 'AI',
+    inbox: 'Inbox',
     sync: 'Sync',
+    conversations: 'Conversations',
+    search: 'Search',
     settings: 'Settings',
     general: 'General',
   };

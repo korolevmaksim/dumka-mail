@@ -58,20 +58,39 @@ export function calendarEventParticipants(event: CalendarEvent): CalendarEventPa
   return [...participants.values()];
 }
 
+/** Google names a secondary or subscribed calendar as the organizer of its own events. */
+function isCalendarAddress(email: string): boolean {
+  return /@(?:group|resource|group\.v|import)\.calendar\.google\.com$/i.test(email.trim());
+}
+
+/**
+ * The people to list for an event. Empty for a solo event: nobody but the
+ * person themselves, or a single organizer and no guests.
+ */
+export function calendarEventGuests(event: CalendarEvent): CalendarEventParticipant[] {
+  const participants = calendarEventParticipants(event);
+  if (participants.length <= 1 || participants.every(participant => participant.isSelf)) return [];
+  const people = participants.filter(participant => !isCalendarAddress(participant.email));
+  return people.some(participant => !participant.isSelf) ? people : [];
+}
+
+/** Everyone except the person themselves. */
+export function calendarOtherParticipants(event: CalendarEvent): CalendarEventParticipant[] {
+  return calendarEventGuests(event).filter(participant => !participant.isSelf);
+}
+
 export function calendarParticipantPreview(event: CalendarEvent): string | null {
   if (event.attendees.length === 0) return null;
-  const participants = calendarEventParticipants(event);
-  const otherParticipants = participants.filter(participant => !participant.isSelf);
-  const visibleParticipants = otherParticipants.length > 0 ? otherParticipants : participants;
-  const lead = visibleParticipants[0];
+  const others = calendarOtherParticipants(event);
+  const lead = others[0];
   if (!lead) return null;
-  const remainingCount = visibleParticipants.length - 1;
+  const remainingCount = others.length - 1;
   return `${calendarParticipantCompactName(lead)}${remainingCount > 0 ? ` +${remainingCount}` : ''}`;
 }
 
 export function calendarParticipantsAccessibleLabel(event: CalendarEvent): string | null {
-  const participants = calendarEventParticipants(event);
+  const participants = calendarEventGuests(event);
   if (participants.length === 0) return null;
   const names = participants.map(participant => calendarParticipantDisplayName(participant)).join(', ');
-  return `${participants.length} ${participants.length === 1 ? 'participant' : 'participants'}: ${names}`;
+  return `${participants.length} participants: ${names}`;
 }

@@ -1,27 +1,28 @@
 import { useState } from 'react';
-import { Calendar, File, FileArchive, FileAudio, FileCode, FileSpreadsheet, FileText, FileVideo, Image, Presentation } from 'lucide-react';
-import { fileExtension, previewKind } from '../../../../shared/attachments';
+import { Calendar, File, FileArchive, FileAudio, FileCode, FileSpreadsheet, FileText, FileVideo, Image, Presentation, type LucideIcon } from 'lucide-react';
+import { previewKind, type AttachmentPreviewKind } from '../../../../shared/attachments';
 import { rasterMime, type ShelfFile } from '../../../../shared/attachmentShelf';
+import { rasterSource } from './fileDisplay';
 
-const icons = {
+const ICONS: Record<AttachmentPreviewKind, LucideIcon> = {
   calendar: Calendar, generic: File, archive: FileArchive, audio: FileAudio, code: FileCode,
   spreadsheet: FileSpreadsheet, document: FileText, pdf: FileText, text: FileText,
   video: FileVideo, image: Image, presentation: Presentation,
 };
 
-export function FileArtwork({ file, data = file.thumbnail }: { file: ShelfFile; data?: string }) {
-  const [failed, setFailed] = useState(false);
+/** A thumbnail of a raster image, else the icon of its type. */
+export function FileArtwork({ file, data = file.thumbnail, size = 'sm' }: {
+  file: ShelfFile; data?: string; size?: 'sm' | 'md' | 'lg';
+}) {
+  const [failed, setFailed] = useState<string | null>(null);
   const mime = rasterMime(file.mimeType);
   const kind = previewKind(file.mimeType, file.filename);
-  const Icon = icons[kind];
-  const extension = fileExtension(file.filename);
+  const Icon = ICONS[kind];
   return (
-    <span className="dm-file-art" data-kind={kind} aria-hidden="true">
-      {mime && data && !failed
-        ? <img src={`data:${mime};base64,${data.replace(/-/g, '+').replace(/_/g, '/')}`}
-            alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />
-        : <><Icon size={25} strokeWidth={1.6} />
-            <span>{/^[a-z0-9]{1,6}$/i.test(extension) ? extension : kind === 'generic' ? 'File' : kind}</span></>}
+    <span className="dm-file-art" data-kind={kind} data-size={size} aria-hidden="true">
+      {mime && data && failed !== data
+        ? <img src={rasterSource(mime, data)} alt="" loading="lazy" decoding="async" onError={() => setFailed(data)} />
+        : <Icon strokeWidth={size === 'lg' ? 1.4 : 1.8} />}
     </span>
   );
 }

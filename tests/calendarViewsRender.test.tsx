@@ -121,8 +121,8 @@ describe('calendar views render', () => {
     const quarter = renderToStaticMarkup(<CalendarOverviewView anchor={ANCHOR} events={EVENTS} mode="quarter" weekStartsOn={1} onSelectDate={noop} onCreate={noop} />);
     const header = renderToStaticMarkup(
       <CalendarHeader
-        anchor={ANCHOR} view="week" weekStartsOn={1} sidebarOpen secondaryTime={null} secondaryTimeZone="" query="" searchInputRef={{ current: null }}
-        searchResults={[]} isSyncing={false} onToggleSidebar={noop} onPrevious={noop} onToday={noop} onNext={noop} onChangeView={noop}
+        anchor={ANCHOR} view="week" weekStartsOn={1} secondaryTime={null} secondaryTimeZone="" query="" searchInputRef={{ current: null }}
+        searchResults={[]} isSyncing={false} onPrevious={noop} onToday={noop} onNext={noop} onChangeView={noop}
         onChangeQuery={noop} onSelectSearchResult={noop} onRefresh={noop} onImport={noop} onCreate={noop}
       />,
     );
@@ -148,8 +148,8 @@ describe('calendar views render', () => {
     expect(html).toMatch(/<h2[^>]*>Lumen Labs weekly sync<\/h2>/);
     expect(html).toContain(when);
     expect(html).toContain('Work · alex@work.example');
-    for (const label of ['>Yes<', '>Maybe<', '>No<', '>Edit<', '>Duplicate<', '>Delete<']) expect(html).toContain(label);
-    expect(html).not.toContain('Event title');
+    for (const label of ['>Yes<', '>Maybe<', '>No<', 'aria-label="Edit"', 'aria-label="Duplicate"', 'aria-label="Delete"']) expect(html).toContain(label);
+    expect(html).not.toContain('Add a title');
     assertVocabulary(html);
   });
 

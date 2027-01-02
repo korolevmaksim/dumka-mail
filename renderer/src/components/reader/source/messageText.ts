@@ -156,3 +156,24 @@ export function quotableSentences(message: MessageTextSource): string[] {
   // The plain part may say something the formatted view does not; never ask about words that are not on screen.
   return shown === null ? found : found.filter(sentence => hasQuote(shown, sentence));
 }
+
+/** The list that directly follows `lead` (a sentence ending in a colon), item by item. */
+export function listAfter(message: MessageTextSource, lead: string): string[] {
+  if (!/:\s*$/.test(lead)) return [];
+  const { text, shown } = readableMessage(message);
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  const tail = lead.trim().slice(-24).replace(/\s+/g, ' ');
+  const start = lines.findIndex(line => line.replace(/\s+/g, ' ').trim().endsWith(tail));
+  if (start < 0) return [];
+  const items: string[] = [];
+  for (const line of lines.slice(start + 1)) {
+    if (!line.trim()) {
+      if (items.length > 0) break;
+      continue;
+    }
+    if (!LIST_ITEM.test(line)) break;
+    const item = line.replace(LIST_ITEM, '').replace(/\s+/g, ' ').trim();
+    if (item && item.length <= SENTENCE_MAX && (shown === null || hasQuote(shown, item))) items.push(item);
+  }
+  return items;
+}

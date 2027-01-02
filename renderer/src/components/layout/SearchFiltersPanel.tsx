@@ -1,74 +1,87 @@
-import { useId, useMemo, useState } from 'react';
+import { useId } from 'react';
+import { labelMatchesSearchQuery } from '../../../../shared/labels';
+import { parseSearchQuery, type ParsedSearchQuery } from '../../../../shared/search';
+import { searchDateDaysAgo, suggestSavedSearchName, updateSearchFilters } from '../../../../shared/searchFilters';
 import { useAppStore } from '../../stores/AppStore';
-import { parseSearchQuery } from '../../../../shared/search';
-import { updateSearchFilters, resolveSavedSearch } from '../../../../shared/searchFilters';
-import { emitToast } from '../../lib/toastBus';
-import type { SavedMailSearch } from '../../../../shared/productivity';
+import { Button, Segmented } from '../ui';
+import { SavedSearches } from './search/SavedSearches';
+import { SenderField } from './search/SenderField';
+import { personName, useSearchPeople } from './search/useSearchPeople';
 
-export function SearchFiltersPanel({ query, onChange }: { query: string; onChange: (query: string) => void }) {
-  const store = useAppStore();
-  const [name, setName] = useState('');
-  const [period, setPeriod] = useState<SavedMailSearch['period']>('fixed');
-  const [busy, setBusy] = useState(false);
-  const senderListId = useId();
+type Tri = 'any' | 'yes' | 'no';
+const toTri = (value: boolean | undefined): Tri => (value === undefined ? 'any' : value ? 'yes' : 'no');
+const fromTri = (value: Tri): boolean | undefined => (value === 'any' ? undefined : value === 'yes');
+const dateValue = (value: string | undefined) => (value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : '');
+
+const PERIODS = [{ days: 7, label: 'Past week' }, { days: 30, label: 'Past 30 days' }, { days: 365, label: 'Past year' }];
+
+export function SearchFiltersPanel({ query, onChange, onDone, startSaving = false }: {
+  query: string; onChange: (query: string) => void; onDone?: () => void; startSaving?: boolean;
+}) {
+  const { labelDefinitions } = useAppStore();
+  const id = useId();
+  const people = useSearchPeople(true);
   const parsed = parseSearchQuery(query);
-  const field = 'dm-productivity-input';
-  const save = async () => {
-    if (!store.activeAccount || busy) return;
-    setBusy(true);
-    try {
-      await store.saveProductivity({ kind: 'search', id: crypto.randomUUID(), revision: 0,
-        updatedAt: new Date().toISOString(), accountId: store.activeAccount.id === 'unified' ? 'unified' : store.activeAccount.email,
-        name: name.trim(), query, period });
-      setName('');
-      emitToast({ type: 'success', message: 'Search saved.' });
-    } catch (error) { emitToast({ type: 'error', message: error instanceof Error ? error.message : 'Could not save search.' }); }
-    finally { setBusy(false); }
-  };
-  const senders = useMemo(() => {
-    const values = new Map(store.contacts.slice(0, 500).map(contact => [contact.email, contact.displayName]));
-    for (const thread of store.threads) {
-      if (values.size >= 500) break;
-      if (!values.has(thread.senderEmail)) values.set(thread.senderEmail, thread.senderNames.join(', '));
-    }
-    return [...values];
-  }, [store.contacts, store.threads]);
+  const set = (patch: Partial<ParsedSearchQuery>) => onChange(updateSearchFilters(query, patch));
+  const label = parsed.label;
+  const suggestedName = suggestSavedSearchName(query, {
+    from: personName(people, parsed.from),
+    label: label ? labelDefinitions.find(item => labelMatchesSearchQuery(item.id, label, [item]))?.name : null,
+  });
+
   return (
-    <div className="dm-search-filters dm-productivity px-4 py-3" onKeyDown={event => event.stopPropagation()}>
-      <div className="flex flex-wrap items-end gap-3">
-        <label className="flex min-w-40 flex-1 flex-col gap-1">From
-          <input aria-label="Sender" className={field} list={senderListId} value={parsed.from || ''} placeholder="Name or email"
-            onChange={event => onChange(updateSearchFilters(query, { from: event.target.value || undefined }))} />
-          <datalist id={senderListId}>{senders.map(([email, name]) => <option value={email} key={email}>{name}</option>)}</datalist>
-        </label>
-        <label className="flex flex-col gap-1">From date<input aria-label="From date" type="date" className={field} value={parsed.after || ''} max={parsed.before}
-          onChange={event => onChange(updateSearchFilters(query, { after: event.target.value || undefined }))} /></label>
-        <label className="flex flex-col gap-1">Through date<input aria-label="Through date" type="date" className={field} value={parsed.before || ''} min={parsed.after}
-          onChange={event => onChange(updateSearchFilters(query, { before: event.target.value || undefined }))} /></label>
-        <label className="flex flex-col gap-1">Attachments<select aria-label="Attachments" className={field} value={parsed.hasAttachment === undefined ? 'any' : String(parsed.hasAttachment)}
-          onChange={event => onChange(updateSearchFilters(query, { hasAttachment: event.target.value === 'any' ? undefined : event.target.value === 'true' }))}>
-          <option value="any">Any mail</option><option value="true">With attachments</option><option value="false">Without attachments</option>
-        </select></label>
-        <label className="flex flex-col gap-1">Read status<select aria-label="Read status" className={field} value={parsed.isUnread === undefined ? 'any' : String(parsed.isUnread)}
-          onChange={event => onChange(updateSearchFilters(query, { isUnread: event.target.value === 'any' ? undefined : event.target.value === 'true' }))}>
-          <option value="any">All</option><option value="true">Unread</option><option value="false">Read</option>
-        </select></label>
+    <div className="search-filters" onKeyDown={event => {
+      event.stopPropagation();
+      if (event.key === 'Enter' && event.target instanceof HTMLInputElement && !event.target.form) onDone?.();
+    }}>
+      <div className="search-filters-head">
+        <h2>Filter mail</h2>
+        <button type="button" className="ui-link" disabled={!query.trim()} onClick={() => onChange('')}>Clear search</button>
       </div>
-      <form className="mt-3 flex flex-wrap items-center gap-2" onSubmit={event => { event.preventDefault(); void save(); }}>
-        <input className={`${field} min-w-40 flex-1`} aria-label="Saved search name" placeholder="Name this search" maxLength={120} value={name} onChange={event => setName(event.target.value)} />
-        <select className={field} aria-label="Saved date range" value={period} onChange={event => setPeriod(event.target.value === 'lastMonth' ? 'lastMonth' : 'fixed')}>
-          <option value="fixed">Keep these dates</option><option value="lastMonth">Always the last 30 days</option>
-        </select>
-        <button className="dm-productivity-button" disabled={busy || !name.trim() || !query.trim() || !store.productivityLoaded || !store.activeAccount}>Save search</button>
-        <button type="button" className="dm-productivity-button" onClick={() => onChange('')}>Clear search</button>
-      </form>
-      {store.productivityError && <p role="alert">{store.productivityError} <button className="dm-productivity-button" onClick={() => void store.refreshProductivity()}>Retry</button></p>}
-      {store.savedMailSearches.length > 0 && <div className="mt-3 flex flex-wrap items-center gap-2" aria-label="Saved searches">
-        <span>Saved:</span>{store.savedMailSearches.map(saved => <span key={saved.id} className="flex items-center gap-1">
-          <button className="dm-productivity-button" title={saved.query} onClick={() => onChange(resolveSavedSearch(saved))}>{saved.name}{saved.period === 'lastMonth' ? ' · Last 30 days' : ''}</button>
-          <button className="dm-productivity-button" aria-label={`Delete saved search ${saved.name}`} onClick={() => void store.deleteProductivity(saved).catch(error => emitToast({ type: 'error', message: String(error) }))}>Remove</button>
-        </span>)}
-      </div>}
+
+      <div className="search-field">
+        <label htmlFor={`${id}-from`}>From</label>
+        <SenderField id={`${id}-from`} value={parsed.from || ''} people={people} onChange={from => set({ from: from || undefined })} />
+      </div>
+
+      <div className="search-field" role="group" aria-labelledby={`${id}-date`}>
+        <span id={`${id}-date`}>Date</span>
+        <div className="search-periods">
+          {PERIODS.map(({ days, label: name }) => {
+            const after = searchDateDaysAgo(days);
+            const on = parsed.after === after && !parsed.before;
+            return (
+              <button key={days} type="button" className="ui-chip" aria-pressed={on}
+                onClick={() => set({ after: on ? undefined : after, before: undefined })}>{name}</button>
+            );
+          })}
+        </div>
+        <div className="search-dates">
+          <label><span className="ui-meta">Since</span>
+            <input aria-label="From date" type="date" className="ui-input" value={dateValue(parsed.after)} max={dateValue(parsed.before) || undefined}
+              onChange={event => set({ after: event.target.value || undefined })} /></label>
+          <label><span className="ui-meta">Until</span>
+            <input aria-label="Through date" type="date" className="ui-input" value={dateValue(parsed.before)} min={dateValue(parsed.after) || undefined}
+              onChange={event => set({ before: event.target.value || undefined })} /></label>
+        </div>
+      </div>
+
+      <div className="search-field">
+        <span aria-hidden="true">Files</span>
+        <Segmented<Tri> label="Files" value={toTri(parsed.hasAttachment)} onChange={value => set({ hasAttachment: fromTri(value) })}
+          options={[{ value: 'any', label: 'Any' }, { value: 'yes', label: 'Has files' }, { value: 'no', label: 'No files' }]} />
+      </div>
+
+      <div className="search-field">
+        <span aria-hidden="true">Status</span>
+        <Segmented<Tri> label="Read status" value={toTri(parsed.isUnread)} onChange={value => set({ isUnread: fromTri(value) })}
+          options={[{ value: 'any', label: 'All' }, { value: 'yes', label: 'Unread' }, { value: 'no', label: 'Read' }]} />
+      </div>
+
+      <SavedSearches query={query} suggestedName={suggestedName} startSaving={startSaving}
+        onApply={next => { onChange(next); onDone?.(); }} />
+
+      {onDone && <div className="search-filters-foot"><Button variant="primary" onClick={onDone}>Done</Button></div>}
     </div>
   );
 }

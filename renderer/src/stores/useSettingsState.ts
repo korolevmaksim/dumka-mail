@@ -465,6 +465,10 @@ export function useSettingsState() {
     document.documentElement.setAttribute('data-interface-style', settings.appearance.interfaceStyle);
   }, [settings.appearance.interfaceStyle]);
 
+  useEffect(() => {
+    document.documentElement.setAttribute('data-sidebar', settings.appearance.sidebarStyle === 'plain' ? 'plain' : 'tinted');
+  }, [settings.appearance.sidebarStyle]);
+
   // Apply layout density
   useEffect(() => {
     document.documentElement.setAttribute('data-density', settings.appearance.density);
@@ -476,11 +480,6 @@ export function useSettingsState() {
     const valid = /^#[0-9a-fA-F]{6}$/.test(hex);
     document.documentElement.style.setProperty('--accent', valid ? hex : '#14887A');
   }, [settings.appearance.accentColorHex]);
-
-  // Apply translucent panels
-  useEffect(() => {
-    document.documentElement.setAttribute('data-translucent', String(settings.appearance.useTranslucentPanels));
-  }, [settings.appearance.useTranslucentPanels]);
 
   // Apply font scale
   useEffect(() => {

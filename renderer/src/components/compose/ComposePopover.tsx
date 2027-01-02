@@ -2,10 +2,13 @@ import './composePopovers.css';
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 
 // Keep menus in the editor's focus order and theme, above its scroll clips.
-export function ComposePopover({ children, onClose, suggestions = false }: {
+export function ComposePopover({ children, onClose, suggestions = false, align = 'start', bare = false }: {
   children: ReactNode;
   onClose: () => void;
   suggestions?: boolean;
+  align?: 'start' | 'end';
+  /** The content draws its own surface. */
+  bare?: boolean;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
@@ -23,7 +26,7 @@ export function ComposePopover({ children, onClose, suggestions = false }: {
       const below = window.innerHeight - rect.bottom - gutter - 5;
       const useAbove = suggestions ? below < 160 && above > below : above >= 250 || above >= below;
       panel.style.maxHeight = `${Math.max(80, useAbove ? above : below)}px`;
-      const left = suggestions ? rect.left : rect.right - panel.offsetWidth;
+      const left = suggestions || align === 'start' ? rect.left : rect.right - panel.offsetWidth;
       const top = useAbove ? rect.top - panel.offsetHeight - 5 : rect.bottom + 5;
       panel.style.left = `${Math.max(gutter, Math.min(left, window.innerWidth - panel.offsetWidth - gutter))}px`;
       panel.style.top = `${Math.max(gutter, top)}px`;
@@ -34,7 +37,7 @@ export function ComposePopover({ children, onClose, suggestions = false }: {
     };
     place();
     if (!suggestions) {
-      const focus = panel.querySelector<HTMLElement>('input[type="url"], input[aria-label="Reminder time"]')
+      const focus = panel.querySelector<HTMLElement>('input[type="url"], input[role="combobox"], input[aria-label="Reminder time"]')
         ?? panel.querySelector<HTMLElement>('button:not(:disabled)');
       focus?.focus({ preventScroll: true });
     }
@@ -57,12 +60,20 @@ export function ComposePopover({ children, onClose, suggestions = false }: {
       if (panel.matches(':popover-open')) panel.hidePopover();
       if (hadFocus && !suggestions && trigger.isConnected) trigger.focus({ preventScroll: true });
     };
-  }, [suggestions]);
+  }, [align, suggestions]);
 
   return (
-    <div ref={panelRef} popover="manual" className={suggestions ? 'compose-popover compose-suggestions' : 'compose-popover'}
+    <div ref={panelRef} popover="manual" data-bare={bare || undefined}
+      className={suggestions ? 'ui-pop compose-popover compose-suggestions' : bare ? 'compose-popover' : 'ui-pop compose-popover'}
       onKeyDown={event => {
         if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) event.stopPropagation();
+        if (suggestions || bare || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) return;
+        if (event.target instanceof HTMLInputElement) return;
+        const rows = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('.ui-menu-item'));
+        const index = rows.findIndex(row => row === document.activeElement);
+        if (rows.length === 0) return;
+        event.preventDefault();
+        rows[(index + (event.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length].focus();
       }}>
       {children}
     </div>

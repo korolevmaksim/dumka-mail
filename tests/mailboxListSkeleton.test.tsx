@@ -8,7 +8,7 @@ import { listItemMetrics } from '../renderer/src/lib/inboxListItems';
 import { mailboxEmptyCopy } from '../shared/mailboxEmptyCopy';
 import { Inbox } from 'lucide-react';
 
-const metrics = listItemMetrics(39, 1, 72);
+const metrics = { ...listItemMetrics('compact', 1), row: 72 };
 const count = (items: ReturnType<typeof mailboxSkeletonItems>, kind: 'header' | 'row') =>
   items.filter(item => item.kind === kind).length;
 
@@ -23,9 +23,9 @@ describe('mailboxSkeletonItems', () => {
     const items = mailboxSkeletonItems({ sectioned: true, metrics, viewportHeight: 720 });
     expect(items[0]).toEqual({ kind: 'header' });
     expect(count(items, 'header')).toBe(2);
-    const height = count(items, 'header') * metrics.sectionHeader + count(items, 'row') * metrics.oneLine;
+    const height = count(items, 'header') * metrics.sectionHeader + count(items, 'row') * metrics.row;
     expect(height).toBeGreaterThanOrEqual(720);
-    expect(height - metrics.oneLine).toBeLessThan(720);
+    expect(height - metrics.row).toBeLessThan(720);
   });
 
   it('stays bounded before the viewport is measured and in a very tall window', () => {
@@ -46,7 +46,7 @@ describe('MailboxListSkeleton', () => {
     // Every row is decoration; none of them is a list item or focusable.
     expect(html.match(/aria-hidden="true"/g)).toHaveLength(5);
     expect(html).not.toMatch(/role="listitem"|tabindex/);
-    expect(html).toContain(`height:${metrics.flatRow}px`);
+    expect(html).toContain(`height:${metrics.row}px`);
   });
 
   it('keeps the row heights of the sectioned inbox', () => {
@@ -54,11 +54,11 @@ describe('MailboxListSkeleton', () => {
       <MailboxListSkeleton sectioned metrics={metrics} viewportHeight={300} showAvatars={false} />,
     );
     expect(html).toContain('data-mailbox-skeleton="sections"');
-    // Jump bar, section header and rows: all decoration.
+    // Group header and rows: all decoration.
     expect(html.match(/<div aria-hidden="true"/g)!.length).toBeGreaterThan(4);
     expect(html).not.toMatch(/role="listitem"|tabindex|<nav/);
     expect(html).toContain(`height:${metrics.sectionHeader}px`);
-    expect(html).toContain(`height:${metrics.oneLine}px`);
+    expect(html).toContain(`height:${metrics.row}px`);
   });
 });
 

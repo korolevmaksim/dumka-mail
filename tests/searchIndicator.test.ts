@@ -21,33 +21,33 @@ describe('search indicator state', () => {
 
   it('shows plain Done when semantic is off', () => {
     expect(getSearchIndicatorState({ ...base, searchState: state({ semantic: 'off' }) }))
-      .toEqual({ kind: 'complete', label: 'Done' });
+      .toEqual({ kind: 'complete', label: 'Search complete' });
   });
 
   it('shows AI pending while semantic results are on the way', () => {
     expect(getSearchIndicatorState({ ...base, searchState: state({ semantic: 'pending' }) }))
-      .toEqual({ kind: 'searching', label: 'Done · AI…' });
+      .toEqual({ kind: 'searching', label: 'Looking for related mail with AI' });
   });
 
   it('shows AI applied with full coverage', () => {
     expect(getSearchIndicatorState({
       ...base,
       searchState: state({ semantic: 'applied', coverage: { scanned: 300, totalIndexed: 300 } }),
-    })).toEqual({ kind: 'complete', label: 'Done · AI ✓' });
+    })).toEqual({ kind: 'complete', label: 'Search complete, including related mail found by AI' });
   });
 
   it('shows honest partial coverage with compact counts', () => {
     expect(getSearchIndicatorState({
       ...base,
       searchState: state({ semantic: 'applied', coverage: { scanned: 12000, totalIndexed: 45000 } }),
-    })).toEqual({ kind: 'complete', label: 'Done · AI searched 12k of 45k' });
+    })).toEqual({ kind: 'complete', label: 'AI searched 12k of 45k messages' });
   });
 
   it('shows AI unavailable with the error in title', () => {
     expect(getSearchIndicatorState({
       ...base,
       searchState: state({ semantic: 'error', errorMessage: 'HTTP 500' }),
-    })).toEqual({ kind: 'error', label: 'Done · AI unavailable', title: 'HTTP 500' });
+    })).toEqual({ kind: 'error', label: 'AI search is unavailable. Showing exact matches.', title: 'HTTP 500' });
   });
 
   it('hides the indicator when idle with no queries', () => {

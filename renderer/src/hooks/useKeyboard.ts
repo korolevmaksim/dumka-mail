@@ -3,11 +3,14 @@ import { useAppStore, UNIFIED_ACCOUNT } from '../stores/AppStore';
 import { deriveShortcuts, physicalKeyChar, resolveInviteKey, resolveSectionJumpKey, resolveSectionKey, resolveSingleKey } from '../../../shared/keyboard';
 import { threadNeedsInviteAnswer, type InviteAnswer } from '../../../shared/inviteRsvp';
 import { activeReplyDock } from '../lib/replyDockBridge';
+import { inlineDraftIsOrphaned } from '../../../shared/sendFlow';
 import { activeSectionJump } from '../lib/sectionJumpBridge';
+import { goToPage } from '../components/shell/navigation';
 import { escapeLayerCount } from './useEscapeLayer';
 import { nextMailboxView } from '../../../shared/mailboxNavigation';
 import { composeOrConnectAccount } from '../lib/composeOrConnect';
 import { emitToast } from '../lib/toastBus';
+import { getShellState, openShellPage, requestShell } from '../lib/shellState';
 import type { MailThread } from '../../../shared/types';
 
 interface KeyboardOptions {
@@ -41,7 +44,7 @@ function overlayOpen(): boolean {
 }
 
 /** Focus on a button or a select of these windows is not focus on the mailbox behind them. */
-const FLOATING_WINDOWS = '[data-ask-dumka-panel],.dm-compose';
+const FLOATING_WINDOWS = '[data-ask-dumka-panel],[data-side-panel-root],.dm-compose';
 
 export function useKeyboard(options: KeyboardOptions) {
   const store = useAppStore();
@@ -102,7 +105,8 @@ export function createKeyDownHandler(
       return;
     }
 
-    const outsideMail = currentStore.workspaceView === 'calendar' || currentStore.settingsOpen;
+    const shell = getShellState();
+    const outsideMail = currentStore.workspaceView === 'calendar' || currentStore.settingsOpen || Boolean(shell.page) || shell.readingOverlay;
     const inEditor = activeEl instanceof HTMLElement && activeEl.closest('.dm-compose,[data-reply-dock]');
     if (isMetaOrCtrl && e.key === 'Enter' && (overlayOpen() || (!inEditor && (outsideMail || isInputFocused)))) return;
 
@@ -120,6 +124,10 @@ export function createKeyDownHandler(
     }
     if (currentOptions.isComposeActive && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
+      // An inline reply is sent only while its own conversation shows it.
+      const draft = currentStore.getActiveDraft?.() ?? currentStore.activeDraft;
+      if (currentStore.composeLayout === 'inline'
+        && (outsideMail || inlineDraftIsOrphaned({ layout: 'inline', draft, opened: currentStore.openedThread }))) return;
       void currentStore.sendDraftWithUndo({ intent: e.shiftKey ? 'alternate' : 'default' });
       return;
     }
@@ -142,6 +150,7 @@ export function createKeyDownHandler(
 
     // Command + K: Toggle Command Palette
     if (isMetaOrCtrl && (e.code === 'KeyK' || e.key === 'k')) {
+      if (!currentOptions.commandPaletteOpen && !deriveShortcuts(currentStore.settings.shortcuts).commandPalette) return;
       e.preventDefault();
       currentOptions.setCommandPaletteOpen(!currentOptions.commandPaletteOpen);
       return;
@@ -149,6 +158,17 @@ export function createKeyDownHandler(
 
     // An open menu or popover owns the rest: the list must not move, and no
     // conversation may change, behind it.
+    if (!overlayOpen() && shell.page && !currentStore.settingsOpen && currentStore.workspaceView !== 'calendar') {
+      if (noModifiers && (e.code === 'Slash' || e.key === '/')) {
+        e.preventDefault();
+        openShellPage(null);
+        currentOptions.onSearchFocus();
+      } else if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key === '?' && deriveShortcuts(currentStore.settings.shortcuts).singleKey) {
+        e.preventDefault();
+        currentOptions.onOpenShortcutGuide();
+      }
+      return;
+    }
     if (overlayOpen() || outsideMail) return;
 
     // Command/Ctrl + A: Select All Threads
@@ -183,24 +203,30 @@ export function createKeyDownHandler(
       return;
     }
 
+    // Only the open conversation or a row the list shows; never a hidden or filtered-out one.
+    const shownTarget = () => currentStore.openedThread
+      || (currentStore.focusedCollapsedGroup ? null : currentStore.listNavigationThreads.find(t => t.id === currentStore.focusedThreadId));
+
     // Command + Shift + E: Archive/Done fallback
     if (isMetaOrCtrl && e.shiftKey && (e.code === 'KeyE' || e.key === 'E')) {
       e.preventDefault();
-      currentStore.executeMailAction('markDone');
+      const target = shownTarget();
+      if (target) currentStore.executeMailAction('markDone', target.id);
       return;
     }
 
     // Command + Shift + U: Mark Read fallback
     if (isMetaOrCtrl && e.shiftKey && (e.code === 'KeyU' || e.key === 'U')) {
       e.preventDefault();
-      currentStore.executeMailAction('markRead');
+      const target = shownTarget();
+      if (target) currentStore.executeMailAction('markRead', target.id);
       return;
     }
 
     // Command + Shift + H: open Remind me even when single-key shortcuts are off.
     if (isMetaOrCtrl && e.shiftKey && (e.code === 'KeyH' || e.key === 'H')) {
       e.preventDefault();
-      const target = currentStore.openedThread || currentStore.visibleThreads.find(t => t.id === currentStore.focusedThreadId);
+      const target = shownTarget();
       if (target) currentOptions.onOpenReminder(target);
       return;
     }
@@ -294,7 +320,7 @@ export function createKeyDownHandler(
       : null;
 
     // Arrows always navigate; vim j/k only when enabled.
-    // "Handled for you" (SPEC §7) sits above the first row: K / ↑ from the top reaches it.
+    // The row for mail archived by rules sits below the last row: J / ↓ from the end reaches it.
     const handledRowAvailable = currentStore.sectioned && currentStore.handledItems.length > 0 && !currentStore.openedThread;
     const handledFocused = handledRowAvailable && currentStore.handledRowFocused;
 
@@ -303,8 +329,11 @@ export function createKeyDownHandler(
       if (currentStore.openedThread) {
         const reader = document.getElementById('thread-reader-pane');
         if (reader) reader.scrollTop -= 60;
-      } else if (handledRowAvailable && (handledFocused || currentIdx <= 0)) {
-        currentStore.setHandledRowFocused(true);
+      } else if (handledFocused) {
+        if (visible.length) {
+          currentStore.setHandledRowFocused(false);
+          currentStore.setFocusedThreadId(visible[visible.length - 1].id);
+        }
       } else if (visible.length) {
         currentStore.setFocusedThreadId(visible[Math.max(0, currentIdx - 1)].id);
       }
@@ -315,9 +344,8 @@ export function createKeyDownHandler(
       if (currentStore.openedThread) {
         const reader = document.getElementById('thread-reader-pane');
         if (reader) reader.scrollTop += 60;
-      } else if (handledFocused) {
-        currentStore.setHandledRowFocused(false);
-        if (visible.length && currentIdx === -1) currentStore.setFocusedThreadId(visible[0].id);
+      } else if (handledRowAvailable && (handledFocused || currentIdx >= visible.length - 1)) {
+        currentStore.setHandledRowFocused(true);
       } else if (visible.length) {
         currentStore.setFocusedThreadId(visible[Math.min(visible.length - 1, currentIdx + 1)].id);
       }
@@ -329,13 +357,14 @@ export function createKeyDownHandler(
     // Enter on a focused button / link activates it natively — including a
     // control nested inside a row; only the list rows themselves (thread rows,
     // group rows) and the bare list hand Enter to the mailbox.
-    const onListRow = activeEl instanceof HTMLElement && activeEl.matches('[data-thread-row],[data-group-row],[data-handled-row]');
+    const onListRow = activeEl instanceof HTMLElement && activeEl.matches('[data-thread-row],[data-group-row]');
     if (e.key === 'Enter' && isInteractiveFocused && !onListRow) return;
 
     if (handledFocused) {
       if (e.key === 'Enter' || (sc.singleKey && noModifiers && resolveSingleKey(physicalKeyChar(e.key, e.code), sc) === 'open')) {
         e.preventDefault();
-        currentStore.toggleHandledExpanded();
+        currentStore.setHandledRowFocused(false);
+        goToPage(currentStore, 'activity');
         return;
       }
       // The row stands for several archived threads: only undo and global keys apply.
@@ -383,14 +412,15 @@ export function createKeyDownHandler(
       const section = focusedGroup || currentStore.focusedSection;
       if (sectionAction === 'archiveClearSection') {
         if (!currentStore.sectioned) return;
-        if (section === 'clear') void currentStore.runClearGroupAction();
-        else emitToast({ type: 'info', message: 'Move to the Clear section to archive it as a group.' });
+        if (section === 'clear' || !currentStore.inboxGrouped) void currentStore.runClearGroupAction();
+        else emitToast({ type: 'info', message: 'Move to Low priority to archive it as a group.' });
         return;
       }
       if (sectionAction === 'remindLaterSection') {
         if (!currentStore.sectioned) return;
-        if (section === 'later') void currentStore.remindLaterGroup();
-        else emitToast({ type: 'info', message: 'Move to the Later section to schedule it as a group.' });
+        if (focusedGroup === 'automated' && currentStore.laterBatchEntries.length > 0) currentStore.toggleSectionGroup('automated', true);
+        else if (section === 'automated' || !currentStore.inboxGrouped || currentStore.laterBatchEntries.length === 0) void currentStore.remindLaterGroup();
+        else emitToast({ type: 'info', message: 'Move to Updates to snooze everything that can wait.' });
         return;
       }
       const target = currentStore.openedThread || (focusedGroup ? null : focusedThread);
@@ -431,7 +461,7 @@ export function createKeyDownHandler(
         }
         return;
       case 'archive': {
-        const targetId = currentStore.openedThread?.id || currentStore.focusedThreadId;
+        const targetId = target?.id;
         if (targetId) {
           const nextIdx = Math.min(visible.length - 1, currentIdx + 1);
           if (nextIdx !== currentIdx && visible[nextIdx]) currentStore.setFocusedThreadId(visible[nextIdx].id);
@@ -470,7 +500,7 @@ export function createKeyDownHandler(
         if (target) currentOptions.onOpenReminder(target);
         return;
       case 'summarize':
-        if (currentStore.openedThread) currentStore.runAIAction('summarize');
+        if (currentStore.openedThread && !requestShell({ type: 'summarize' })) currentStore.runAIAction('summarize');
         return;
       case 'compose':
         composeOrConnectAccount(currentStore);
@@ -479,8 +509,8 @@ export function createKeyDownHandler(
         currentStore.undoLastAction();
         return;
       case 'select':
-        if (currentStore.focusedThreadId) {
-          currentStore.toggleThreadSelection(currentStore.focusedThreadId);
+        if (focusedThread) {
+          currentStore.toggleThreadSelection(focusedThread.id);
         }
         return;
       default: {

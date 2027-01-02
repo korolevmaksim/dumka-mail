@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { shortcutGuideSections, ShortcutGuideSection, GuideItem } from '../shared/shortcutGuide';
+import { shortcutGuideColumns, shortcutGuideSections, splitShortcutKeys, ShortcutGuideSection, GuideItem } from '../shared/shortcutGuide';
 import { ShortcutSettings } from '../shared/types';
 
 function makeSettings(overrides: Partial<ShortcutSettings> = {}): ShortcutSettings {
@@ -29,6 +29,21 @@ function findItem(sections: ShortcutGuideSection[], label: string): GuideItem | 
 function keysFor(sections: ShortcutGuideSection[], label: string): string | undefined {
   return findItem(sections, label)?.keys;
 }
+
+describe('shortcut guide layout', () => {
+  it('splits alternatives and keeps a lone slash', () => {
+    expect(splitShortcutKeys('⌘⇧E / E')).toEqual(['⌘⇧E', 'E']);
+    expect(splitShortcutKeys('/')).toEqual(['/']);
+    expect(splitShortcutKeys('J/K')).toEqual(['J/K']);
+  });
+
+  it('deals every section into two columns', () => {
+    const sections = shortcutGuideSections(makeSettings());
+    const columns = shortcutGuideColumns(sections);
+    expect(columns.every(column => column.length > 0)).toBe(true);
+    expect(columns.flat().map(s => s.title).sort()).toEqual(sections.map(s => s.title).sort());
+  });
+});
 
 describe('shortcutGuideSections', () => {
   it('returns the four sections in canonical order for default superhuman settings', () => {
@@ -66,10 +81,10 @@ describe('shortcutGuideSections', () => {
       expect(keysFor(sections, 'Undo')).toBe('Z');
       expect(keysFor(sections, 'Open conversation')).toBe('↩ / O');
       expect(keysFor(sections, 'Archive')).toBe('⌘⇧E / E');
-      expect(keysFor(sections, 'Move to trash')).toBe('Backspace');
-      expect(keysFor(sections, 'Move to spam')).toBe('!');
-      expect(keysFor(sections, 'Ignore')).toBe('M');
-      expect(keysFor(sections, 'Later…')).toBe('⌘⇧H / H');
+      expect(keysFor(sections, 'Move to Trash')).toBe('Backspace');
+      expect(keysFor(sections, 'Report spam')).toBe('!');
+      expect(keysFor(sections, 'Mute')).toBe('M');
+      expect(keysFor(sections, 'Snooze…')).toBe('⌘⇧H / H');
       expect(keysFor(sections, 'Command palette')).toBe('⌘K');
       expect(keysFor(sections, 'Keyboard shortcuts')).toBe('?');
       expect(keysFor(sections, 'Send')).toBe('⌘↩');
@@ -86,9 +101,9 @@ describe('shortcutGuideSections', () => {
 
     it('includes vim navigation and the decision-section keys, not the removed split keys', () => {
       expect(keysFor(sections, 'Next or previous conversation')).toBe('J/K');
-      expect(keysFor(sections, 'Archive the Clear section')).toBe('⇧E');
-      expect(keysFor(sections, 'Later for the whole Later section')).toBe('⇧H');
-      expect(keysFor(sections, 'Move to another section')).toBe('V');
+      expect(keysFor(sections, 'Archive low priority mail')).toBe('⇧E');
+      expect(keysFor(sections, 'Snooze everything that can wait')).toBe('⇧H');
+      expect(keysFor(sections, 'Move to another group')).toBe('V');
       expect(findItem(sections, 'Open Important')).toBeUndefined();
       expect(findItem(sections, 'Open Other')).toBeUndefined();
     });
@@ -102,7 +117,7 @@ describe('shortcutGuideSections', () => {
       expect(keysFor(sections, 'Search mail')).toBe('/');
       expect(findItem(sections, 'Reply')).toBeUndefined();
       expect(keysFor(sections, 'Archive')).toBe('⌘⇧E');
-      expect(keysFor(sections, 'Later…')).toBe('⌘⇧H');
+      expect(keysFor(sections, 'Snooze…')).toBe('⌘⇧H');
       expect(keysFor(sections, 'Command palette')).toBe('⌘K');
       expect(findItem(sections, 'Keyboard shortcuts')).toBeUndefined();
       expect(keysFor(sections, 'Open conversation')).toBe('↩');
@@ -110,8 +125,8 @@ describe('shortcutGuideSections', () => {
 
     it('keeps arrow navigation, omits vim navigation and the single-key section keys', () => {
       expect(findItem(sections, 'Next or previous conversation')).toBeUndefined();
-      expect(findItem(sections, 'Move to another section')).toBeUndefined();
-      expect(findItem(sections, 'Archive the Clear section')).toBeUndefined();
+      expect(findItem(sections, 'Move to another group')).toBeUndefined();
+      expect(findItem(sections, 'Archive low priority mail')).toBeUndefined();
       const nav = section(sections, 'Navigation');
       expect(nav!.items.map((i) => i.label)).toEqual(['Move or scroll']);
     });

@@ -170,12 +170,12 @@ describe('rankCommands', () => {
 
 describe('formatCommandGroupLabel', () => {
   it('maps known group ids to display labels', () => {
-    expect(formatCommandGroupLabel('navigation')).toBe('Navigation');
-    expect(formatCommandGroupLabel('mail')).toBe('Mail');
+    expect(formatCommandGroupLabel('navigation')).toBe('Go to');
+    expect(formatCommandGroupLabel('mail')).toBe('This conversation');
     expect(formatCommandGroupLabel('ai')).toBe('AI');
     expect(formatCommandGroupLabel('sync')).toBe('Sync');
     expect(formatCommandGroupLabel('settings')).toBe('Settings');
-    expect(formatCommandGroupLabel('compose')).toBe('Compose');
+    expect(formatCommandGroupLabel('compose')).toBe('Write');
   });
 
   it('title-cases unknown groups', () => {
@@ -193,7 +193,7 @@ describe('groupRankedCommands', () => {
     const sections = groupRankedCommands(ranked);
     expect(sections.map((s) => s.group)).toEqual(['mail', 'navigation']);
     expect(sections[0].commands.map((c) => c.id)).toEqual(['a', 'c']);
-    expect(sections[0].label).toBe('Mail');
+    expect(sections[0].label).toBe('This conversation');
   });
 
   it('honors preferred section order for empty browse', () => {
@@ -203,7 +203,7 @@ describe('groupRankedCommands', () => {
       cmd({ id: 'mail-cmd', title: 'Done', group: 'mail' }),
     ]);
     const sections = groupRankedCommands(ranked, DEFAULT_COMMAND_GROUP_ORDER);
-    expect(sections.map((s) => s.group)).toEqual(['navigation', 'mail', 'settings']);
+    expect(sections.map((s) => s.group)).toEqual(['mail', 'navigation', 'settings']);
   });
 
   it('does not drop or re-score commands when grouping filtered results', () => {

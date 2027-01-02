@@ -1,79 +1,66 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronLeft, ChevronRight, Paperclip } from 'lucide-react';
-import { SHELF_FILE_LIMIT, type ShelfFile } from '../../../../shared/attachmentShelf';
-import { formatDay, formatDateTime, messageHeaderDate } from '../../../../shared/dateFormat';
+import { Paperclip } from 'lucide-react';
+import {
+  SHELF_FILE_LIMIT, shelfFileId, shelfFileType, shelfPreviewKind, shelfSender, type ShelfFile, type ShelfFileType,
+} from '../../../../shared/attachmentShelf';
+import { browsedLabel } from '../../../../shared/labels';
+import { MAILBOX_VIEW_LABELS } from '../../../../shared/mailboxNavigation';
+import { parseSearchQuery } from '../../../../shared/search';
+import type { MailThread } from '../../../../shared/types';
 import { useAppStore } from '../../stores/AppStore';
+import { escapeLayerCount } from '../../hooks/useEscapeLayer';
+import { NARROW_MAIL_LAYOUT_QUERY, useMediaQuery } from '../../hooks/useMediaQuery';
 import { requestMessageJump } from '../../lib/messageJump';
-import { FileArtwork } from './FileArtwork';
+import { onShellRequest, setShellState, useShellState } from '../../lib/shellState';
+import { isTextEditingElement } from '../../lib/undoRouting';
+import { cachedPreview } from './fileActions';
+import { registerFileBrowser } from './fileBrowserBridge';
+import { FileBrowserList } from './FileBrowserList';
 import { FilePreview } from './FilePreview';
-import { loadShelf, type ShelfSource } from './loadShelf';
+import { FileStrip, STRIP_ROWS, STRIP_SEARCH_ROWS } from './FileStrip';
+import type { ShelfSource } from './loadShelf';
+import { shelfScope, useShelfFiles } from './useShelfFiles';
 import './attachmentShelf.css';
 
-interface ShelfResult {
-  source: ShelfSource;
-  files: ShelfFile[] | null;
+export { FileStrip };
+
+interface Viewing {
+  scope: string;
+  id: string;
+  browsing: boolean;
+  type: ShelfFileType | null;
+  /** `chosen` by a click, `stepped` to with the keys or arrows, or `shown` by opening the browser. */
+  how: 'chosen' | 'stepped' | 'shown';
 }
 
-export function FileStrip({ files, onPick }: { files: ShelfFile[]; onPick: (file: ShelfFile) => void }) {
-  const now = new Date();
-  const track = useRef<HTMLDivElement>(null);
-  const [before, setBefore] = useState(false);
-  const [after, setAfter] = useState(false);
-  const measure = () => {
-    const node = track.current;
-    if (!node) return;
-    setBefore(node.scrollLeft > 1);
-    setAfter(node.scrollWidth - node.clientWidth - node.scrollLeft > 1);
-  };
-  useLayoutEffect(() => {
-    const node = track.current;
-    if (!node) return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    if (node.firstElementChild) observer.observe(node.firstElementChild);
-    measure();
-    return () => observer.disconnect();
-  }, [files]);
-  const move = (direction: number) => {
-    const node = track.current;
-    if (node) node.scrollBy({ left: direction * node.clientWidth * 0.8 });
-  };
-  return (
-    <div id="dm-file-strip" className="dm-file-strip" role="region" aria-label="Recent attachments">
-      <div ref={track} onScroll={measure} className="dm-file-track">
-        {files.slice(0, SHELF_FILE_LIMIT).map(file => {
-          const received = new Date(file.receivedAt);
-          const date = received.getFullYear() === now.getFullYear()
-            ? formatDateTime(received, now) : formatDay(received, now);
-          const fullDate = messageHeaderDate(file.receivedAt);
-          const title = [file.filename, file.senderEmail, fullDate, file.accountId].filter(Boolean).join(' · ');
-          return (
-            <button key={JSON.stringify([file.accountId, file.threadId, file.messageId, file.index])}
-              type="button" title={title} onClick={() => onPick(file)}>
-              <FileArtwork file={file} />
-              <strong dir="auto">{file.filename}</strong>
-              <span dir="auto">{file.senderName || file.senderEmail}</span>
-              {date && <time dateTime={file.receivedAt} aria-label={`Received ${fullDate}`}>{date}</time>}
-            </button>
-          );
-        })}
-      </div>
-      {before && <button className="dm-file-step" type="button" title="Earlier files" aria-label="Earlier files"
-        onClick={() => move(-1)}><ChevronLeft size={16} /></button>}
-      {after && <button className="dm-file-step next" type="button" title="More files" aria-label="More files"
-        onClick={() => move(1)}><ChevronRight size={16} /></button>}
-    </div>
-  );
+const threadKey = (accountId: string, threadId: string) => `${accountId}\n${threadId}`;
+const thumbnailOf = (file: ShelfFile) => (shelfPreviewKind(file) === 'image' ? cachedPreview(file)?.content : undefined);
+
+function stepOf(event: KeyboardEvent): 1 | -1 | 0 {
+  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.defaultPrevented) return 0;
+  const target = event.target instanceof Element ? event.target : null;
+  if (isTextEditingElement(document.activeElement) || escapeLayerCount() > 0) return 0;
+  if (document.querySelector('[role="dialog"][aria-modal="true"]')) return 0;
+  if (target?.closest('select, [data-ask-dumka-panel], [data-side-panel-root], .dm-compose, [role="separator"]')) return 0;
+  // Inside a long text the arrows scroll it.
+  if (target?.closest('.dm-file-stage[data-content="text"]')) return 0;
+  if (event.key === 'ArrowDown' || event.key === 'ArrowRight' || event.code === 'KeyJ') return 1;
+  if (event.key === 'ArrowUp' || event.key === 'ArrowLeft' || event.code === 'KeyK') return -1;
+  return 0;
 }
 
 export function AttachmentShelf() {
-  const { settings, updateSettings, activeAccount, accounts, visibleMailResult, labelDefinitions, mailboxView, mailboxListStatus, openThread } = useAppStore();
-  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const {
+    settings, updateSettings, activeAccount, accounts, visibleMailResult, labelDefinitions, mailboxView,
+    mailboxListStatus, openThread, enablePreviewPane,
+  } = useAppStore();
+  const slot = useShellState(state => state.readingSlot);
+  const narrow = useMediaQuery(NARROW_MAIL_LAYOUT_QUERY);
   const expanded = settings.general.showRecentFiles !== false;
-  const [retry, setRetry] = useState(0);
-  const [result, setResult] = useState<ShelfResult | null>(null);
-  const [selected, setSelected] = useState<ShelfFile | null>(null);
+  const [viewing, setViewing] = useState<Viewing | null>(null);
+  const [, setLoadedPreviews] = useState(0);
+
   const source = useMemo<ShelfSource | null>(() => {
     if (!activeAccount || !visibleMailResult || mailboxListStatus !== 'ready' || mailboxView === 'drafts') return null;
     return {
@@ -81,50 +68,183 @@ export function AttachmentShelf() {
       accountIds: activeAccount.id === 'unified' ? accounts.map(account => account.email) : [activeAccount.email],
     };
   }, [activeAccount, accounts, visibleMailResult, labelDefinitions, mailboxListStatus, mailboxView]);
-  useLayoutEffect(() => { setSlot(document.getElementById('dm-files-control')); });
-  useEffect(() => {
-    setSelected(null);
-    setResult(null);
-    if (!source) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    const timer = setTimeout(() => {
-      void loadShelf(source, window.electronAPI.listShelfFiles, signal).then(files => {
-        if (!signal.aborted) setResult({ source, files });
-      }).catch(() => {
-        if (!signal.aborted) setResult({ source, files: null });
-      });
-    }, source.result.query ? 100 : 0);
-    return () => { clearTimeout(timer); controller.abort(); };
-  }, [source, retry]);
+  const scope = source ? shelfScope(source) : null;
+  const view = viewing && viewing.scope === scope ? viewing : null;
+  const shelf = useShelfFiles(source, Boolean(view?.browsing));
+  const files = shelf.files;
 
-  if (!activeAccount || mailboxView === 'drafts' || mailboxListStatus === 'failed') return null;
-  const files = result?.source === source ? result?.files : undefined;
-  const hasFiles = Boolean(files?.length);
-  const show = expanded && hasFiles;
-  const count = files && files.length > SHELF_FILE_LIMIT ? `${SHELF_FILE_LIMIT}+` : files?.length;
-  const label = files === null ? 'Retry files' : `Files ${count ?? '…'}`;
-  const control = (
-    <button className="dm-files-toggle" type="button" aria-expanded={show} aria-controls={show ? 'dm-file-strip' : undefined}
-      title={files === null ? 'Could not load attachments. Try again.' : !files ? 'Loading files'
-        : !hasFiles ? 'No attachments in these results' : `${show ? 'Hide' : 'Show'} recent files`}
-      disabled={files !== null && !hasFiles}
-      onClick={() => files === null ? setRetry(value => value + 1) : updateSettings(next => { next.general.showRecentFiles = !expanded; })}>
-      <Paperclip size={16} />{label}
-    </button>
-  );
-  const thread = selected && files?.includes(selected) && source?.result.threads.find(item =>
-    item.accountId === selected.accountId && item.id === selected.threadId);
+  const threads = useMemo(() => {
+    const wanted = new Set((files ?? []).map(file => threadKey(file.accountId, file.threadId)));
+    const found = new Map<string, MailThread>();
+    if (wanted.size === 0) return found;
+    for (const thread of source?.result.threads ?? []) {
+      const key = threadKey(thread.accountId, thread.id);
+      if (wanted.has(key)) found.set(key, thread);
+      if (found.size === wanted.size) break;
+    }
+    return found;
+  }, [files, source]);
+  const threadOf = (file: ShelfFile) => threads.get(threadKey(file.accountId, file.threadId));
+
+  const query = source?.result.query ?? '';
+  const parsed = useMemo(() => parseSearchQuery(query), [query]);
+  const label = browsedLabel(parsed, labelDefinitions);
+  const searching = Boolean(query) && !label;
+
+  // Files whose conversation has just left the list are not offered.
+  const available = useMemo(() => (files ?? []).filter(file => threads.has(threadKey(file.accountId, file.threadId))), [files, threads]);
+  const limit = view?.browsing ? shelf.limit : SHELF_FILE_LIMIT;
+  const listed = useMemo(() => available.slice(0, limit), [available, limit]);
+  const type = view?.type ?? null;
+  const shown = useMemo(() => (type ? listed.filter(file => shelfFileType(file) === type) : listed), [listed, type]);
+  const index = view ? shown.findIndex(file => shelfFileId(file) === view.id) : -1;
+  const selected = index >= 0 ? shown[index] : null;
+  const open = selected !== null;
+
+  const lastId = useRef<string | null>(null);
+  if (view) lastId.current = view.id;
+
+  const close = useCallback((restoreFocus = false) => {
+    setViewing(null);
+    if (restoreFocus) {
+      window.requestAnimationFrame(() => {
+        const rows = Array.from(document.querySelectorAll<HTMLElement>('.dm-file-strip [data-file-row]'));
+        const target = rows.find(row => row.dataset.fileRow === lastId.current) ?? document.querySelector<HTMLElement>('.dm-files-toggle');
+        if (document.activeElement === document.body || document.activeElement?.closest('[data-file-preview], .dm-files-browser')) {
+          target?.focus({ preventScroll: true });
+        }
+      });
+    }
+  }, []);
+
+  const latest = useRef({ view, shown, index, listed, scope });
+  latest.current = { view, shown, index, listed, scope };
+
+  const step = useCallback((delta: 1 | -1) => {
+    const { view: current, shown: list, index: at } = latest.current;
+    const next = current && list[at + delta];
+    if (current && next) setViewing({ ...current, id: shelfFileId(next), how: 'stepped' });
+  }, []);
+
+  const browse = useCallback(() => {
+    const { view: current, listed: list, scope: here } = latest.current;
+    const id = current?.id ?? (list[0] && shelfFileId(list[0]));
+    if (!here || !id) return false;
+    setViewing({ scope: here, id, browsing: true, type: null, how: current?.how ?? 'shown' });
+    return true;
+  }, []);
+
+  useEffect(() => {
+    if (viewing && !open) setViewing(null);
+  }, [viewing, open]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    setShellState({ readingOverlay: true });
+    return () => setShellState({ readingOverlay: false });
+  }, [open]);
+
+  useEffect(() => onShellRequest(request => {
+    if (request.type !== 'closeReadingOverlay' || !latest.current.view) return false;
+    latest.current = { ...latest.current, view: null };
+    close(true);
+    return true;
+  }), [close]);
+
+  const hasFiles = available.length > 0;
+  useEffect(() => (hasFiles ? registerFileBrowser(browse) : undefined), [hasFiles, browse]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      const delta = stepOf(event);
+      if (!delta) return;
+      event.preventDefault();
+      step(delta);
+    };
+    // Clicking the conversation that is already open behind the preview brings it back.
+    const onClick = (event: MouseEvent) => {
+      if (event.target instanceof Element && event.target.closest('[data-thread-row]')) close();
+    };
+    window.addEventListener('keydown', onKey);
+    document.addEventListener('click', onClick);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.removeEventListener('click', onClick);
+    };
+  }, [open, step, close]);
+
+  // The list column is hidden in the narrow layout, so focus moves into the preview.
+  const replacesList = narrow || !enablePreviewPane;
+  const browsing = Boolean(view?.browsing);
+  useEffect(() => {
+    if (!open || !slot || (!replacesList && !browsing)) return;
+    const target = document.querySelector<HTMLElement>('.dm-files-item[aria-selected="true"]')
+      ?? slot.querySelector<HTMLElement>('.dm-file-preview');
+    target?.focus({ preventScroll: true });
+  }, [open, slot, replacesList, browsing]);
+
+  if (!activeAccount || mailboxView === 'drafts' || mailboxListStatus === 'failed' || !scope) return null;
+  if (files === null) {
+    return (
+      <div className="dm-file-error" role="status">
+        <Paperclip aria-hidden="true" />
+        <span>Could not load files.</span>
+        <button type="button" className="ui-link" onClick={shelf.retry}>Try again</button>
+      </div>
+    );
+  }
+  if (!hasFiles) return null;
+
+  const sender = shelfSender(available, parsed);
+  const title = sender ? `Files from ${sender}` : searching ? 'Files in results' : 'Recent files';
+  const pick = (file: ShelfFile) => setViewing({ scope, id: shelfFileId(file), browsing, type, how: 'chosen' });
+  const more = available.length > limit;
+  const thread = selected ? threadOf(selected) : undefined;
+
+  const browser = view?.browsing && selected ? (
+    <FileBrowserList
+      all={listed} files={shown} type={type} selectedId={view.id} embedded={replacesList}
+      scope={sender ? `from ${sender}` : searching ? `in results for “${query}”` : `in ${label?.name ?? MAILBOX_VIEW_LABELS[mailboxView]}`}
+      limitNote={more ? `Showing the newest ${limit} files. Search to find older ones.` : undefined}
+      subjectOf={file => threadOf(file)?.subject ?? ''} thumbnailOf={thumbnailOf}
+      onPick={pick} onClose={() => close(true)}
+      onType={next => {
+        const candidates = next ? listed.filter(file => shelfFileType(file) === next) : listed;
+        const keep = candidates.some(file => shelfFileId(file) === view.id);
+        const id = keep ? view.id : candidates[0] && shelfFileId(candidates[0]);
+        if (id) setViewing({ ...view, type: next, id, how: keep ? view.how : 'shown' });
+      }}
+    />
+  ) : null;
+
   return (
     <>
-      {slot ? createPortal(control, slot) : <div className="dm-files-fallback">{control}</div>}
-      {show && files && <FileStrip files={files} onPick={setSelected} />}
-      {selected && thread && (
-        <FilePreview file={selected} subject={thread.subject} onClose={() => setSelected(null)} onSource={() => {
-          setSelected(null);
-          requestMessageJump({ accountId: thread.accountId, threadId: thread.id, messageId: selected.messageId });
-          void openThread(thread);
-        }} />
+      {browser && !replacesList ? browser : (
+        <FileStrip files={available} title={title} rows={searching ? STRIP_SEARCH_ROWS : STRIP_ROWS}
+          expanded={expanded} hideSender={Boolean(sender)} selectedId={view?.id} thumbnailOf={thumbnailOf}
+          onPick={pick} onSeeAll={browse}
+          onToggle={() => updateSettings(next => { next.general.showRecentFiles = !expanded; })} />
+      )}
+      {view && selected && thread && slot && createPortal(
+        <div className="dm-file-overlay">
+          {replacesList && browser}
+          <FilePreview file={selected} subject={thread.subject} browsing={browsing}
+            position={{ index, total: shown.length, more: more && !type }} onStep={step}
+            autoLoad={view.how !== 'shown'} autoLoadDelay={view.how === 'stepped' ? 200 : 0}
+            onLoaded={() => setLoadedPreviews(count => count + 1)}
+            onClose={() => close(true)}
+            onSource={() => {
+              close();
+              // The reader is hidden behind the preview until this render ends.
+              setShellState({ readingOverlay: false });
+              window.requestAnimationFrame(() => {
+                requestMessageJump({ accountId: thread.accountId, threadId: thread.id, messageId: selected.messageId });
+              });
+              void openThread(thread);
+            }} />
+        </div>,
+        slot,
       )}
     </>
   );

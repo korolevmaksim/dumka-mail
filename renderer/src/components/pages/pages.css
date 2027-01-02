@@ -1,0 +1,59 @@
+/* People and Activity pages. */
+@layer components {
+  .pp { display: flex; flex: 1; min-width: 0; min-height: 0; background: var(--panel-bg); font-size: var(--ui); }
+  .pp-list { display: flex; flex-direction: column; flex: none; width: clamp(250px, 30%, 320px); min-height: 0; border-right: 1px solid var(--border); }
+  .pp-head { display: flex; align-items: center; gap: 4px; flex: none; min-height: 46px; padding: 0 10px 0 16px; }
+  .pp-head .ui-meta { margin-left: 4px; font-variant-numeric: tabular-nums; }
+  .pp-busy svg, .act-busy svg { animation: actSpin 1s linear infinite; }
+  .pp-groups { display: flex; flex-wrap: wrap; gap: 5px; flex: none; max-height: 96px; overflow-y: auto; padding: 0 12px 8px; }
+  .pp-groups .ui-chip, .pp-group-action .ui-btn { max-width: 100%; }
+  .pp-group-action { padding: 0 12px 8px; }
+  .pp-rows { flex: 1; min-height: 0; overflow-y: auto; padding: 0 6px 12px; }
+  .pp-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 12px; border-radius: var(--row-radius); text-align: left; line-height: 1.35; }
+  .pp-row:hover { background: var(--hover-row); }
+  .pp-row[aria-current] { background: var(--selected-row); }
+  .pp-row b, .mg-name b, .act-text b { display: block; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pp-row small, .mg-name small, .act-text small { display: block; font-size: var(--meta); color: var(--text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pp-more { display: flex; margin: 8px auto 0; }
+  .pp-connect { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; flex: none; padding: 12px 16px 14px; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+  .pp-detail { display: flex; flex: 1; flex-direction: column; min-width: 0; overflow-y: auto; }
+  .pp-detail > .cc { width: 100%; }
+
+  .mg-intro { margin-bottom: 12px; }
+  .mg-new { display: flex; gap: 8px; margin-bottom: 14px; }
+  .mg-empty { padding: 12px 0; text-align: center; }
+  .mg-row { gap: 4px; padding: 8px 8px 8px 14px; min-height: 52px; }
+  .mg-name { flex: 1; min-width: 0; text-align: left; }
+  button.mg-name:hover b { text-decoration: underline; text-underline-offset: 2px; }
+
+  .act-sync { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; padding: 14px 16px; }
+  .act-sync > svg { width: 18px; height: 18px; flex: none; stroke-width: 1.8; color: var(--success-solid); }
+  .act-sync[data-tone="busy"] > svg { color: var(--accent-solid); }
+  .act-sync[data-tone="warning"] > svg { color: var(--warning-solid); }
+  .act-sync-text { flex: 1; min-width: 200px; }
+  .act-sync-text b { font-weight: 600; }
+  .act-sync-text p { font-size: var(--meta); color: var(--text-secondary); overflow-wrap: anywhere; }
+  .act-sync-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .act-progress { position: relative; height: 4px; max-width: 360px; margin-top: 8px; overflow: hidden; border-radius: 2px; background: var(--strong-border); }
+  .act-progress i { position: absolute; inset: 0 auto 0 0; width: 35%; border-radius: 2px; background: var(--accent-solid); animation: actSlide 1.6s ease-in-out infinite; }
+
+  .act-section { margin-top: 26px; }
+  .act-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 8px; }
+  .act-heading > h2 { flex: 1; }
+  .act-none { padding: 14px 16px; color: var(--text-secondary); }
+  .act-icon { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--control-bg); color: var(--text-secondary); }
+  .act-icon svg, .act-chevron { width: 15px; height: 15px; flex: none; stroke-width: 1.8; }
+  .act-chevron { color: var(--text-tertiary); }
+  .act-main, .act-text { display: block; flex: 1; min-width: 0; text-align: left; line-height: 1.4; }
+  .act-main > .act-text { width: 100%; }
+  button.act-text:hover b { text-decoration: underline; text-underline-offset: 2px; }
+  .act-text small[data-wrap] { white-space: normal; }
+  .act-failure { margin-top: 2px; font-size: var(--meta); color: var(--danger-solid); overflow-wrap: anywhere; }
+  .act-when { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .act-link { width: 100%; text-align: left; }
+  .act-link:hover { background: var(--hover-row); }
+  .act-more { margin-top: 8px; }
+}
+@keyframes actSpin { to { transform: rotate(360deg); } }
+@keyframes actSlide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+@media (prefers-reduced-motion: reduce) { .act-progress i { width: 100%; opacity: .5; animation: none; } }

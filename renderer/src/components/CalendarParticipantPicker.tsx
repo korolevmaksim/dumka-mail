@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { EmailAddressSuggestion, Recipient } from '../../../shared/types';
 import { RecipientField } from './compose/RecipientField';
-import '../calendar/calendarHarbor.css';
+import '../calendar/calendarUi';
 
 interface CalendarParticipantPickerProps {
   accountId: string;
@@ -28,19 +28,23 @@ export function CalendarParticipantPicker({ accountId, recipients, onChange }: C
   }, [accountId]);
 
   return (
-    <div className="dm-calendar-participant-picker">
+    <div
+      className="dm-calendar-participant-picker"
+      onClick={event => {
+        const target = event.target as HTMLElement;
+        if (target.closest('button, input, [role="listbox"]')) return;
+        event.currentTarget.querySelector<HTMLInputElement>('input[role="combobox"]')?.focus();
+      }}
+    >
       <RecipientField
         variant="form"
-        label="Participants"
+        label="Guests"
         recipients={recipients}
         suggestions={suggestions}
         excludedEmails={accountId ? [accountId] : []}
-        placeholder="Search contacts or enter an email"
+        placeholder="Add people"
         onChange={onChange}
       />
-      <p className="mt-1 px-0.5 text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)]">
-        Search contacts, groups, and people from your mail history.
-      </p>
     </div>
   );
 }

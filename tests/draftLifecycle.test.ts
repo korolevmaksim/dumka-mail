@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   draftSaveStatusLabel,
   findReusableThreadDraft,
+  isEmptyNewDraft,
   shouldPersistDraftWrite,
   undoSendScheduledAt,
   undoSendWorkerScheduledAt,
@@ -90,5 +91,41 @@ describe('draftSaveStatusLabel', () => {
     expect(draftSaveStatusLabel('saving')).toBe('Saving…');
     expect(draftSaveStatusLabel('saved')).toBe('Saved');
     expect(draftSaveStatusLabel('error')).toBe('Save failed');
+  });
+});
+
+describe('an empty new draft', () => {
+  const blank = (patch: Partial<Draft> = {}): Draft => ({
+    ...draft(), threadId: null, to: [], cc: [], bcc: [], subject: '', bodyPlain: '', bodyHtml: null, attachments: [], sendAt: null, rfcMessageId: null, ...patch,
+  });
+
+  it('holds nothing but the signature it started with', () => {
+    expect(isEmptyNewDraft(blank(), [''])).toBe(true);
+    expect(isEmptyNewDraft(blank({ bodyPlain: ' \n\u00a0' }), [''])).toBe(true);
+    expect(isEmptyNewDraft(blank({ bodyPlain: '\nAlex  Morgan\nNorthwind\n' }), ['Alex Morgan\n\nNorthwind'])).toBe(true);
+  });
+
+  it('is kept as soon as anything was added', () => {
+    const person = [{ name: '', email: 'a@example.test' }];
+    const file = { id: 'f', filename: 'a.pdf', mimeType: 'application/pdf', sizeBytes: 1 };
+    const touched: Array<Partial<Draft>> = [
+      { to: person }, { cc: person }, { bcc: person }, { subject: 'Hi' }, { bodyPlain: 'Hi\nAlex' }, { attachments: [file] },
+      { threadId: 't1' }, { sendAt: '2027-01-01T10:00:00Z' }, { rfcMessageId: '<a@b>' }, { bodyHtml: '<p><img src="cid:x"></p>' },
+    ];
+    for (const patch of touched) expect(isEmptyNewDraft(blank(patch), ['Alex'])).toBe(false);
+  });
+
+  it('keeps images and other content added next to a signature', () => {
+    const logo = '<img src="https://x.test/logo?a=1&amp;b=2" alt="">';
+    const signature = `<div class="gmail_signature"><a href="https://x.test">Alex</a>${logo}</div>`;
+    const empty = (bodyHtml: string) => isEmptyNewDraft(blank({ bodyPlain: 'Alex', bodyHtml }), ['Alex'], `<p><br></p>${signature}`);
+    expect(empty(`<p><br></p>${signature}`)).toBe(true);
+    expect(empty(`<div><br></div><p><br></p>${signature.replace('&amp;', '&')}`)).toBe(true);
+    expect(empty('<p>Alex</p>')).toBe(true);
+    expect(empty(`<p><img src="https://x.test/chart.png" alt=""></p>${signature}`)).toBe(false);
+    expect(empty(`<p>${logo}</p>${signature}`)).toBe(false);
+    expect(empty(`<p><img src="https://x.test/chart.png" alt=""></p>${signature.replace(logo, '')}`)).toBe(false);
+    expect(empty(`<table><tr><td></td></tr></table>${signature}`)).toBe(false);
+    expect(empty(`<p>Hello</p>${signature}`)).toBe(false);
   });
 });

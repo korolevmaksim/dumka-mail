@@ -6,11 +6,16 @@ import { Account, MailThread, MailMessage, MailLabelDefinition, MailSyncCompleti
 import { AI_UNREACHABLE_MESSAGE, formatAIUserError } from '../../../shared/aiErrors';
 import { MAIL_ACCESS_CHANGED_MESSAGE, isMailAccessError } from '../../../shared/aiAccess';
 import {
-  askScopeKey, buildAskThreadContext, messagesOfThread, noteAnswer, onMailboxQuestion, resolveAskAccess, switchTranscript,
-  type AskTranscript,
+  anyAccountBlocksAI, askableThread, askScopeKey, askThreadKey, askToolPolicy, buildAskThreadContext, conversationOnScreen,
+  extendedChatScope, messagesOfThread, noteAnswer, onMailboxQuestion, openSuggestedReply,
+  resolveAskAccess, resolveAskScope, savedChatFitsScope, savedChatSourcesAllowed, switchTranscript,
+  type AskAccess, type AskScopeChoice, type AskScopeKind, type AskTranscript, type ReplyDrafts,
 } from '../lib/askDumka';
+import { useShellState } from '../lib/shellState';
 import type { MailboxSearchSource } from '../../../shared/types';
 import { mailActionFailureMessage } from '../../../shared/mailActionErrors';
+import type { WorkspaceView } from '../../../shared/types';
+import type { ThreadHeaderMessagesStatus } from '../lib/threadHeader';
 
 interface AIQuestion {
   /** What the person sees as their turn. */
@@ -21,6 +26,34 @@ interface AIQuestion {
   aboutThread: boolean;
   /** The answer is a reply to review, so the panel offers to edit it. */
   isReply?: boolean;
+}
+
+export interface AskRequest {
+  scope?: AskScopeKind;
+  text?: string;
+}
+
+/** What the store adds for the scope switch of Ask Dumka. */
+export interface AskScopeState {
+  askScope: AskScopeKind;
+  /** The open conversation the switch offers; null when none is on screen. */
+  askScopeThread: MailThread | null;
+  /** The conversation questions are about; null in the mailbox scope. */
+  askThread: MailThread | null;
+  askAccess: AskAccess;
+  /** `thread` names a conversation that is being opened right now. */
+  setAskScope: (scope: AskScopeKind, thread?: MailThread | null) => void;
+  /** Opens Ask Dumka in a scope and asks `text` once that scope is ready. */
+  requestAsk: (request: AskRequest) => void;
+  /** Grows with every request, so the panel can take the focus. */
+  askRequestCount: number;
+  /** Text of a request that could not be asked; the panel puts it in its field. */
+  askUnsentText: string | null;
+  clearAskUnsentText: () => void;
+  /** Stops the answer on its way and returns the question. */
+  stopAIRequest: () => string | null;
+  /** Saved chats that may be reopened in this scope. */
+  askHistory: AIConversation[];
 }
 
 /** The last failed model request, shown as `Couldn't reach the model. Retry`. */
@@ -56,9 +89,11 @@ interface UseAIStateProps {
   labelDefinitions: MailLabelDefinition[];
   lastSuccessfulSync: MailSyncCompletion | null;
   openThread: (thread: MailThread | null) => Promise<void>;
-  startReplyWithBody: (message: MailMessage, bodyPlain: string, replyAll?: boolean) => any;
+  replyDrafts: ReplyDrafts;
   executeMailAction: (kind: any, threadId?: string | null, draftId?: string | null, customAction?: any, payloadJson?: string | null) => Promise<MailActionExecutionResult>;
   setSpeedProof: React.Dispatch<React.SetStateAction<SpeedProof>>;
+  workspaceView?: WorkspaceView;
+  openedThreadMessagesStatus?: ThreadHeaderMessagesStatus;
 }
 
 function mergeDailyBriefings(accountId: string, briefings: DailyBriefing[], settings: AppSettings['ai']['dailyBriefing']): DailyBriefing {
@@ -104,9 +139,11 @@ export function useAIState({
   labelDefinitions,
   lastSuccessfulSync,
   openThread,
-  startReplyWithBody,
+  replyDrafts,
   executeMailAction,
   setSpeedProof,
+  workspaceView = 'mail',
+  openedThreadMessagesStatus,
 }: UseAIStateProps) {
   const [aiPanelOpen, setAiPanelOpen] = useState<boolean>(false);
   const [aiProvider, setAiProviderState] = useState<AIProviderPreference>('automatic');
@@ -274,7 +311,7 @@ export function useAIState({
 
   const reportAIRequestFailure = (error: unknown, failedUserMessageId: string, retry: AIQuestion) => {
     // Raw (redacted) detail for the developer console only; the main process
-    // writes the full failure to the system log (Settings → Logging).
+    // writes the full failure to the system log (Settings → Privacy & data → Diagnostics).
     console.error('AI request failed:', formatAIUserError(error));
     const messageId = crypto.randomUUID();
     setActiveAIMessages(prev => [...prev, { id: messageId, role: 'system', text: `${isMailAccessError(error) ? MAIL_ACCESS_CHANGED_MESSAGE : AI_UNREACHABLE_MESSAGE}.` }]);
@@ -338,8 +375,23 @@ export function useAIState({
   // An answer is shown only next to what it was made from. Another
   // conversation, account or permission gets its own transcript; coming back
   // (after opening a source, say) brings the earlier one back.
-  const askAccess = resolveAskAccess({ settings, accounts, activeAccount, openedThread });
-  const askScope = askScopeKey(operatorScopeId, openedThread, askAccess);
+  const mailOnScreen = useShellState(state => conversationOnScreen(workspaceView, state));
+  const askScopeThread = askableThread(openedThread, mailOnScreen);
+  const [scopeChoice, setScopeChoice] = useState<AskScopeChoice | null>(null);
+  const scopeKind = resolveAskScope(askScopeThread, scopeChoice);
+  const askThread = scopeKind === 'thread' ? askScopeThread : null;
+  const askAccess = resolveAskAccess({ settings, accounts, activeAccount, openedThread: askThread });
+  const askScope = askScopeKey(operatorScopeId, askThread, askAccess);
+  const setAskScope = (scope: AskScopeKind, thread: MailThread | null = askScopeThread) => {
+    if (thread) setScopeChoice({ threadKey: askThreadKey(thread), scope });
+  };
+  // Leaving the conversation ends the choice made for it; a look at Calendar does not.
+  const openedKey = openedThread ? askThreadKey(openedThread) : null;
+  useEffect(() => {
+    setScopeChoice(choice => (choice && choice.threadKey !== openedKey ? null : choice));
+  }, [openedKey]);
+  /** The question on its way, handed back when the person stops it. */
+  const askedRef = useRef<{ question: AIQuestion; before: AskTranscript } | null>(null);
   const askScopeRef = useRef(askScope);
   const keptTranscriptsRef = useRef(new Map<string, AskTranscript>());
   const transcriptRef = useRef<AskTranscript>({ conversation: null, messages: [] });
@@ -349,11 +401,22 @@ export function useAIState({
     const next = switchTranscript(keptTranscriptsRef.current, { key: askScopeRef.current, transcript: transcriptRef.current }, askScope);
     askScopeRef.current = askScope;
     abandonChatRequest();
+    askedRef.current = null;
     setActiveAIConversation(next.conversation);
     setActiveAIMessages(next.messages);
     // Everything else here is a ref or a state setter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [askScope]);
+
+  const stopAIRequest = (): string | null => {
+    const asked = askedRef.current;
+    if (!aiChatInFlightRef.current || !asked) return null;
+    askedRef.current = null;
+    abandonChatRequest();
+    setActiveAIConversation(asked.before.conversation);
+    setActiveAIMessages(asked.before.messages);
+    return asked.question.label;
+  };
 
   const startNewAIConversation = () => {
     abandonChatRequest();
@@ -361,7 +424,12 @@ export function useAIState({
     setActiveAIMessages([]);
   };
 
+  const anyBlocked = anyAccountBlocksAI(settings, accounts);
+  const fitsScope = (conv: AIConversation) => savedChatFitsScope(conv, askThread, askAccess, anyBlocked);
+  const askHistory = aiConversations.filter(fitsScope);
+
   const selectAIConversation = async (conv: AIConversation) => {
+    if (!fitsScope(conv)) return;
     const scopeId = operatorScopeId;
     const scopeGeneration = operatorScopeGenerationRef.current;
     const requestGeneration = ++aiChatRequestGenerationRef.current;
@@ -373,6 +441,10 @@ export function useAIState({
     if (scopeId !== currentOperatorScopeRef.current
       || scopeGeneration !== operatorScopeGenerationRef.current
       || requestGeneration !== aiChatRequestGenerationRef.current) return;
+    if (!savedChatSourcesAllowed(msgs, askAccess)) {
+      emitToast({ type: 'info', message: 'This chat used mail from an account AI may not read here.' });
+      return;
+    }
     setActiveAIConversation(conv);
     setActiveAIMessages(msgs);
   };
@@ -384,7 +456,9 @@ export function useAIState({
       setAiPanelOpen(true);
       return;
     }
-    const thread = aboutThread ? openedThread : null;
+    // A question about a conversation is only ever asked in that conversation's scope.
+    if (aboutThread && !askThread) return;
+    const thread = aboutThread ? askThread : null;
     const threadMessages = messagesOfThread(thread, openedThreadMessages);
     if (thread && threadMessages.length === 0) {
       emitToast({ type: 'info', message: 'This conversation is still loading. Ask again in a moment.' });
@@ -405,26 +479,36 @@ export function useAIState({
 
     const start = performance.now();
     aiChatInFlightRef.current = true;
+    askedRef.current = {
+      question: { label, instruction, aboutThread, isReply },
+      before: { conversation: activeAIConversation, messages: activeAIMessages },
+    };
     setAiPanelLoading(true);
     setAiRequestFailure(null);
 
     const userMsg: AIChatMessage = { id: crypto.randomUUID(), role: 'user', text: label };
     const targetThreadId = thread?.id || null;
     const targetAccountId = thread?.accountId
-      ?? (activeAccount.id === 'unified' ? accounts[0]?.email : activeAccount.email);
+      ?? (activeAccount.id === 'unified' ? askAccess.accountIds[0] ?? accounts[0]?.email : activeAccount.email);
+    // A reopened chat of unknown origin is dropped once any account is blocked.
     const canReuseConversation = (activeAIConversation?.threadId || null) === targetThreadId
-      && activeAIConversation?.accountId === targetAccountId;
+      && activeAIConversation?.accountId === targetAccountId
+      && !(anyBlocked && !activeAIConversation.scopeAccountIds?.length);
     const pending = [...(canReuseConversation ? activeAIMessages : []), userMsg];
     setActiveAIMessages(pending);
 
-    let conv = canReuseConversation ? activeAIConversation : null;
-    if (!conv) {
+    let conv = canReuseConversation && activeAIConversation
+      ? { ...activeAIConversation, scopeAccountIds: extendedChatScope(activeAIConversation, askAccess.accountIds) }
+      : null;
+    if (conv) setActiveAIConversation(conv);
+    else {
       conv = {
         id: crypto.randomUUID(),
         title: label.substring(0, 30),
         accountId: targetAccountId,
         threadId: targetThreadId,
         threadSubject: thread?.subject || null,
+        scopeAccountIds: [...askAccess.accountIds],
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString()
       };
@@ -478,20 +562,12 @@ export function useAIState({
       } else {
         response = await withAIRequestTimeout(window.electronAPI.completeAI({
           ...request,
-          toolPolicy: {
-            enabled: settings.ai.externalToolsEnabled,
-            allowMailboxSearch: true,
-            allowCalendarSearch: true,
-            // The floating assistant is a plain chat; the review queue is no longer shown there.
-            allowActionProposals: false,
-            // Exactly the accounts shown in the panel; the main process refuses any other.
-            mailboxAccountIds: askAccess.accountIds,
-            calendarAccountIds: askAccess.accountIds,
-          },
+          toolPolicy: askToolPolicy(thread ? 'thread' : 'mailbox', askAccess, settings.ai.externalToolsEnabled),
         }, aiProvider, chatModel));
       }
       if (!requestIsCurrent()) return;
 
+      askedRef.current = null;
       const assistantMsg: AIChatMessage = { id: assistantId, role: 'assistant', text: response.text, sources: response.sources };
       noteAnswer(assistantMsg, { lastMessageId: threadMessages.at(-1)?.id ?? null, isReply });
       const finalMsgs = [...pending, assistantMsg];
@@ -511,29 +587,71 @@ export function useAIState({
       reportAIRequestFailure(e, userMsg.id, { label, instruction, aboutThread, isReply });
     } finally {
       if (requestIsCurrent()) {
+        askedRef.current = null;
         aiChatInFlightRef.current = false;
         setAiPanelLoading(false);
       }
     }
   };
 
-  const sendAIMessage = (text: string) => askModel({ label: text, instruction: text, aboutThread: Boolean(openedThread) });
+  const sendAIMessage = (text: string) => askModel({ label: text, instruction: text, aboutThread: Boolean(askThread) });
 
-  // "Ask your mail" from the search field: leave the open conversation first.
-  const [mailboxQuestion, setMailboxQuestion] = useState<string | null>(null);
-  useEffect(() => onMailboxQuestion(setMailboxQuestion), []);
+  // Questions from outside the panel. They wait in state, so a conversation
+  // opened in the same event is known and the chosen scope's transcript is in
+  // place before anything is asked.
+  const [pendingAsk, setPendingAsk] = useState<{
+    scope?: AskScopeKind; question: AIQuestion | null; forKey?: string | null;
+    /** A prepared instruction: it keeps its own `aboutThread`. */
+    prepared?: boolean;
+  } | null>(null);
+  const [askRequestCount, setAskRequestCount] = useState(0);
+  const [askUnsentText, setAskUnsentText] = useState<string | null>(null);
+  const clearAskUnsentText = useCallback(() => setAskUnsentText(null), []);
+  const requestAsk = useCallback(({ scope, text }: AskRequest) => {
+    const question = text?.trim();
+    setAiPanelOpen(true);
+    setAskRequestCount(count => count + 1);
+    setPendingAsk({ scope, question: question ? { label: question, instruction: question, aboutThread: false } : null });
+  }, []);
+  useEffect(() => onMailboxQuestion(text => requestAsk({ scope: 'mailbox', text })), [requestAsk]);
+  const scopeThreadKey = askScopeThread ? askThreadKey(askScopeThread) : null;
   useEffect(() => {
-    if (!mailboxQuestion) return;
-    if (openedThread) {
-      void openThread(null);
+    if (!pendingAsk) return;
+    const wanted: AskScopeKind = askScopeThread ? pendingAsk.scope ?? scopeKind : 'mailbox';
+    // The person moved on before the question could be asked.
+    if (pendingAsk.forKey !== undefined && (pendingAsk.forKey !== scopeThreadKey || !aiPanelOpen)) {
+      setPendingAsk(null);
       return;
     }
-    setMailboxQuestion(null);
-    setAiPanelOpen(true);
-    void sendAIMessage(mailboxQuestion);
-    // Only a new question, or the conversation closing for it, moves this on.
+    if (wanted !== scopeKind) {
+      setAskScope(wanted);
+      setPendingAsk({ ...pendingAsk, scope: wanted, forKey: scopeThreadKey });
+      return;
+    }
+    const { question } = pendingAsk;
+    if (!question) { setPendingAsk(null); return; }
+    if (askAccess.status === 'ready') {
+      // Asked about a conversation that is not on screen: the person decides whether all mail is meant.
+      if (pendingAsk.scope === 'thread' && !askScopeThread) {
+        setPendingAsk(null);
+        setAskUnsentText(question.label);
+        return;
+      }
+      const loading = askThread && messagesOfThread(askThread, openedThreadMessages).length === 0;
+      if (loading && openedThreadMessagesStatus !== 'ready') {
+        if (pendingAsk.forKey === undefined) setPendingAsk({ ...pendingAsk, scope: wanted, forKey: scopeThreadKey });
+        return;
+      }
+      if (aiChatInFlightRef.current || loading) {
+        setPendingAsk(null);
+        setAskUnsentText(question.label);
+        return;
+      }
+    }
+    setPendingAsk(null);
+    void askModel({ ...question, aboutThread: pendingAsk.prepared ? question.aboutThread : wanted === 'thread' });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mailboxQuestion, openedThread]);
+  }, [pendingAsk, scopeKind, scopeThreadKey, aiPanelOpen, openedThreadMessages, openedThreadMessagesStatus]);
 
   const agentPlanActionPreview = useCallback((item: AgentPlanItem): AgentPlanActionPreview => {
     const isSelected = selectedAgentPlanItemIds.has(item.id);
@@ -674,6 +792,10 @@ export function useAIState({
     ...extra,
   });
 
+  // Read after the awaits of an approval, so a reply started meanwhile counts.
+  const replyDraftsRef = useRef(replyDrafts);
+  replyDraftsRef.current = replyDrafts;
+
   const latestMessageForAgentItem = async (item: AgentPlanItem): Promise<MailMessage | null> => {
     const messages = await window.electronAPI.listMessagesForThread(item.accountId, item.threadId);
     return (item.payload?.sourceMessageId
@@ -753,7 +875,11 @@ export function useAIState({
           return;
         }
         await openThread(thread);
-        const draft = startReplyWithBody(sourceMessage, item.payload?.bodyPlain || '');
+        const { draft, kept } = openSuggestedReply(replyDraftsRef.current, sourceMessage, item.payload?.bodyPlain || '');
+        if (kept) {
+          emitToast({ type: 'info', message: 'You already have a reply here. It was opened unchanged.' });
+          return;
+        }
         if (draft) {
           accepted = (await executeMailAction(
             'applyAIDraftPreview',
@@ -835,12 +961,23 @@ export function useAIState({
       emitToast({ type: 'warning', message: 'Connect an account before using AI actions.' });
       return;
     }
-    if (requiresThread && !openedThread) {
-      emitToast({ type: 'warning', message: 'Open a thread before running this AI shortcut.' });
+    if (requiresThread && !askScopeThread) {
+      emitToast({ type: 'warning', message: 'Open a conversation before running this AI shortcut.' });
       return;
     }
     const notes = settings.ai.personalizationNotes ? `\nPersonalization notes: ${settings.ai.personalizationNotes}` : '';
-    await askModel({ label, instruction: `${instruction}${notes}`, aboutThread: requiresThread, isReply });
+    const question: AIQuestion = { label, instruction: `${instruction}${notes}`, aboutThread: requiresThread, isReply };
+    if (requiresThread && !askThread) {
+      setAskScope('thread');
+      setPendingAsk({ scope: 'thread', question, prepared: true, forKey: scopeThreadKey });
+      return;
+    }
+    if (!requiresThread && askThread) {
+      setAskScope('mailbox');
+      setPendingAsk({ scope: 'mailbox', question, prepared: true, forKey: scopeThreadKey });
+      return;
+    }
+    await askModel(question);
   };
 
   const runAIAction = async (action: AIAction) => {
@@ -854,7 +991,7 @@ export function useAIState({
 
     const tone = `Use a ${settings.ai.replyTone} tone.`;
     const prompts: Record<Exclude<AIAction, 'queue'>, { label: string; instruction: string }> = {
-      summarize: { label: 'Summarize this thread', instruction: 'Summarize this email thread in 3-5 crisp bullet points, then a single "Next step:" line.' },
+      summarize: { label: 'Summarize this conversation', instruction: 'Summarize this email thread in 3-5 crisp bullet points, then a single "Next step:" line.' },
       draftReply: { label: 'Draft a reply', instruction: `Write a complete reply to the latest message in this thread. ${tone} Return only the email body, no preamble or subject.` },
       rewrite: { label: 'Rewrite for clarity', instruction: `Rewrite the latest message to be clearer, well-structured, and polished. ${tone} Return only the rewritten text.` },
       translate: { label: 'Translate to English', instruction: 'Translate the latest message of this thread into clear English. If it is already English, return clear formal English. Return only the translation.' },
@@ -956,7 +1093,7 @@ export function useAIState({
       if (!requestIsCurrent()) return false;
       console.error('Daily briefing failed:', error);
       if (!behavior.preserveOnError) setDailyBriefing(null);
-      if (!behavior.silent) emitToast({ type: 'error', message: "Couldn't build the daily briefing. Details are in Settings → Logging." });
+      if (!behavior.silent) emitToast({ type: 'error', message: "Couldn't build the daily briefing. Details are in Settings → Privacy & data → Diagnostics." });
       return false;
     } finally {
       if (requestIsCurrent()) setDailyBriefingLoading(false);
@@ -1036,6 +1173,17 @@ export function useAIState({
   }, [pendingAIRetry]);
 
   return {
+    askScope: scopeKind,
+    askScopeThread,
+    askThread,
+    askAccess,
+    setAskScope,
+    requestAsk,
+    askRequestCount,
+    askUnsentText,
+    clearAskUnsentText,
+    stopAIRequest,
+    askHistory,
     aiPanelOpen,
     setAiPanelOpen,
     aiRequestFailure,

@@ -1,20 +1,11 @@
-import React from 'react';
+// Settings controls on top of the shared ones in `components/ui`.
+import { useEffect, useState, type InputHTMLAttributes, type ReactNode, type Ref, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { AlertCircle, Check, Trash2 } from 'lucide-react';
+import { IconButton, Tag, cx } from '../ui';
+import { clampNumber, normalizeClock } from './settingsValues';
 
-// Harbor type scale, all responsive to --font-scale: 13px regular UI,
-// 12px metadata. Page titles live in SettingsPageParts. Colors and radii use
-// the theme variables so the Harbor palette in index.css applies everywhere.
-
-// Premium iOS-style switch (replaces raw <input type=checkbox>).
-// Harbor: 34x20 track, 16px thumb, --accent-fill when on.
-export function Toggle({
-  checked,
-  onChange,
-  disabled = false,
-  id,
-  ariaLabel,
-  ariaLabelledBy,
-  ariaDescribedBy,
-}: {
+/** The shared switch, with the labelling attributes a settings row needs. */
+export function Toggle({ checked, onChange, disabled = false, id, ariaLabel, ariaLabelledBy, ariaDescribedBy }: {
   checked: boolean;
   onChange: (v: boolean) => void;
   disabled?: boolean;
@@ -28,100 +19,180 @@ export function Toggle({
       type="button"
       role="switch"
       id={id}
+      className="ui-switch"
       aria-checked={checked}
       aria-label={ariaLabel}
       aria-labelledby={ariaLabelledBy}
       aria-describedby={ariaDescribedBy}
       disabled={disabled}
       onClick={() => !disabled && onChange(!checked)}
-      // The track is 34×20; the invisible `before` extends the hit area to at least 40×28.
-      className={`relative inline-flex h-[20px] w-[34px] shrink-0 items-center rounded-full transition-colors duration-150 cursor-pointer before:absolute before:-inset-x-[3px] before:-inset-y-[4px] before:content-[''] disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)] focus-visible:outline-offset-2 ${
-        checked ? 'bg-[var(--accent-fill)]' : 'bg-[var(--control-border)]'
-      }`}
-    >
-      <span
-        className={`inline-block h-[16px] w-[16px] transform rounded-full bg-white shadow-sm transition-transform duration-150 ${
-          checked ? 'translate-x-[16px]' : 'translate-x-[2px]'
-        }`}
-      />
-    </button>
+    />
   );
 }
 
-// A labelled settings row with a trailing switch, density-aware height.
-export function SettingsToggleRow({
-  title,
-  desc,
-  checked,
-  onChange,
-  disabled = false,
-}: {
-  title: string;
-  desc?: string;
-  checked: boolean;
-  onChange: (v: boolean) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <div className="flex items-center justify-between gap-4 min-h-[var(--settings-row-min-h)] py-[var(--settings-row-py)]">
-      <div className="flex flex-col gap-0.5 min-w-0">
-        <span className="text-[calc(13px*var(--font-scale))] font-medium text-[var(--text-primary)]">{title}</span>
-        {desc && <span className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)] font-normal">{desc}</span>}
-      </div>
-      <Toggle checked={checked} onChange={onChange} disabled={disabled} />
-    </div>
-  );
-}
-
-// Accent-icon pane header (icon + title + subtitle).
-export function SettingsPaneHeader({
-  icon: Icon,
-  title,
-  subtitle,
-}: {
-  icon: React.ComponentType<{ className?: string }>;
-  title: string;
-  subtitle?: string;
-}) {
-  return (
-    <div className="flex items-start gap-2.5 mb-1">
-      <span className="flex items-center justify-center w-[30px] h-[30px] rounded-[var(--control-radius)] bg-[var(--accent-surface)] shrink-0 mt-0.5">
-        <Icon className="w-[16px] h-[16px] text-[var(--accent-solid)]" />
-      </span>
-      <div className="flex flex-col">
-        <h2 className="text-[calc(17px*var(--font-scale))] font-semibold text-[var(--text-primary)] leading-tight">{title}</h2>
-        {subtitle && <p className="text-[calc(12px*var(--font-scale))] text-[var(--text-secondary)] mt-0.5">{subtitle}</p>}
-      </div>
-    </div>
-  );
-}
-
-/** Marks whether an account setting follows the app default or is set for this account. */
+/** Marks an account setting that differs from the app default. */
 export function SettingSourceBadge({ source }: { source: 'app' | 'account' }) {
-  const customised = source === 'account';
   return (
-    <span
-      data-setting-source={source}
-      className={`inline-flex shrink-0 items-center rounded-[5px] border px-1.5 py-0.5 text-[calc(12px*var(--font-scale))] font-medium leading-none ${
-        customised
-          ? 'border-[var(--accent-solid)] bg-[var(--accent-surface)] text-[var(--accent-solid)]'
-          : 'border-dashed border-[var(--strong-border)] text-[var(--text-secondary)]'
-      }`}
-    >
-      {customised ? 'Customised' : 'App default'}
+    <span data-setting-source={source} hidden={source !== 'account'}>
+      {source === 'account' && <Tag tone="accent">This account only</Tag>}
     </span>
   );
 }
 
-/** Shared focus ring + sizing for small settings buttons. Harbor: control-radius, 13px. */
-export const SETTINGS_BUTTON_CLASS = 'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-[var(--control-radius)] border border-[var(--border)] bg-[var(--panel-bg)] px-3 h-[var(--settings-control-h)] text-[calc(13px*var(--font-scale))] font-medium text-[var(--text-primary)] cursor-pointer transition-colors hover:border-[var(--strong-border)] hover:bg-[var(--hover-row)] disabled:cursor-default disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)] focus-visible:outline-offset-2';
+export interface SelectOption<T extends string | number> { value: T; label: string }
 
-/** The one filled button of a settings form. Uses --accent-fill with --on-accent text. */
-export const SETTINGS_PRIMARY_BUTTON_CLASS = 'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-[var(--control-radius)] border border-transparent bg-[var(--accent-fill)] px-3.5 h-[var(--settings-control-h)] text-[calc(13px*var(--font-scale))] font-semibold text-[var(--on-accent)] cursor-pointer transition-opacity hover:opacity-90 disabled:cursor-default disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)] focus-visible:outline-offset-2';
+type NativeSelect = Omit<SelectHTMLAttributes<HTMLSelectElement>, 'value' | 'onChange'> & { ref?: Ref<HTMLSelectElement> };
 
-/** Danger-variant outlined button for destructive actions. */
-export const SETTINGS_DANGER_BUTTON_CLASS = 'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-[var(--control-radius)] border border-[color-mix(in_srgb,var(--danger)_40%,var(--border))] bg-[var(--panel-bg)] px-3 h-[var(--settings-control-h)] text-[calc(13px*var(--font-scale))] font-medium text-[var(--danger-solid)] cursor-pointer transition-colors hover:border-[var(--danger)] hover:bg-[color-mix(in_srgb,var(--danger)_8%,transparent)] disabled:cursor-default disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)] focus-visible:outline-offset-2';
+export function Select<T extends string | number>({ value, options, onChange, full = false, className, ...rest }: NativeSelect & {
+  value: T; options: ReadonlyArray<SelectOption<T>>; onChange: (next: T) => void; full?: boolean;
+}) {
+  return (
+    <select
+      {...rest}
+      className={cx('ui-input', full ? 'st-select-full' : 'st-select', className)}
+      value={String(value)}
+      onChange={event => {
+        const option = options.find(candidate => String(candidate.value) === event.target.value);
+        if (option) onChange(option.value);
+      }}
+    >
+      {options.map(option => <option key={String(option.value)} value={String(option.value)}>{option.label}</option>)}
+    </select>
+  );
+}
 
-export const SETTINGS_SELECT_CLASS = 'shrink-0 cursor-pointer rounded-[var(--control-radius)] border border-[var(--control-border)] bg-[var(--panel-bg)] px-2 h-[var(--settings-control-h)] text-[calc(13px*var(--font-scale))] text-[var(--text-primary)] outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)] focus-visible:outline-offset-2 disabled:opacity-50';
+type NativeInput = Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'width'> & { ref?: Ref<HTMLInputElement> };
 
-export const SETTINGS_INPUT_CLASS = 'w-full rounded-[var(--control-radius)] border border-[var(--control-border)] bg-[var(--panel-bg)] px-2.5 h-[var(--settings-control-h)] text-[calc(13px*var(--font-scale))] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-solid)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-solid)] focus-visible:outline-offset-1 disabled:opacity-50';
+export function TextInput({ value, onChange, width, className, type = 'text', ...rest }: NativeInput & {
+  value: string; onChange: (next: string) => void; width?: 'md' | 'sm' | 'grow';
+}) {
+  return (
+    <input
+      {...rest}
+      type={type}
+      value={value}
+      onChange={event => onChange(event.target.value)}
+      className={cx('ui-input', width === 'grow' ? 'st-grow' : width && `st-input-${width}`, className)}
+    />
+  );
+}
+
+export function TextArea({ value, onChange, className, rows = 3, ...rest }: Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange'> & {
+  value: string; onChange: (next: string) => void;
+}) {
+  return <textarea rows={rows} {...rest} value={value} onChange={event => onChange(event.target.value)} className={cx('ui-input', className)} />;
+}
+
+/** A whole number. A value in range applies at once; anything else is brought into range on blur or Enter. */
+export function NumberInput({ value, min, max, step = 1, unit, onChange, ...rest }: Omit<NativeInput, 'min' | 'max' | 'step'> & {
+  value: number; min: number; max: number; step?: number; unit?: string; onChange: (next: number) => void;
+}) {
+  const [draft, setDraft] = useState(String(value));
+  useEffect(() => setDraft(current => (current !== '' && Number(current) === value ? current : String(value))), [value]);
+  const commit = () => {
+    const next = clampNumber(draft, min, max, value);
+    setDraft(String(next));
+    if (next !== value) onChange(next);
+  };
+  return (
+    <>
+      <input
+        {...rest}
+        type="number"
+        className="ui-input st-input-sm"
+        min={min}
+        max={max}
+        step={step}
+        value={draft}
+        onChange={event => {
+          setDraft(event.target.value);
+          const typed = Number(event.target.value);
+          if (event.target.value !== '' && Number.isInteger(typed) && typed >= min && typed <= max) onChange(typed);
+        }}
+        onBlur={commit}
+        onKeyDown={event => { if (event.key === 'Enter') commit(); }}
+      />
+      {unit && <span className="st-unit">{unit}</span>}
+    </>
+  );
+}
+
+/** A 24-hour time, "22:00". Stored once it is a valid time. */
+export function TimeInput({ value, onChange, placeholder = '09:00', ...rest }: NativeInput & {
+  value: string; onChange: (next: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(current => (normalizeClock(current) === normalizeClock(value) ? current : value)), [value]);
+  const invalid = normalizeClock(draft) === null;
+  return (
+    <input
+      {...rest}
+      type="text"
+      inputMode="numeric"
+      maxLength={5}
+      placeholder={placeholder}
+      title={invalid ? 'Use 24-hour time, like 22:00' : rest.title}
+      aria-invalid={invalid || undefined}
+      className="ui-input st-input-time"
+      value={draft}
+      onChange={event => {
+        const next = event.target.value;
+        setDraft(next);
+        const clock = normalizeClock(next);
+        if (clock && /^\d{2}:\d{2}$/.test(next.trim())) onChange(clock);
+      }}
+      onBlur={() => {
+        const clock = normalizeClock(draft);
+        if (clock) {
+          setDraft(clock);
+          if (clock !== value) onChange(clock);
+        } else {
+          setDraft(value);
+        }
+      }}
+      onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+    />
+  );
+}
+
+export function DeleteButton({ label, onClick, disabled }: { label: string; onClick: () => void; disabled?: boolean }) {
+  return <IconButton icon={Trash2} label={label} className="st-danger-icon" onClick={onClick} disabled={disabled} />;
+}
+
+export function LinkButton({ children, onClick, disabled, icon, ...rest }: {
+  children: ReactNode; onClick: () => void; disabled?: boolean; icon?: ReactNode; 'aria-label'?: string; 'aria-expanded'?: boolean;
+}) {
+  return <button type="button" className="ui-link" onClick={onClick} disabled={disabled} {...rest}>{icon}{children}</button>;
+}
+
+export function StatusText({ tone = 'neutral', children, title }: {
+  tone?: 'neutral' | 'success' | 'error' | 'warning'; children: ReactNode; title?: string;
+}) {
+  const Icon = tone === 'success' ? Check : tone === 'neutral' ? null : AlertCircle;
+  return (
+    <span className="st-status" data-tone={tone} title={title} role={tone === 'error' ? 'alert' : 'status'}>
+      {Icon && <Icon aria-hidden="true" />}
+      <span>{children}</span>
+    </span>
+  );
+}
+
+export function ProgressBar({ percent, label, done = false }: { percent: number; label: string; done?: boolean }) {
+  return (
+    <div className="st-progress" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} data-tone={done ? 'success' : undefined}>
+      <span style={{ width: `${percent}%` }} />
+    </div>
+  );
+}
+
+export function Metrics({ label, items }: { label: string; items: Array<{ label: string; value: string; warn?: boolean }> }) {
+  return (
+    <div className="st-metrics" role="group" aria-label={label}>
+      {items.map(item => (
+        <div key={item.label} className="st-metric" data-tone={item.warn ? 'warning' : undefined}>
+          <b>{item.value}</b><span>{item.label}</span>
+        </div>
+      ))}
+    </div>
+  );
+}

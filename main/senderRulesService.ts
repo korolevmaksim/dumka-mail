@@ -113,6 +113,11 @@ export const SenderRulesService = {
     deps = next;
   },
 
+  /** Tells every view that lists an account's handled mail to read it again. */
+  announceChange(accountId: string) {
+    safePublish({ accountId });
+  },
+
   // --- Learning ---------------------------------------------------------------
 
   /** The thread as stored before an archive is applied (it still carries INBOX). */

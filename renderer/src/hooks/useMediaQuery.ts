@@ -18,5 +18,7 @@ export function useMediaQuery(query: string): boolean {
   return value;
 }
 
-/** Below 1100 px the reading area replaces the list while a thread is open (SPEC §2/§3). */
-export const NARROW_MAIL_LAYOUT_QUERY = '(max-width: 1099px)';
+/** Below 1000 px the reading area replaces the list while a thread is open. */
+export const NARROW_MAIL_LAYOUT_QUERY = '(max-width: 999px)';
+/** Below 1180 px the sidebar shows icons only, unless the person expands it. */
+export const COMPACT_SIDEBAR_QUERY = '(max-width: 1179px)';
