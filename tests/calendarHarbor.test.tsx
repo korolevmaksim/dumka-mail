@@ -22,6 +22,7 @@ import { CalendarDateField, CalendarTimeField } from '../renderer/src/calendar/C
 import { CalendarGuestAvailability } from '../renderer/src/components/CalendarGuestAvailability';
 import { CalendarEventForm } from '../renderer/src/components/CalendarEventForm';
 import { CalendarEventEditor } from '../renderer/src/calendar/CalendarEventEditor';
+import { forgetCalendarReads, noteCalendarRead } from '../renderer/src/lib/calendarReads';
 import { CalendarTimeGrid } from '../renderer/src/calendar/CalendarTimeGrid';
 import { CalendarSyncIssuesDialog } from '../renderer/src/calendar/CalendarSyncIssues';
 import { CalendarConnectState } from '../renderer/src/calendar/CalendarNotices';
@@ -301,7 +302,11 @@ describe('calendar sidebar, related mail & inspector surfaces', () => {
         isSaving={false} onCancel={noop} onClose={noop} onSubmit={async () => undefined} />,
     );
     expect(editor(14)).toContain('Overlaps another event');
+    expect(editor(9)).toContain('Ends 10:00');
+    expect(editor(9)).not.toContain('Free ·');
+    noteCalendarRead('alex@folio.example', { startAt: new Date(2027, 0, 1).toISOString(), endAt: new Date(2027, 0, 2).toISOString() });
     expect(editor(9)).toContain('Free · Ends 10:00');
+    forgetCalendarReads();
     expect(editor(9)).toContain('role="switch"');
     expect(renderToStaticMarkup(<CalendarConnectState account="alex@folio.example" onConnect={noop} />)).toContain('Connect calendar');
     expect(renderToStaticMarkup(<CalendarConnectState account="" onConnect={noop} />)).toContain('No account connected');

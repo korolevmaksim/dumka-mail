@@ -187,7 +187,7 @@ export function useDraftsState({
     if (freshDraftIdRef.current !== draft.id) return false;
     const { compose, profile } = settingsRef.current;
     const blank = buildInitialDraftBodyWithSignature('', compose, profile, draft.accountId);
-    return isEmptyNewDraft(draft, [blank.bodyPlain, htmlFragmentToPlainText(blank.bodyHtml || '')]);
+    return isEmptyNewDraft(draft, [blank.bodyPlain, htmlFragmentToPlainText(blank.bodyHtml || '')], blank.bodyHtml);
   };
 
   /** Removes an empty new message without a toast; a write still on its way lands first. */
@@ -359,7 +359,7 @@ export function useDraftsState({
 
     replaceActiveDraft(draft);
     setComposeLayout('floating');
-    if (isEmptyNewDraft(draft, [draft.bodyPlain])) {
+    if (isEmptyNewDraft(draft, [draft.bodyPlain, htmlFragmentToPlainText(draft.bodyHtml || '')], draft.bodyHtml)) {
       // Stored with the first edit, so an untouched one never shows up in Drafts.
       freshDraftIdRef.current = draft.id;
       setDraftSaveStatus('idle');

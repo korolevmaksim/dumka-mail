@@ -38,6 +38,7 @@ import {
   quickDraftLabel,
   sameBusyInterval,
 } from '../lib/calendarEventFormHelpers';
+import { eventCheckSpan, useCalendarRead, type CalendarSpan } from '../lib/calendarReads';
 import { timeZoneCityName } from './calendarDateLabels';
 import { CalendarDateField, CalendarTimeField } from './CalendarDateField';
 import { CalendarMoreOptions, CalendarOverlaps, CalendarRow, CalendarTemplateSaver, CalendarToggle } from './CalendarEditorParts';
@@ -67,6 +68,8 @@ export interface CalendarEventEditorProps {
   onClose: () => void;
   onSubmit: (input: CalendarEventCreateInput | CalendarEventUpdateInput, accountId: string) => Promise<void>;
   onQueryFreeBusy?: (input: CalendarFreeBusyRequest, accountId: string) => Promise<CalendarFreeBusyResult>;
+  /** Reads an account's calendar, so a time outside the loaded range can be checked. */
+  onReadCalendar?: (accountId: string, span: CalendarSpan) => Promise<unknown>;
   /** Told where the timed event being written would land. */
   onPreview?: (preview: CalendarDraftPreview | null) => void;
 }
@@ -97,6 +100,7 @@ export function CalendarEventEditor({
   onClose,
   onSubmit,
   onQueryFreeBusy,
+  onReadCalendar,
   onPreview,
 }: CalendarEventEditorProps) {
   const id = useId();
@@ -359,7 +363,13 @@ export function CalendarEventEditor({
   useEffect(() => () => onPreview?.(null), [onPreview]);
 
   const showCalendar = writableCalendars.length > 0 && (mode === 'create' || !event?.recurringEventId);
-  const free = proposedConflicts.length === 0 && Boolean(endClock);
+  const checkSpan = useMemo(
+    () => (proposedEventTimes && !isAllDay ? eventCheckSpan(proposedEventTimes, proposedRecurrence) : null),
+    [isAllDay, proposedEventTimes, proposedRecurrence],
+  );
+  const calendarRead = useCalendarRead(selectedAccountId, checkSpan, onReadCalendar);
+  // A repeat rule of one's own is never checked for overlaps.
+  const free = calendarRead && recurrence !== 'custom' && proposedConflicts.length === 0 && Boolean(endClock) && !timeProblem;
   const allDayToggle = (
     <CalendarToggle label="All day" checked={isAllDay} beside={!isAllDay} onChange={value => {
       setIsAllDay(value);

@@ -289,6 +289,7 @@ export function CalendarWorkspaceEventForm({
     onCancel={onCancel}
     onClose={onClose}
     onSubmit={onSubmit}
+    onReadCalendar={(targetAccountId, span) => store.syncCalendarAgenda(targetAccountId, span)}
     onQueryFreeBusy={(input, targetAccountId) => store.queryCalendarFreeBusy({
       ...input,
       calendarIds: store.calendarLists

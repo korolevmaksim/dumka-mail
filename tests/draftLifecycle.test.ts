@@ -114,4 +114,18 @@ describe('an empty new draft', () => {
     ];
     for (const patch of touched) expect(isEmptyNewDraft(blank(patch), ['Alex'])).toBe(false);
   });
+
+  it('keeps images and other content added next to a signature', () => {
+    const logo = '<img src="https://x.test/logo?a=1&amp;b=2" alt="">';
+    const signature = `<div class="gmail_signature"><a href="https://x.test">Alex</a>${logo}</div>`;
+    const empty = (bodyHtml: string) => isEmptyNewDraft(blank({ bodyPlain: 'Alex', bodyHtml }), ['Alex'], `<p><br></p>${signature}`);
+    expect(empty(`<p><br></p>${signature}`)).toBe(true);
+    expect(empty(`<div><br></div><p><br></p>${signature.replace('&amp;', '&')}`)).toBe(true);
+    expect(empty('<p>Alex</p>')).toBe(true);
+    expect(empty(`<p><img src="https://x.test/chart.png" alt=""></p>${signature}`)).toBe(false);
+    expect(empty(`<p>${logo}</p>${signature}`)).toBe(false);
+    expect(empty(`<p><img src="https://x.test/chart.png" alt=""></p>${signature.replace(logo, '')}`)).toBe(false);
+    expect(empty(`<table><tr><td></td></tr></table>${signature}`)).toBe(false);
+    expect(empty(`<p>Hello</p>${signature}`)).toBe(false);
+  });
 });
