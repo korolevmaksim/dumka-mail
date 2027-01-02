@@ -1,4 +1,5 @@
 import type { Account, CalendarEvent, CalendarListEntry } from '../../../shared/types';
+import { findCalendarConflicts } from '../../../shared/calendarAvailability';
 import { addCalendarDays, calendarDateKey, calendarEventsForDate, filterCalendarEvents, startOfCalendarDay } from '../../../shared/calendarWorkspace';
 import { formatTimeRange, formatWeekdayDay } from '../../../shared/dateFormat';
 
@@ -77,11 +78,21 @@ export function agendaDayTitle(day: Date, now: Date = new Date()): string {
   return name ? `${name}, ${formatWeekdayDay(day, now)}` : formatWeekdayDay(day, now);
 }
 
-/** The week loaded around a day, so stepping through days does not fetch each one. */
-export function agendaLoadRange(day: Date): { key: string; startAt: string; endAt: string } {
-  const start = startOfCalendarDay(day);
+/**
+ * The week loaded around a day, so stepping through days does not fetch each
+ * one. A proposed time that reaches past the week widens it.
+ */
+export function agendaLoadRange(day: Date, slot: TimeSlot | null = null): { key: string; startAt: string; endAt: string } {
+  let start = startOfCalendarDay(day);
   start.setDate(start.getDate() - start.getDay());
-  return { key: calendarDateKey(start), startAt: start.toISOString(), endAt: addCalendarDays(start, 7).toISOString() };
+  let end = addCalendarDays(start, 7);
+  if (slot && slotOnDay(slot, day)) {
+    const from = startOfCalendarDay(new Date(slot.startAt));
+    const to = addCalendarDays(startOfCalendarDay(new Date(slot.endAt)), 1);
+    if (from < start) start = from;
+    if (to > end) end = to;
+  }
+  return { key: `${calendarDateKey(start)}/${calendarDateKey(end)}`, startAt: start.toISOString(), endAt: end.toISOString() };
 }
 
 // --- One day's timeline ------------------------------------------------------------
@@ -150,17 +161,32 @@ export type TimelineItem<P> = { kind: 'event'; event: CalendarEvent } | { kind: 
 export interface DayTimeline<P> {
   allDay: CalendarEvent[];
   blocks: TimelineBlock<TimelineItem<P>>[];
-  /** Events that take the proposed time. */
-  conflicts: CalendarEvent[];
 }
 
-const takesTime = (event: CalendarEvent) => event.transparency !== 'transparent' && event.selfResponseStatus !== 'declined';
+type Proposal = TimeSlot & { title?: string };
 
-export function dayTimeline<P extends TimeSlot & { title?: string }>(events: readonly CalendarEvent[], day: Date, proposal: P | null): DayTimeline<P> {
+/** The proposal itself, when it is already in the calendar. */
+const isProposal = (event: CalendarEvent, proposal: Proposal | null) => Boolean(proposal?.title) && lower(event.summary) === lower(proposal?.title)
+  && Date.parse(event.startAt) === Date.parse(proposal?.startAt ?? '') && Date.parse(event.endAt) === Date.parse(proposal?.endAt ?? '');
+
+export type ProposalAvailability =
+  | { status: 'checking' | 'unknown' | 'free' }
+  | { status: 'busy'; conflicts: CalendarEvent[] };
+
+/**
+ * Whether the proposed time is free. Every busy event counts, all-day and
+ * multi-day ones too. Free is claimed only after the calendar was read.
+ */
+export function proposalAvailability(ownEvents: readonly CalendarEvent[], proposal: Proposal, read: 'loading' | 'ready' | 'missing'): ProposalAvailability {
+  const conflicts = findCalendarConflicts(ownEvents.filter(event => !isProposal(event, proposal)), proposal.startAt, proposal.endAt)
+    .map(conflict => conflict.event);
+  if (conflicts.length > 0) return { status: 'busy', conflicts };
+  return { status: read === 'ready' ? 'free' : read === 'loading' ? 'checking' : 'unknown' };
+}
+
+export function dayTimeline<P extends Proposal>(events: readonly CalendarEvent[], day: Date, proposal: P | null): DayTimeline<P> {
   // An invitation already in the calendar is drawn once, as the proposal.
-  const same = (event: CalendarEvent) => Boolean(proposal?.title) && lower(event.summary) === lower(proposal?.title)
-    && Date.parse(event.startAt) === Date.parse(proposal?.startAt ?? '') && Date.parse(event.endAt) === Date.parse(proposal?.endAt ?? '');
-  const ofDay = calendarEventsForDate([...events], day).filter(event => !same(event));
+  const ofDay = calendarEventsForDate([...events], day).filter(event => !isProposal(event, proposal));
   const spans = (event: CalendarEvent) => event.isAllDay || Date.parse(event.endAt) - Date.parse(event.startAt) >= 86_400_000;
   const items: Array<{ item: TimelineItem<P>; start: number; end: number }> = [];
   for (const event of ofDay) {
@@ -169,11 +195,7 @@ export function dayTimeline<P extends TimeSlot & { title?: string }>(events: rea
   }
   const proposed = proposal ? slotOnDay(proposal, day) : null;
   if (proposal && proposed) items.push({ item: { kind: 'proposal', proposal }, ...proposed });
-  const conflicts = proposal && proposed
-    ? ofDay.filter(event => !spans(event) && takesTime(event)
-      && Date.parse(event.startAt) < Date.parse(proposal.endAt) && Date.parse(event.endAt) > Date.parse(proposal.startAt))
-    : [];
-  return { allDay: ofDay.filter(spans), blocks: layoutTimeline(items), conflicts };
+  return { allDay: ofDay.filter(spans), blocks: layoutTimeline(items) };
 }
 
 /** The minute the timeline opens at: the proposal, else now, else the first event. */

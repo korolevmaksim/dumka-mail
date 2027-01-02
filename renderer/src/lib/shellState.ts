@@ -20,7 +20,11 @@ export interface ShellState {
   /** Day (ISO) the Schedule tab shows; null lets the panel choose. */
   scheduleDay: string | null;
   /** A time proposed in the open conversation, drawn on the Schedule tab. */
-  scheduleProposal: { startAt: string; endAt: string; title?: string } | null;
+  scheduleProposal: {
+    startAt: string; endAt: string; title?: string;
+    /** The account whose calendar decides whether the time is free. */
+    accountId?: string;
+  } | null;
   /** Something other than the reader (a file preview) occupies the reading area. */
   readingOverlay: boolean;
   /** Element in the reading area that receives that content. */

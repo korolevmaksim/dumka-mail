@@ -98,7 +98,7 @@ export function CalendarInviteCard({ invite, accountId }: CalendarInviteCardProp
   const PlaceIcon = invite.location && ONLINE.test(invite.location) ? Video : MapPin;
   const answerId = `invite-answer-${invite.uid}`;
   const showDay = () => showSchedule(inviteStart(invite).toISOString(),
-    matching || invite.isAllDay ? null : { startAt: invite.startAt, endAt: invite.endAt, title: invite.summary });
+    matching || invite.isAllDay ? null : { startAt: invite.startAt, endAt: invite.endAt, title: invite.summary, accountId });
 
   return (
     <section className="reader-invite" data-calendar-invite-card aria-label={`Invitation: ${invite.summary || '(no title)'}`}>

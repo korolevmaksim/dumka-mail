@@ -91,5 +91,7 @@ describe('side panel', () => {
     expect(html).toContain('data-proposal');
     expect(html).toContain('Kickoff');
     expect(html).toContain('10:00–11:00');
+    expect(html).toContain('Checking this time…');
+    expect(html).not.toContain('You’re free');
   });
 });

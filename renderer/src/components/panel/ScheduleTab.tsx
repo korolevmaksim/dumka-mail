@@ -4,11 +4,12 @@ import { addCalendarDays, calendarDateKey, startOfCalendarDay } from '../../../.
 import { formatTime, formatTimeRange, formatWeekdayDay } from '../../../../shared/dateFormat';
 import type { CalendarEvent } from '../../../../shared/types';
 import {
-  agendaDayTitle, agendaEventTime, agendaLoadRange, dayTimeline, MIN_BLOCK_MINUTES, parseAgendaDay, slotOnDay, timelineFocusMinute,
+  agendaDayTitle, agendaEventTime, agendaLoadRange, dayTimeline, MIN_BLOCK_MINUTES, parseAgendaDay, proposalAvailability, slotOnDay, timelineFocusMinute,
 } from '../../lib/calendarAgenda';
 import type { ShellState } from '../../lib/shellState';
 import { emitToast } from '../../lib/toastBus';
 import { useAppStore } from '../../stores/AppStore';
+import { ownEvents } from '../reader/time/slotAvailability';
 import { goToCalendar } from '../shell/navigation';
 import { Button, EmptyState, IconButton } from '../ui';
 import { revealEvent } from './panelNavigation';
@@ -50,9 +51,17 @@ export function ScheduleTab({ initialDay, proposal }: { initialDay: string | nul
   const [followed, setFollowed] = useState(asked);
   if (followed !== asked) { setFollowed(asked); setDay(wanted()); }
 
-  const range = useMemo(() => agendaLoadRange(day), [day]);
-  const { events, status, retry, primary } = useAgenda(range);
+  const range = useMemo(() => agendaLoadRange(day, proposal), [day, proposal]);
+  const { events, status, loaded, accounts, retry, primary } = useAgenda(range);
   const timeline = useMemo(() => dayTimeline(events, day, proposal), [events, day, proposal]);
+  // The same calendars the conversation itself checks.
+  const availability = useMemo(() => {
+    if (!proposal) return null;
+    const checked = proposal.accountId ? [proposal.accountId] : accounts;
+    const own = checked.flatMap(id => ownEvents(store.calendarEvents, store.calendarLists, id));
+    const read = checked.length > 0 && checked.every(id => loaded.includes(id));
+    return proposalAvailability(own, proposal, read ? 'ready' : status === 'loading' ? 'loading' : 'missing');
+  }, [proposal, accounts, loaded, status, store.calendarEvents, store.calendarLists]);
   const dayKey = calendarDateKey(day);
   const isToday = dayKey === calendarDateKey(now);
   const nowMinute = isToday ? now.getHours() * 60 + now.getMinutes() : null;
@@ -99,12 +108,14 @@ export function ScheduleTab({ initialDay, proposal }: { initialDay: string | nul
           <button type="button" className="ui-link" onClick={retry}>Try again</button>
         </p>
       )}
-      {proposal && hasGrid && (proposedHere ? (
-        <p className="sp-day-note" data-tone={timeline.conflicts.length ? 'warning' : 'success'} role="status">
-          {timeline.conflicts.length ? <TriangleAlert aria-hidden="true" /> : <CircleCheck aria-hidden="true" />}
-          <span>{timeline.conflicts.length
-            ? `Overlaps ${timeline.conflicts.length === 1 ? timeline.conflicts[0].summary || 'an event' : `${timeline.conflicts.length} events`}`
-            : status === 'loading' ? 'Checking this time…' : `You are free ${formatTimeRange(proposal.startAt, proposal.endAt, now)}`}</span>
+      {proposal && availability && hasGrid && (proposedHere ? (
+        <p className="sp-day-note" data-tone={availability.status === 'busy' ? 'warning' : availability.status === 'free' ? 'success' : undefined} role="status">
+          {availability.status === 'busy' ? <TriangleAlert aria-hidden="true" />
+            : availability.status === 'free' ? <CircleCheck aria-hidden="true" /> : <CalendarDays aria-hidden="true" />}
+          <span>{availability.status === 'busy'
+            ? `Overlaps ${availability.conflicts.length === 1 ? availability.conflicts[0].summary || 'an event' : `${availability.conflicts.length} events`}`
+            : availability.status === 'free' ? `You’re free ${formatTimeRange(proposal.startAt, proposal.endAt, now)}`
+              : availability.status === 'checking' ? 'Checking this time…' : 'Could not check whether you are free'}</span>
         </p>
       ) : parseAgendaDay(proposal.startAt) && (
         <p className="sp-day-note">

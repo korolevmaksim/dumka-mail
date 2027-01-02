@@ -33,7 +33,7 @@ export function ProposedSlots({ thread, slots, onAnswer, onSource, onPreview }: 
           const assumed = slot.endStated ? '' : ` No end time given; checked for ${formatDuration((slot.end.getTime() - slot.start.getTime()) / 60_000)}.`;
           const show = () => {
             onPreview?.(slot.messageId, null);
-            showSchedule(slot.start.toISOString(), { startAt: slot.start.toISOString(), endAt: slot.end.toISOString(), title: thread.subject });
+            showSchedule(slot.start.toISOString(), { startAt: slot.start.toISOString(), endAt: slot.end.toISOString(), title: thread.subject, accountId: thread.accountId });
           };
           const answer = (accept: boolean, quiet: boolean) => onAnswer && (
             <Button size="sm" variant={quiet ? 'ghost' : 'secondary'} aria-label={`${accept ? 'Accept' : 'Decline'} ${label}`}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  agendaAccounts, agendaDayTitle, agendaEventTime, agendaLoadRange, dayTimeline, layoutTimeline, parseAgendaDay,
+  agendaAccounts, agendaDayTitle, agendaEventTime, agendaLoadRange, dayTimeline, layoutTimeline, parseAgendaDay, proposalAvailability,
   timelineFocusMinute, upcomingAgendaDateTimeLabel, upcomingEventsWith, visibleAgendaEvents,
 } from '../renderer/src/lib/calendarAgenda';
 import type { CalendarEvent, CalendarListEntry } from '../shared/types';
@@ -83,21 +83,44 @@ describe('day timeline', () => {
     expect(blocks.map(b => [b.item, b.column, b.columns])).toEqual([['a', 0, 2], ['b', 1, 2], ['c', 0, 2], ['d', 0, 1]]);
   });
 
+  it('loads the whole of a proposal that crosses into the next week', () => {
+    const saturday = new Date(2026, 6, 4);
+    const slot = { startAt: at(23, 0, 4), endAt: at(1, 0, 5) };
+    const range = agendaLoadRange(saturday, slot);
+    expect(Date.parse(range.endAt)).toBeGreaterThanOrEqual(Date.parse(slot.endAt));
+    expect(range.key).not.toBe(agendaLoadRange(saturday).key);
+    expect(agendaLoadRange(DAY, slot)).toEqual(agendaLoadRange(DAY));
+  });
+
   it('places a proposal and reports what it overlaps', () => {
     const events = [makeEvent(), makeEvent({ id: 'free', transparency: 'transparent' }),
-      makeEvent({ id: 'all', isAllDay: true, startDate: '2026-07-02', endDate: '2026-07-03' })];
-    const day = dayTimeline(events, DAY, { startAt: at(14, 15), endAt: at(15) });
+      makeEvent({ id: 'all', isAllDay: true, startDate: '2026-07-02', endDate: '2026-07-03', transparency: 'transparent' })];
+    const slot = { startAt: at(14, 15), endAt: at(15) };
+    const day = dayTimeline(events, DAY, slot);
     expect(day.allDay.map(e => e.id)).toEqual(['all']);
     expect(day.blocks).toHaveLength(3);
-    expect(day.conflicts.map(e => e.id)).toEqual(['event-1']);
+    expect(proposalAvailability(events, slot, 'ready')).toEqual({ status: 'busy', conflicts: [events[0]] });
     expect(timelineFocusMinute(day.blocks, 600)).toBe(855);
-    expect(dayTimeline(events, DAY, { startAt: at(14, 0, 3), endAt: at(15, 0, 3) }).conflicts).toEqual([]);
+    expect(proposalAvailability(events, { startAt: at(14, 0, 3), endAt: at(15, 0, 3) }, 'ready')).toEqual({ status: 'free' });
+  });
+
+  it('counts busy all-day and multi-day events', () => {
+    const slot = { startAt: at(14), endAt: at(15) };
+    const away = makeEvent({ isAllDay: true, startDate: '2026-07-02', endDate: '2026-07-03', startAt: at(0), endAt: at(0, 0, 3) });
+    const trip = makeEvent({ startAt: at(9, 0, 1), endAt: at(18, 0, 3) });
+    for (const event of [away, trip]) expect(proposalAvailability([event], slot, 'ready')).toEqual({ status: 'busy', conflicts: [event] });
+  });
+
+  it('claims a free time only after the calendar was read', () => {
+    const slot = { startAt: at(9), endAt: at(10) };
+    expect(proposalAvailability([makeEvent()], slot, 'loading')).toEqual({ status: 'checking' });
+    expect(proposalAvailability([makeEvent()], slot, 'missing')).toEqual({ status: 'unknown' });
   });
 
   it('does not count an invitation as its own conflict', () => {
-    const day = dayTimeline([makeEvent()], DAY, { startAt: at(14), endAt: at(14, 30), title: 'Planning call' });
-    expect(day.conflicts).toEqual([]);
-    expect(day.blocks).toHaveLength(1);
+    const slot = { startAt: at(14), endAt: at(14, 30), title: 'Planning call' };
+    expect(proposalAvailability([makeEvent()], slot, 'ready')).toEqual({ status: 'free' });
+    expect(dayTimeline([makeEvent()], DAY, slot).blocks).toHaveLength(1);
   });
 
   it('clips an event that crosses midnight', () => {
